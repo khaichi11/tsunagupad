@@ -13,10 +13,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* mode privat */ } },
 };
 
+/* Kode akses dari fragmen (#k=…, tidak pernah dikirim browser ke server), alamat lama
+ * ?k=…, atau yang tersimpan dari halaman mirror. */
 const query = new URLSearchParams(location.search);
-const token = query.get('k') || store.get('tsunagupad.token') || '';
-if (query.get('k')) store.set('tsunagupad.token', token);
-if (token) $('ke-layar').href = `index.html?k=${encodeURIComponent(token)}`;
+const fragment = new URLSearchParams(location.hash.slice(1));
+const token = fragment.get('k') || query.get('k') || store.get('tsunagupad.token') || '';
+if (fragment.get('k') || query.get('k')) store.set('tsunagupad.token', token);
+if (query.get('k')) {
+  try { history.replaceState(null, '', `${location.pathname}#k=${encodeURIComponent(token)}`); } catch { /* biarkan */ }
+}
+if (token) $('ke-layar').href = `index.html#k=${encodeURIComponent(token)}`;
 
 const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
@@ -26,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-13';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-14';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -215,8 +221,10 @@ let ws = null;
 let ulangTimer = 0;
 let siap = false;
 
+/* Semua pesan setelah login dienkripsi dan diautentikasi (web/secure.js). */
+let kanal = null;
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN && kanal && siap) ws.send(kanal.seal(msg));
 }
 
 /* Kilatan hijau singkat di titik sambungan: tombol sampai ke laptop. */
@@ -243,17 +251,32 @@ function connect() {
   siap = false;
   $('titik').classList.remove('ok');
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  sock.binaryType = 'arraybuffer';
   ws = sock;
-  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi', jam: Date.now(), pratinjau });
+  kanal = null;
+  let galat = null;
   sock.onmessage = (ev) => {
-    let msg;
-    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (ws !== sock) return;
+    if (typeof ev.data === 'string') {
+      /* Sebelum login hanya ada tantangan dan pesan galat (teks biasa). */
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'challenge' && !kanal) {
+        try { kanal = new TsunaguSecure.Channel(token, m.nonce); } catch { sock.close(); return; }
+        sock.send(JSON.stringify({ ...kanal.hello, mode: 'presentasi', jam: Date.now(), pratinjau }));
+      } else if (m.type === 'error') {
+        galat = m.message;
+      }
+      return;
+    }
+    const msg = kanal ? kanal.open(ev.data) : null;
+    if (!msg) { sock.close(4002, 'integrity'); return; }
+    if (msg.type === 'welcome') siap = true;
     if (msg.type === 'welcome' && msg.versi_web && msg.versi_web !== VERSI) {
       location.reload();
       return;
     }
     if (msg.type === 'welcome') {
-      siap = true;
       pongTerakhir = Date.now();
       $('titik').classList.add('ok');
       pesan(msg.input ? '' : 'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.');
@@ -279,11 +302,14 @@ function connect() {
   sock.onclose = (ev) => {
     if (ws !== sock) return;
     ws = null;
+    kanal = null;
     siap = false;
     batalSemua();
     tutupPeer();
     $('titik').classList.remove('ok');
-    if (ev.code === 4001) pesan('Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
+    if (ev.code === 4001) pesan(galat && !/kode akses/i.test(galat) ? galat : 'Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
+    else if (ev.code === 4003) pesan('Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.');
+    else if (ev.code === 4004) pesan('Terlalu banyak kode akses salah. Tunggu satu menit, lalu coba lagi.');
     else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
     else ulangTimer = setTimeout(connect, 1200);
   };
