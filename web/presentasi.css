@@ -104,3 +104,4 @@ body.terkunci #papan { pointer-events: none; }
 .ubah-slide { display: block; margin: 1em 0 0; padding: 8px 12px; font-size: 14px; color: var(--muted); background: transparent; border: 1px dashed var(--garis); }
 body.terkunci .ubah-slide { display: none; }
 .isian { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--garis); background: #111; color: var(--fg); font-size: 16px; }
+.posisi, .waktu { white-space: nowrap; } @media (max-width: 420px) { #atas { gap: 5px; padding-left: 8px; padding-right: 8px; } .ikon { min-width: 36px; padding: 6px 8px; } }
