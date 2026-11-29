@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-16';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-17';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -721,8 +721,39 @@ function jarakTengah() {
   return { d: Math.hypot(p.x - q.x, p.y - q.y) || 1, cx: (p.x + q.x) / 2, cy: (p.y + q.y) / 2 };
 }
 
+/* ---------- penolakan telapak tangan ----------
+ * Seperti aplikasi catatan iPad: begitu Apple Pencil terdeteksi, jari tidak lagi
+ * mencoret atau mengklik di papan (dua jari tetap untuk zoom). Selama Pencil
+ * menempel dan sesaat sesudahnya, sentuhan jari di mana pun diabaikan, supaya
+ * telapak tangan yang menempel tidak menekan Next atau memilih teks. */
+let pakaiPensil = false;
+let pensilTurun = false;
+let pensilTerakhir = 0;
+const telapak = () => pensilTurun || Date.now() - pensilTerakhir < 900;
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'pen') { pakaiPensil = true; pensilTurun = true; pensilTerakhir = Date.now(); }
+}, true);
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'pen') pensilTerakhir = Date.now();
+}, true);
+['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, (e) => {
+  if (e.pointerType === 'pen') { pensilTurun = false; pensilTerakhir = Date.now(); }
+}, true));
+document.addEventListener('touchstart', (e) => {
+  const semuaPensil = [...e.changedTouches].every((x) => x.touchType === 'stylus');
+  if (!semuaPensil && telapak() && !e.target.closest('textarea, input')) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, { capture: true, passive: false });
+/* Tahan lama atau pilih teks tidak memunculkan sorotan biru atau menu iOS. */
+['selectstart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => {
+  if (!e.target.closest('textarea, input')) e.preventDefault();
+}));
+
 PAPAN.addEventListener('pointerdown', (ev) => {
   if (document.body.classList.contains('terkunci')) return;
+  if (ev.pointerType === 'touch' && telapak()) return;
   ev.preventDefault();
   PAPAN.setPointerCapture(ev.pointerId);
   const r = PAPAN.getBoundingClientRect();
@@ -735,6 +766,11 @@ PAPAN.addEventListener('pointerdown', (ev) => {
       return;
     }
     if (jari.size > 2 || cubit) return;
+    /* Pencil sudah dipakai: satu jari di papan hanya untuk geser saat di-zoom. */
+    if (pakaiPensil && modePapan !== 'lihat') {
+      if (zoom.s > 1.01) geser = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, zx: zoom.x, zy: zoom.y };
+      return;
+    }
   }
   if (modePapan === 'lihat') {
     if (zoom.s > 1.01) geser = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, zx: zoom.x, zy: zoom.y };

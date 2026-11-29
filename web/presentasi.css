@@ -154,3 +154,7 @@ textarea { flex: 1; min-height: 160px; width: 100%; border-radius: 12px; border:
 .bahaya-teks, .bahaya-teks .i { color: #f08a87 !important; }
 #gambar-kanvas.sentuh { box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+/* Tanpa sorotan biru saat telapak tangan menempel; teks contekan tidak ikut terpilih. */
+html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+textarea, input { -webkit-user-select: text; user-select: text; }
+video, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
