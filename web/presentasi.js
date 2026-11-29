@@ -1,0 +1,374 @@
+/* Tsunagu-Pad, mode presentasi untuk HP.
+ * Tombol Next/Prev mengirim panah kanan/kiri ke laptop (PowerPoint, LibreOffice Impress,
+ * Canva, Google Slides, PDF), dan contekan slide yang sedang tampil ada di layar yang sama.
+ * Tanpa video, jadi ringan. Contekan disimpan di HP (localStorage) dan dicadangkan di laptop.
+ * SPDX-License-Identifier: MIT
+ */
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* mode privat */ } },
+};
+
+const query = new URLSearchParams(location.search);
+const token = query.get('k') || store.get('tsunagupad.token') || '';
+if (query.get('k')) store.set('tsunagupad.token', token);
+if (token) $('ke-layar').href = `index.html?k=${encodeURIComponent(token)}`;
+
+const K_TEKS = 'tsunagupad.contekan';
+const K_WAKTU = 'tsunagupad.contekan.t';
+const K_POSISI = 'tsunagupad.contekan.slide';
+const K_UKURAN = 'tsunagupad.contekan.ukuran';
+
+let teks = store.get(K_TEKS) || '';
+let waktuTeks = Number(store.get(K_WAKTU) || 0);
+let slides = [];
+let posisi = Number(store.get(K_POSISI) || 0);
+let ukuran = Number(store.get(K_UKURAN) || 21);
+
+/* ---------- pengurai contekan (gaya LaTeX sederhana) ---------- */
+
+function esc(s) {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* Isi kurung kurawal yang seimbang mulai dari s[i] === '{'. */
+function ambilKurung(s, i) {
+  let d = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === '\\') { j++; continue; }
+    if (s[j] === '{') d++;
+    else if (s[j] === '}' && --d === 0) return [s.slice(i + 1, j), j + 1];
+  }
+  return [s.slice(i + 1), s.length];
+}
+
+const PERINTAH = {
+  textbf: (x) => `<b>${x}</b>`, textit: (x) => `<i>${x}</i>`, emph: (x) => `<i>${x}</i>`,
+  underline: (x) => `<u>${x}</u>`, texttt: (x) => `<code>${x}</code>`,
+};
+
+/* Ubah satu potong teks ber-perintah LaTeX menjadi HTML sebaris. */
+function sebaris(s) {
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === '\\') {
+      const m = /^\\([a-zA-Z]+)\s*/.exec(s.slice(i));
+      if (m && s[i + m[0].length] === '{' && PERINTAH[m[1]]) {
+        const [isi, akhir] = ambilKurung(s, i + m[0].length);
+        out += PERINTAH[m[1]](sebaris(isi));
+        i = akhir;
+        continue;
+      }
+      if (m && m[1] === 'ldots') { out += '…'; i += m[0].length; continue; }
+      if (s[i + 1] === '\\') { out += '<br>'; i += 2; continue; }
+      if (s[i + 1] && '%&$#_{}'.includes(s[i + 1])) { out += esc(s[i + 1]); i += 2; continue; }
+      if (m) { i += m[0].length; continue; }   /* perintah lain diabaikan */
+      i++;
+      continue;
+    }
+    if (c === '{' || c === '}') { i++; continue; }
+    if (c === '~') { out += '&nbsp;'; i++; continue; }
+    if (s.startsWith('``', i)) { out += '“'; i += 2; continue; }
+    if (s.startsWith("''", i)) { out += '”'; i += 2; continue; }
+    if (s.startsWith('---', i)) { out += '—'; i += 3; continue; }
+    if (s.startsWith('--', i)) { out += '–'; i += 2; continue; }
+    out += esc(c);
+    i++;
+  }
+  return out;
+}
+
+/* Buang komentar %, kecuali \%. */
+function tanpaKomentar(baris) {
+  return baris.replace(/(^|[^\\])%.*$/, '$1');
+}
+
+/* Blok khusus yang mengisi satu paragraf penuh. */
+const BLOK = { utama: 'utama', key: 'utama', baca: 'baca', ringkasan: 'ringkasan', id: 'ringkasan', catatan: 'ringkasan' };
+
+function blokHtml(par) {
+  const s = par.trim();
+  const m = /^\\([a-zA-Z]+)\s*\{/.exec(s);
+  if (m && BLOK[m[1]]) {
+    const [isi, akhir] = ambilKurung(s, m[0].length - 1);
+    const sisa = s.slice(akhir).trim();
+    return `<p class="${BLOK[m[1]]}">${sebaris(isi)}</p>` + (sisa ? blokHtml(sisa) : '');
+  }
+  /* Paragraf yang seluruhnya \textbf{..} dianggap kalimat utama. */
+  if (/^\\textbf\s*\{/.test(s)) {
+    const [, akhir] = ambilKurung(s, s.indexOf('{'));
+    if (akhir === s.length) return `<p class="utama">${sebaris(s.slice(s.indexOf('{') + 1, -1))}</p>`;
+  }
+  if (/^\*\*[^*]+\*\*$/.test(s)) return `<p class="utama">${esc(s.slice(2, -2))}</p>`;
+  if (/^(Ringkasan|Summary)\s*:/i.test(s)) return `<p class="ringkasan">${sebaris(s)}</p>`;
+  if (/^\*\(.*\)\*$/s.test(s)) return `<p class="ringkasan">${esc(s.slice(2, -2))}</p>`;
+  if (/^\\begin\{itemize\}/.test(s) || /^\\item\b/m.test(s)) {
+    const item = s.replace(/\\(begin|end)\{itemize\}/g, '').split(/\\item\b/).map((x) => x.trim()).filter(Boolean);
+    return `<ul>${item.map((x) => `<li>${sebaris(x)}</li>`).join('')}</ul>`;
+  }
+  return `<p>${sebaris(s).replace(/\n/g, ' ')}</p>`;
+}
+
+const POLA_SLIDE_LATEX = /^\s*\\(slide|section|subsection|frametitle)\*?\s*\{(.*)\}\s*$/;
+const POLA_SLIDE_TEKS = /^\s*(?:\*\*|#+\s*)?(?:Slide|Slaid)\s+(\d+)\s*[:.·–—-]\s*(.+?)(?:\*\*)?\s*$/i;
+
+function urai(sumber) {
+  const baris = sumber.replace(/\r\n?/g, '\n').split('\n');
+  const pakaiLatex = baris.some((b) => POLA_SLIDE_LATEX.test(b));
+  const hasil = [];
+  let cur = null;
+  for (const b0 of baris) {
+    const b = tanpaKomentar(b0);
+    const m = pakaiLatex ? POLA_SLIDE_LATEX.exec(b) : POLA_SLIDE_TEKS.exec(b);
+    if (m) {
+      cur = { judul: pakaiLatex ? m[2] : `Slide ${m[1]}: ${m[2]}`, baris: [] };
+      hasil.push(cur);
+    } else if (cur) {
+      cur.baris.push(b);
+    } else if (b.trim() && !/^\s*\\(documentclass|usepackage|begin\{document\}|end\{document\}|title|author)/.test(b)) {
+      if (!hasil.length || hasil[0].judul !== '') { cur = { judul: '', baris: [] }; hasil.unshift(cur); }
+      cur.baris.push(b);
+    }
+  }
+  /* Baris yang diawali perintah blok selalu jadi paragraf sendiri. */
+  const AWAL_BLOK = /^\s*\\(utama|key|baca|ringkasan|id|catatan|textbf|begin\{itemize\})(?![a-zA-Z])/;
+  const AKHIR_BLOK = /\\end\{itemize\}\s*$/;
+  return hasil.map((s) => {
+    const rapi = [];
+    for (const b of s.baris) {
+      if (AWAL_BLOK.test(b)) rapi.push('');
+      rapi.push(b);
+      if (AKHIR_BLOK.test(b) || /^\s*\\(baca|ringkasan|utama|key|id|catatan)\b.*\}\s*$/.test(b)) rapi.push('');
+    }
+    const par = rapi.join('\n').split(/\n\s*\n/).filter((p) => p.trim());
+    /* Teks biasa tanpa baris kosong: tiap baris jadi paragraf sendiri. */
+    const potong = (!pakaiLatex && par.length === 1) ? par[0].split('\n').filter((x) => x.trim()) : par;
+    return { judul: s.judul, html: potong.map(blokHtml).join('') };
+  }).filter((s) => s.judul || s.html);
+}
+
+/* ---------- tampilan ---------- */
+
+function judulHtml(s) {
+  return s.judul ? `<h1>${sebaris(s.judul)}</h1>` : '';
+}
+
+function tampil() {
+  const el = $('contekan');
+  document.documentElement.style.setProperty('--ukuran', `${ukuran}px`);
+  if (!slides.length) {
+    $('posisi').textContent = '–';
+    el.innerHTML = '<p class="kosong">Belum ada contekan. Buka ☰ lalu “Isi / ubah contekan”, ' +
+      'tempel teksnya, lalu Simpan. Tombol Next tetap bisa dipakai tanpa contekan.</p>';
+    return;
+  }
+  posisi = Math.max(0, Math.min(posisi, slides.length - 1));
+  store.set(K_POSISI, String(posisi));
+  $('posisi').textContent = `${posisi + 1} / ${slides.length}`;
+  const s = slides[posisi];
+  const nanti = slides[posisi + 1];
+  el.innerHTML = judulHtml(s) + s.html +
+    (nanti ? `<div class="berikut">Berikutnya: ${nanti.judul ? sebaris(nanti.judul) : '(tanpa judul)'}</div>` : '');
+  el.scrollTop = 0;
+}
+
+function pakaiTeks(t, waktu, cadangkan) {
+  teks = t;
+  waktuTeks = waktu;
+  store.set(K_TEKS, teks);
+  store.set(K_WAKTU, String(waktuTeks));
+  slides = urai(teks);
+  tampil();
+  if (cadangkan) send({ type: 'contekan', text: teks, t: waktuTeks });
+}
+
+/* ---------- sambungan ke laptop ---------- */
+
+let ws = null;
+let ulangTimer = 0;
+let siap = false;
+
+function send(msg) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function pesan(t) {
+  $('pesan').textContent = t || '';
+  $('pesan').hidden = !t;
+}
+
+function connect() {
+  clearTimeout(ulangTimer);
+  if (!token) {
+    pesan('Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di laptop, lalu pilih Mode Presentasi.');
+    return;
+  }
+  if (ws) { ws.onclose = null; ws.close(); }
+  siap = false;
+  $('titik').classList.remove('ok');
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = sock;
+  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi' });
+  sock.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'welcome') {
+      siap = true;
+      $('titik').classList.add('ok');
+      pesan(msg.input ? '' : 'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.');
+      /* Laptop belum punya cadangan: kirim punya HP. */
+      setTimeout(() => { if (!terimaCadangan && teks) send({ type: 'contekan', text: teks, t: waktuTeks }); }, 400);
+      terimaCadangan = false;
+    } else if (msg.type === 'contekan') {
+      terimaCadangan = true;
+      if (msg.t > waktuTeks) pakaiTeks(msg.text, msg.t, false);
+      else if (msg.t < waktuTeks && teks) send({ type: 'contekan', text: teks, t: waktuTeks });
+    } else if (msg.type === 'error') {
+      pesan(msg.message);
+    }
+  };
+  sock.onclose = (ev) => {
+    if (ws !== sock) return;
+    ws = null;
+    siap = false;
+    $('titik').classList.remove('ok');
+    if (ev.code === 4001) pesan('Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
+    else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
+    else ulangTimer = setTimeout(connect, 1200);
+  };
+}
+let terimaCadangan = false;
+
+/* Kirim satu kombinasi tombol: semua ditekan berurutan, dilepas terbalik. */
+function tekan(...kode) {
+  if (!siap) {
+    pesan('Belum tersambung ke laptop. Mencoba lagi…');
+    connect();
+    return false;
+  }
+  for (const c of kode) send({ type: 'key', e: 'down', code: c, key: c });
+  for (const c of kode.slice().reverse()) send({ type: 'key', e: 'up', code: c, key: c });
+  if (navigator.vibrate) navigator.vibrate(15);
+  return true;
+}
+
+/* ---------- tombol ---------- */
+
+$('btn-maju').onclick = () => { if (tekan('ArrowRight')) { posisi++; tampil(); } };
+$('btn-mundur').onclick = () => { if (tekan('ArrowLeft')) { posisi--; tampil(); } };
+$('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
+$('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
+$('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
+$('btn-besar').onclick = () => { ukuran = Math.min(36, ukuran + 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
+
+const KOMBINASI = { F5: ['F5'], ShiftF5: ['ShiftLeft', 'F5'], Escape: ['Escape'], b: ['KeyB'] };
+document.querySelectorAll('[data-kunci]').forEach((b) => {
+  b.onclick = () => { tekan(...KOMBINASI[b.dataset.kunci]); $('menu').hidden = true; };
+});
+
+$('btn-menu').onclick = () => { $('menu').hidden = false; };
+$('btn-tutup').onclick = () => { $('menu').hidden = true; };
+$('menu').onclick = (e) => { if (e.target === $('menu')) $('menu').hidden = true; };
+$('btn-ulang-posisi').onclick = () => { posisi = 0; tampil(); $('menu').hidden = true; };
+
+function hitung() {
+  const n = urai($('teks').value).length;
+  $('hitung').textContent = n ? `${n} slide terbaca.` : 'Belum ada slide terbaca.';
+}
+$('btn-edit').onclick = () => {
+  $('menu').hidden = true;
+  $('teks').value = teks;
+  hitung();
+  $('editor').hidden = false;
+};
+$('teks').oninput = hitung;
+$('btn-batal').onclick = () => { $('editor').hidden = true; };
+$('btn-simpan').onclick = () => {
+  pakaiTeks($('teks').value, Date.now(), true);
+  $('editor').hidden = true;
+};
+$('btn-contoh').onclick = () => {
+  if ($('teks').value.trim() && !confirm('Ganti isi kotak dengan contoh format?')) return;
+  $('teks').value = String.raw`% Contoh contekan. Baris diawali % tidak ditampilkan.
+\slide{Slide 1: Title}
+Good morning, everyone. My name is ...
+
+\textbf{My thesis helps a prosthetic leg see stairs before the foot reaches them.}
+\baca{mai THII-sis helps e pros-THE-tik LEG sii STÈRS bi-FOR de FUT RII-chis dem.}
+
+I use one camera at the waist.
+
+\ringkasan{Selamat pagi. Skripsi saya membantu kaki prostetis melihat tangga.}
+
+\slide{Slide 2: Background}
+Let me start with the users.`;
+  hitung();
+};
+
+/* Pewaktu presentasi: ketuk untuk mulai/jeda, tahan untuk ulang. */
+let mulai = 0, lewat = 0, jalan = false, tahan = 0;
+function waktuTampil() {
+  const d = Math.floor((lewat + (jalan ? Date.now() - mulai : 0)) / 1000);
+  $('btn-waktu').textContent = `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`;
+}
+setInterval(waktuTampil, 500);
+$('btn-waktu').onclick = () => {
+  if (jalan) { lewat += Date.now() - mulai; jalan = false; } else { mulai = Date.now(); jalan = true; }
+  $('btn-waktu').classList.toggle('jalan', jalan);
+  waktuTampil();
+};
+$('btn-waktu').addEventListener('pointerdown', () => {
+  tahan = setTimeout(() => { lewat = 0; mulai = Date.now(); waktuTampil(); }, 800);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((e) => $('btn-waktu').addEventListener(e, () => clearTimeout(tahan)));
+
+/* ---------- layar tetap menyala ---------- */
+
+let kunciLayar = null;
+const VIDEO_NYALA = 'data:video/mp4;base64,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MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTQgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4yMACAAAAAEWWIhAAXzn/+99S3zLLuByOBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJQZohbEF85/7wARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAc=';
+let videoNyala = null;
+async function jagaNyala() {
+  try {
+    if ('wakeLock' in navigator && window.isSecureContext) {
+      kunciLayar = await navigator.wakeLock.request('screen');
+      return;
+    }
+  } catch { /* lanjut ke cara video */ }
+  /* Halaman http di jaringan lokal tidak boleh memakai Wake Lock; video senyap yang
+   * diputar berulang membuat iOS dan Android tidak mematikan layar. */
+  if (!videoNyala) {
+    videoNyala = document.createElement('video');
+    videoNyala.setAttribute('playsinline', '');
+    videoNyala.setAttribute('muted', '');
+    videoNyala.muted = true;
+    videoNyala.loop = true;
+    videoNyala.src = VIDEO_NYALA;
+    videoNyala.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
+    document.body.appendChild(videoNyala);
+  }
+  videoNyala.play().catch(() => { /* butuh sentuhan pertama */ });
+}
+document.addEventListener('pointerdown', jagaNyala, { once: true });
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (!ws || ws.readyState > WebSocket.OPEN) connect();
+    if (kunciLayar || videoNyala) jagaNyala();
+  }
+});
+
+/* Keyboard eksternal di HP/iPad juga bisa dipakai. */
+document.addEventListener('keydown', (e) => {
+  if (!$('editor').hidden) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); $('btn-maju').click(); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); $('btn-mundur').click(); }
+});
+
+slides = urai(teks);
+tampil();
+connect();

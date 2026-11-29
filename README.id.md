@@ -257,6 +257,21 @@ menampilkan model mesin dan hasil deteksinya. Hotspot hanya muncul kalau chip
 Wi-Fi bisa menjadi titik akses sambil tetap tersambung, dan encoder dipilih
 dengan mencobanya satu per satu di mesin itu.
 
+### Mode Presentasi (HP sebagai remote + contekan)
+
+Di halaman sambungan, ketuk **Mode Presentasi** (atau buka `presentasi.html`). Halaman ini
+tanpa video: tombol **Next ▶** dan **◀** mengirim panah kanan/kiri ke laptop, jadi bekerja
+di PowerPoint, LibreOffice Impress, Canva, Google Slides, dan penampil PDF. Contekan slide
+yang sedang tampil ada di layar yang sama, sehingga tidak perlu pindah aplikasi (Safari
+menghentikan halaman web begitu ditinggal).
+
+Contekan ditempel lewat menu ☰ > *Isi / ubah contekan*, dengan format gaya LaTeX:
+`\slide{Judul}` memulai slide, `\textbf{..}` kalimat utama, `\baca{..}` cara baca,
+`\ringkasan{..}` catatan kecil, `% ..` komentar. Baris `Slide 1: Judul` juga dikenali.
+Contekan disimpan di HP itu dan dicadangkan di laptop (`~/.config/tsunagupad/contekan.txt`),
+jadi tetap ada walau alamat laptop berganti karena hotspot lain. Menu juga berisi F5, Shift+F5,
+Esc, layar hitam (B), dan pewaktu di bilah atas (ketuk mulai/jeda, tahan untuk ulang).
+
 ## Kenapa ini dibuat
 
 Ada tiga hal yang harus benar sekaligus: layar yang benar-benar dimiliki

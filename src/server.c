@@ -13,8 +13,21 @@ struct _Client {
     SoupWebsocketConnection *conn;
     char *addr;
     gboolean authed;
+    gboolean presentasi;    /* mode presentasi: tanpa video, hanya tombol slide */
     guint auth_timeout;
 };
+
+/* ---------- contekan presentasi, dicadangkan di laptop ----------
+ * Disimpan di ~/.config/tsunagupad/contekan.txt (+ contekan.waktu, milidetik)
+ * supaya contekan tetap ada walau alamat laptop berganti (hotspot lain berarti
+ * origin lain, dan localStorage HP tidak ikut). */
+
+#define CONTEKAN_MAKS (1024 * 1024)
+
+static char *contekan_path(const char *name)
+{
+    return g_build_filename(g_get_user_config_dir(), "tsunagupad", name, NULL);
+}
 
 static const char *content_type(const char *path)
 {
@@ -144,10 +157,52 @@ static gboolean token_ok(const char *given, const char *expected)
     return diff == 0;
 }
 
+static void send_contekan(Client *c)
+{
+    char *pt = contekan_path("contekan.txt"), *pw = contekan_path("contekan.waktu");
+    char *text = NULL, *waktu = NULL;
+    if (g_file_get_contents(pt, &text, NULL, NULL) && g_utf8_validate(text, -1, NULL)) {
+        g_file_get_contents(pw, &waktu, NULL, NULL);
+        JsonBuilder *b = json_builder_new();
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "type");
+        json_builder_add_string_value(b, "contekan");
+        json_builder_set_member_name(b, "text");
+        json_builder_add_string_value(b, text);
+        json_builder_set_member_name(b, "t");
+        json_builder_add_double_value(b, waktu ? g_ascii_strtod(waktu, NULL) : 0);
+        json_builder_end_object(b);
+        send_builder(c, b);
+        g_object_unref(b);
+    }
+    g_free(text);
+    g_free(waktu);
+    g_free(pt);
+    g_free(pw);
+}
+
+static void save_contekan(JsonObject *o)
+{
+    const char *text = json_object_get_string_member_with_default(o, "text", NULL);
+    if (!text || strlen(text) > CONTEKAN_MAKS || !g_utf8_validate(text, -1, NULL))
+        return;
+    char *dir = g_build_filename(g_get_user_config_dir(), "tsunagupad", NULL);
+    g_mkdir_with_parents(dir, 0700);
+    char *pt = contekan_path("contekan.txt"), *pw = contekan_path("contekan.waktu");
+    char waktu[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_dtostr(waktu, sizeof waktu, json_object_get_double_member_with_default(o, "t", 0));
+    g_file_set_contents_full(pt, text, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+    g_file_set_contents_full(pw, waktu, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+    g_free(dir);
+    g_free(pt);
+    g_free(pw);
+}
+
 static void handle_hello(Client *c, JsonObject *o)
 {
     App *app = c->app;
     const char *token = json_object_get_string_member_with_default(o, "token", "");
+    const char *mode = json_object_get_string_member_with_default(o, "mode", "");
 
     if (!token || !token_ok(token, app->token)) {
         send_simple(c, "error", "message", "Kode akses salah. Scan ulang QR dari panel Tsunagu-Pad.");
@@ -157,6 +212,7 @@ static void handle_hello(Client *c, JsonObject *o)
     }
 
     c->authed = TRUE;
+    c->presentasi = g_strcmp0(mode, "presentasi") == 0;
     if (c->auth_timeout) {
         g_source_remove(c->auth_timeout);
         c->auth_timeout = 0;
@@ -191,9 +247,16 @@ static void handle_hello(Client *c, JsonObject *o)
     json_builder_add_boolean_value(b, app->virtmon != NULL);
     json_builder_set_member_name(b, "version");
     json_builder_add_string_value(b, TSUNAGUPAD_VERSION);
+    json_builder_set_member_name(b, "presentasi");
+    json_builder_add_boolean_value(b, c->presentasi);
     json_builder_end_object(b);
     send_builder(c, b);
     g_object_unref(b);
+
+    if (c->presentasi) {
+        send_contekan(c);
+        return;     /* tanpa video: hanya tombol slide dan contekan */
+    }
 
     GError *err = NULL;
     if (!share_start(app, &err)) {
@@ -228,6 +291,8 @@ static void handle_message(Client *c, JsonObject *o)
         const char *cand = json_object_get_string_member_with_default(o, "candidate", NULL);
         if (cand && *cand)
             share_on_ice(app, json_object_get_int_member_with_default(o, "sdpMLineIndex", 0), cand);
+    } else if (g_str_equal(type, "contekan")) {
+        save_contekan(o);
     } else if (g_str_equal(type, "keyframe")) {
         share_keyframe(app);
     } else if (g_str_equal(type, "ping")) {
