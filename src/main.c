@@ -412,6 +412,8 @@ static int cmd_share(int argc, char **argv)
         { "pen", 0, 0, G_OPTION_ARG_STRING, &app.pen_mode, "Apple Pencil: auto | tablet | mouse", "MODE" },
 #ifdef G_OS_WIN32
         { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | dxgi", "B" },
+        { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
+          "Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)", NULL },
 #else
         { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | x11 | portal (Wayland)", "B" },
 #endif

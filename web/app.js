@@ -62,6 +62,8 @@ const STRINGS = {
     ice_failed: 'The video could not connect. Make sure the iPad is on the same network as {host} and that the firewall is open {fw}.',
     tap_to_play: 'Tap to show the {host} screen.',
     locked: 'Too many wrong access keys from this iPad. Wait a minute, then try again.',
+    waiting_approval: 'Waiting for approval on {host}. Allow this device in the window that appears there.',
+    denied: 'This device was not allowed on {host}.',
     forbidden: 'This address is not allowed to connect. Use the local network, the Tsunagu-Pad hotspot, or Tailscale.',
     retry: 'Try again',
     takeover: 'Take over',
@@ -89,6 +91,8 @@ const STRINGS = {
     ice_failed: 'Video tidak tersambung. Pastikan iPad satu jaringan dengan {host} dan firewall sudah dibuka {fw}.',
     tap_to_play: 'Ketuk untuk menampilkan layar {host}.',
     locked: 'Terlalu banyak kode akses yang salah dari iPad ini. Tunggu satu menit, lalu coba lagi.',
+    waiting_approval: 'Menunggu izin di {host}. Izinkan perangkat ini di jendela yang muncul di sana.',
+    denied: 'Perangkat ini tidak diizinkan di {host}.',
     forbidden: 'Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.',
     retry: 'Coba lagi',
     takeover: 'Ambil alih',
@@ -209,7 +213,7 @@ function connect() {
           sock.close();
           return;
         }
-        sock.send(JSON.stringify(channel.hello));
+        sock.send(JSON.stringify(TsunaguSecure.helloLengkap(channel)));
       } else if (msg.type === 'error') {
         lastError = msg.message;
       }
@@ -219,6 +223,12 @@ function connect() {
     if (!msg) {
       // Pesan yang tidak lolos verifikasi: sambungan ini tidak bisa dipercaya lagi.
       sock.close(4002, 'integrity');
+      return;
+    }
+    if (msg.type === 'menunggu_izin') {
+      /* Perangkat baru: kirim kuncinya, lalu tunggu izin di layar komputer. */
+      sock.send(channel.seal(TsunaguSecure.pesanDaftar()));
+      showKey('waiting_approval', { spinner: true });
       return;
     }
     if (msg.type === 'welcome') ready = true;
@@ -235,6 +245,8 @@ function connect() {
       else showKey('bad_token', { button: 'retry' });
     } else if (ev.code === 4000) {
       showKey('taken', { button: 'takeover' });
+    } else if (ev.code === 4005) {
+      showKey('denied', { button: 'retry' });
     } else if (ev.code === 4003) {
       showKey('forbidden', { button: 'retry' });
     } else if (ev.code === 4004) {

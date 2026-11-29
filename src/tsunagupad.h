@@ -56,6 +56,7 @@ typedef struct {
     gboolean hide_cursor;       /* --cursor lokal */
     int crop_x, crop_y;         /* --region: potongan di dalam monitor */
     gboolean crop;
+    gboolean izin_stdin;        /* --izin-stdin: izin perangkat baru dijawab panel lewat stdin */
 #endif
 
     /* hasil turunan dari opsi */
@@ -149,3 +150,8 @@ const char *caps_hotspot(void);     /* yes | no | unknown */
 char *caps_model(void);
 gboolean caps_is_jetson(void);
 gboolean caps_has_uinput(void);
+
+#ifdef G_OS_WIN32
+/* win/fokus.c: aktifkan jendela yang judulnya memuat salah satu kata kunci (pisah koma). */
+void win_fokus_jendela(const char *target);
+#endif

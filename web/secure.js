@@ -163,12 +163,19 @@ const TsunaguSecure = (() => {
       const cn = random(32);
       const derive = (label) => hmac(key, enc.encode(label), new Uint8Array([0]), sn, cn);
       this.hello = { type: 'hello', v: 2, nonce: b64(cn), proof: b64(derive('tsunagupad auth')) };
+      this.sn = sn;
+      this.cn = cn;
       this.txEnc = derive('tsunagupad c2s enc');
       this.txMac = derive('tsunagupad c2s mac');
       this.rxEnc = derive('tsunagupad s2c enc');
       this.rxMac = derive('tsunagupad s2c mac');
       this.txSeq = 0;
       this.rxSeq = 0;
+    }
+
+    /* Bukti bahwa perangkat ini memegang rahasianya, tanpa mengirim rahasia itu. */
+    buktiPerangkat(rahasia) {
+      return b64(hmac(rahasia, enc.encode('tsunagupad device'), new Uint8Array([0]), this.sn, this.cn));
     }
 
     seal(msg) {
@@ -200,5 +207,39 @@ const TsunaguSecure = (() => {
     }
   }
 
-  return { Channel, sha256, hmac, chacha20, b64, unb64 };
+  /* Identitas perangkat: rahasia acak 32 byte yang dibuat sekali dan disimpan di
+   * perangkat ini. Komputer hanya mengenal perangkat yang pernah diizinkan di
+   * layarnya; orang lain yang ikut memindai QR tetap harus diizinkan dulu. */
+  function perangkat() {
+    let rahasia = null;
+    try {
+      const s = localStorage.getItem('tsunagupad.perangkat');
+      if (s) rahasia = unb64(s);
+    } catch { /* mode privat */ }
+    if (!rahasia || rahasia.length !== 32) {
+      rahasia = random(32);
+      try { localStorage.setItem('tsunagupad.perangkat', b64(rahasia)); } catch { /* mode privat */ }
+    }
+    const sidik = Array.from(sha256(rahasia), (x) => x.toString(16).padStart(2, '0')).join('');
+    const ua = navigator.userAgent || '';
+    const jenis = /iPad|Macintosh.*Mobile|Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPad'
+      : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+        : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Perangkat';
+    const peramban = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : '';
+    return { rahasia, sidik, nama: `${jenis}${peramban ? ` (${peramban})` : ''}` };
+  }
+
+  /* Pesan hello lengkap: bukti kode akses + bukti perangkat. */
+  function helloLengkap(channel, tambahan = {}) {
+    const p = perangkat();
+    return { ...channel.hello, pid: p.sidik, pproof: channel.buktiPerangkat(p.rahasia), nama: p.nama, ...tambahan };
+  }
+
+  /* Dikirim (terenkripsi) saat komputer meminta izin, supaya setelah diizinkan
+   * komputer bisa mengenali perangkat ini lain kali. */
+  function pesanDaftar() {
+    return { type: 'daftar', secret: b64(perangkat().rahasia) };
+  }
+
+  return { Channel, sha256, hmac, chacha20, b64, unb64, perangkat, helloLengkap, pesanDaftar };
 })();

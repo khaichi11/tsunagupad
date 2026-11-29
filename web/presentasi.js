@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-14';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-15';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -263,7 +263,7 @@ function connect() {
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'challenge' && !kanal) {
         try { kanal = new TsunaguSecure.Channel(token, m.nonce); } catch { sock.close(); return; }
-        sock.send(JSON.stringify({ ...kanal.hello, mode: 'presentasi', jam: Date.now(), pratinjau }));
+        sock.send(JSON.stringify(TsunaguSecure.helloLengkap(kanal, { mode: 'presentasi', jam: Date.now(), pratinjau })));
       } else if (m.type === 'error') {
         galat = m.message;
       }
@@ -271,6 +271,11 @@ function connect() {
     }
     const msg = kanal ? kanal.open(ev.data) : null;
     if (!msg) { sock.close(4002, 'integrity'); return; }
+    if (msg.type === 'menunggu_izin') {
+      sock.send(kanal.seal(TsunaguSecure.pesanDaftar()));
+      pesan('Menunggu izin di laptop. Izinkan perangkat ini di jendela yang muncul di layar laptop.');
+      return;
+    }
     if (msg.type === 'welcome') siap = true;
     if (msg.type === 'welcome' && msg.versi_web && msg.versi_web !== VERSI) {
       location.reload();
@@ -308,6 +313,7 @@ function connect() {
     tutupPeer();
     $('titik').classList.remove('ok');
     if (ev.code === 4001) pesan(galat && !/kode akses/i.test(galat) ? galat : 'Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
+    else if (ev.code === 4005) pesan(galat || 'Perangkat ini tidak diizinkan di laptop. Ketuk Next untuk mencoba lagi.');
     else if (ev.code === 4003) pesan('Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.');
     else if (ev.code === 4004) pesan('Terlalu banyak kode akses salah. Tunggu satu menit, lalu coba lagi.');
     else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
