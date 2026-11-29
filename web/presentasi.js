@@ -26,7 +26,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-12';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-13';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -174,7 +174,9 @@ function urai(sumber, simpanMentah) {
 /* ---------- tampilan ---------- */
 
 function judulHtml(s) {
-  return s.judul ? `<h1>${sebaris(s.judul)}</h1>` : '';
+  if (!s.judul) return '';
+  const m = /^\s*slide\s+(\d+)\s*[:.]\s*(.*)$/i.exec(s.judul);
+  return m ? `<p class="alis">Slide ${m[1]}</p><h1>${sebaris(m[2])}</h1>` : `<h1>${sebaris(s.judul)}</h1>`;
 }
 
 function tampil() {
@@ -182,7 +184,7 @@ function tampil() {
   document.documentElement.style.setProperty('--ukuran', `${ukuran}px`);
   if (!slides.length) {
     $('posisi').textContent = '–';
-    el.innerHTML = '<p class="kosong">Belum ada contekan. Buka ☰ lalu “Isi / ubah contekan”, ' +
+    el.innerHTML = '<p class="kosong">Belum ada contekan. Buka menu (titik tiga di kanan atas) lalu “Isi atau ganti seluruh contekan”, ' +
       'tempel teksnya, lalu Simpan. Tombol Next tetap bisa dipakai tanpa contekan.</p>';
     return;
   }
@@ -192,8 +194,8 @@ function tampil() {
   const s = slides[posisi];
   const nanti = slides[posisi + 1];
   el.innerHTML = judulHtml(s) + s.html +
-    `<button class="ubah-slide" data-ubah="${posisi}">✎ Ubah teks slide ini</button>` +
-    (nanti ? `<div class="berikut">Berikutnya: ${nanti.judul ? sebaris(nanti.judul) : '(tanpa judul)'}</div>` : '');
+    `<button class="ubah-slide" data-ubah="${posisi}"><svg class="i"><use href="#i-ubah"/></svg>Ubah teks slide ini</button>` +
+    (nanti ? `<div class="berikut">BERIKUTNYA&nbsp;&nbsp;<b>${nanti.judul ? sebaris(nanti.judul) : 'tanpa judul'}</b></div>` : '');
   el.scrollTop = 0;
 }
 
@@ -390,7 +392,7 @@ function bukaDaftar() {
   slides.forEach((s, i) => {
     const b = document.createElement('button');
     b.className = i === posisi ? 'aktif' : '';
-    b.innerHTML = s.judul ? sebaris(s.judul) : `(${i + 1})`;
+    b.innerHTML = `<span class="no">${String(i + 1).padStart(2, '0')}</span><span>${s.judul ? sebaris(s.judul.replace(/^\s*slide\s+\d+\s*[:.]\s*/i, '')) : 'Tanpa judul'}</span>`;
     b.onclick = async () => {
       $('daftar').hidden = true;
       if (cara === 'nomor' && nomorSlide(i)) await keSlide(i);
@@ -440,10 +442,10 @@ function tutupPeer() {
 function tampilPratinjau() {
   $('kiri').hidden = !pratinjau;
   requestAnimationFrame(aturKanvas);
-  $('btn-pratinjau').textContent = pratinjau ? 'Pratinjau layar laptop: nyala ✓' : 'Pratinjau layar laptop: mati';
+  $('cek-pratinjau').checked = pratinjau;
 }
-$('btn-pratinjau').onclick = () => {
-  pratinjau = !pratinjau;
+$('cek-pratinjau').onchange = () => {
+  pratinjau = $('cek-pratinjau').checked;
   store.set(K_PRATINJAU, pratinjau ? '1' : '0');
   tampilPratinjau();
   connect();
@@ -749,11 +751,12 @@ PAPAN.addEventListener('pointermove', (ev) => {
 function aturModeCoret(nyala) {
   modeCoret = nyala;
   $('btn-gambar').classList.toggle('aktif', modeCoret);
-  $('btn-mode-papan').textContent = modeCoret ? '✏️ Coret' : '👆 Sentuh';
-  $('btn-mode-papan').classList.toggle('aktif', modeCoret);
+  $('btn-mode-coret').classList.toggle('aktif', modeCoret);
+  $('btn-mode-sentuh').classList.toggle('aktif', !modeCoret);
   KANVAS.classList.toggle('coret', modeCoret);
 }
-$('btn-mode-papan').onclick = () => aturModeCoret(!modeCoret);
+$('btn-mode-coret').onclick = () => aturModeCoret(true);
+$('btn-mode-sentuh').onclick = () => aturModeCoret(false);
 
 function hapusCoretan() {
   goresan = [];
@@ -776,7 +779,7 @@ document.querySelectorAll('[data-warna]').forEach((b) => {
 });
 $('btn-tebal').onclick = () => {
   tebal = tebal === 6 ? 14 : 6;
-  $('btn-tebal').textContent = tebal === 6 ? 'Tipis' : 'Tebal';
+  $('btn-tebal').classList.toggle('aktif', tebal !== 6);
 };
 const layarLebar = () => matchMedia('(min-width: 820px) and (orientation: landscape)').matches;
 $('btn-gambar').onclick = () => {
@@ -872,12 +875,12 @@ aturModeCoret(false);
 document.addEventListener('touchmove', (e) => { if (e.scale !== undefined && e.scale !== 1) e.preventDefault(); }, { passive: false });
 
 /* ---------- kunci layar ----------
- * Ketuk 🔓 untuk mengunci: papan dan tombol kecil tidak bereaksi, hanya Next dan ◀
- * besar. Buka kunci dengan menahan 🔒 sekitar satu detik, supaya tidak terbuka sendiri. */
+ * Ketuk gembok untuk mengunci: papan dan tombol kecil tidak bereaksi, hanya Next dan ◀
+ * besar. Buka kunci dengan menahan gembok sekitar satu detik, supaya tidak terbuka sendiri. */
 const K_KUNCI = 'tsunagupad.presentasi.kunci';
 function aturKunci(kunci) {
   document.body.classList.toggle('terkunci', kunci);
-  $('btn-kunci').textContent = kunci ? '🔒' : '🔓';
+  $('btn-kunci').innerHTML = `<svg class="i"><use href="#${kunci ? 'i-kunci' : 'i-buka'}"/></svg>`;
   store.set(K_KUNCI, kunci ? '1' : '0');
   if (kunci) { $('menu').hidden = true; $('daftar').hidden = true; }
 }
@@ -888,7 +891,7 @@ $('btn-kunci').addEventListener('pointerdown', () => {
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $('btn-kunci').addEventListener(n, () => clearTimeout(tahanKunci)));
 $('btn-kunci').addEventListener('click', () => {
-  if (document.body.classList.contains('terkunci')) pesan('Terkunci. Tahan 🔒 sekitar satu detik untuk membuka.');
+  if (document.body.classList.contains('terkunci')) pesan('Terkunci. Tahan ikon gembok sekitar satu detik untuk membuka.');
   else aturKunci(true);
 });
 aturKunci(store.get(K_KUNCI) === '1');
