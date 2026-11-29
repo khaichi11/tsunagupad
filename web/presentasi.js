@@ -29,7 +29,7 @@ let waktuTeks = Number(store.get(K_WAKTU) || 0);
 let slides = [];
 let posisi = Number(store.get(K_POSISI) || 0);
 let ukuran = Number(store.get(K_UKURAN) || 21);
-let cara = store.get(K_CARA) || 'nomor';
+let cara = store.get(K_CARA) || 'panah';
 
 /* ---------- pengurai contekan (gaya LaTeX sederhana) ---------- */
 
@@ -366,8 +366,8 @@ $('btn-daftar-tutup').onclick = () => { $('daftar').hidden = true; };
 
 function tampilCara() {
   $('btn-cara').textContent = cara === 'nomor'
-    ? 'Cara pindah: nomor slide (selalu sinkron) ✓'
-    : 'Cara pindah: panah (untuk Canva)';
+    ? 'Cara pindah: nomor slide (PowerPoint/LibreOffice) ✓'
+    : 'Cara pindah: panah (Canva, semua aplikasi) ✓';
 }
 $('btn-cara').onclick = () => {
   cara = cara === 'nomor' ? 'panah' : 'nomor';
