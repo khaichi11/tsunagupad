@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-17';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-18';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -487,10 +487,40 @@ $('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
 $('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
 $('btn-besar').onclick = () => { ukuran = Math.min(36, ukuran + 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
 
-const KOMBINASI = { F5: ['F5'], ShiftF5: ['ShiftLeft', 'F5'], Escape: ['Escape'], b: ['KeyB'] };
-document.querySelectorAll('[data-kunci]').forEach((b) => {
-  b.onclick = () => { tekan(...KOMBINASI[b.dataset.kunci]); $('menu').hidden = true; };
+/* Pintasan memulai dan mengakhiri presentasi berbeda per aplikasi. Di Canva, F5
+ * memuat ulang halaman peramban dan B memburamkan layar, jadi tidak dipakai. */
+const K_APLIKASI = 'tsunagupad.presentasi.aplikasi';
+const APLIKASI = {
+  canva: { mulai: [['ControlLeft', 'AltLeft', 'KeyP'], 'Ctrl Alt P'], mulaiIni: [['ControlLeft', 'AltLeft', 'KeyP'], 'Ctrl Alt P'],
+    keluar: [['Escape'], 'Esc'], hitam: null },
+  powerpoint: { mulai: [['F5'], 'F5'], mulaiIni: [['ShiftLeft', 'F5'], '⇧F5'], keluar: [['Escape'], 'Esc'], hitam: [['KeyB'], 'B'] },
+  impress: { mulai: [['F5'], 'F5'], mulaiIni: [['ShiftLeft', 'F5'], '⇧F5'], keluar: [['Escape'], 'Esc'], hitam: [['KeyB'], 'B'] },
+  gslides: { mulai: [['ControlLeft', 'ShiftLeft', 'F5'], 'Ctrl ⇧F5'], mulaiIni: [['ControlLeft', 'F5'], 'Ctrl F5'],
+    keluar: [['Escape'], 'Esc'], hitam: [['KeyB'], 'B'] },
+};
+let aplikasi = store.get(K_APLIKASI) || 'canva';
+function tampilAplikasi() {
+  const a = APLIKASI[aplikasi] || APLIKASI.canva;
+  $('pilih-aplikasi').value = aplikasi;
+  document.querySelectorAll('[data-aksi]').forEach((b) => {
+    const p = a[b.dataset.aksi];
+    b.hidden = !p;
+    if (p) b.querySelector('kbd').textContent = p[1];
+  });
+}
+document.querySelectorAll('[data-aksi]').forEach((b) => {
+  b.onclick = () => {
+    const p = (APLIKASI[aplikasi] || APLIKASI.canva)[b.dataset.aksi];
+    if (p) tekan(...p[0]);
+    $('menu').hidden = true;
+  };
 });
+$('pilih-aplikasi').onchange = () => {
+  aplikasi = $('pilih-aplikasi').value;
+  store.set(K_APLIKASI, aplikasi);
+  tampilAplikasi();
+};
+tampilAplikasi();
 
 $('btn-menu').onclick = () => { $('menu').hidden = false; };
 $('btn-tutup').onclick = () => { $('menu').hidden = true; };
@@ -729,12 +759,18 @@ function jarakTengah() {
 let pakaiPensil = false;
 let pensilTurun = false;
 let pensilTerakhir = 0;
-const telapak = () => pensilTurun || Date.now() - pensilTerakhir < 900;
+/* Pencil yang hanya melayang (hover di iPad Pro) tidak dihitung, dan keadaan "menempel"
+ * yang tidak pernah ditutup (pointerup hilang) kedaluwarsa sendiri, supaya contekan
+ * tetap bisa digulir dengan jari. */
+const telapak = () => {
+  const lewat = Date.now() - pensilTerakhir;
+  return (pensilTurun && lewat < 4000) || lewat < 600;
+};
 document.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen') { pakaiPensil = true; pensilTurun = true; pensilTerakhir = Date.now(); }
 }, true);
 document.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'pen') pensilTerakhir = Date.now();
+  if (e.pointerType === 'pen' && (e.buttons || pensilTurun)) pensilTerakhir = Date.now();
 }, true);
 ['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, (e) => {
   if (e.pointerType === 'pen') { pensilTurun = false; pensilTerakhir = Date.now(); }

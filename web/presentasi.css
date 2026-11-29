@@ -158,3 +158,4 @@ textarea { flex: 1; min-height: 160px; width: 100%; border-radius: 12px; border:
 html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 textarea, input { -webkit-user-select: text; user-select: text; }
 video, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pilih { background: var(--bg); color: var(--fg); border: 1px solid var(--garis-kuat); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 14px; }
