@@ -24,6 +24,22 @@ vm.createContext(sandbox);
 vm.runInContext(`${fs.readFileSync(path.join(here, '..', 'web', 'secure.js'), 'utf8')}\nthis.T = TsunaguSecure;`, sandbox);
 const T = sandbox.T;
 
+/* Perangkat uji yang sudah "diizinkan": rahasianya ditulis ke perangkat.json di
+ * folder yang sama dengan kode akses (daemon membacanya ulang setiap sambung). */
+import { webcrypto } from 'node:crypto';
+const rahasia = webcrypto.getRandomValues(new Uint8Array(32));
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const sidik = hex(T.sha256(rahasia));
+const daftarPath = path.join(path.dirname(tokenFile), 'perangkat.json');
+let daftar = {};
+try { daftar = JSON.parse(fs.readFileSync(daftarPath, 'utf8')); } catch { /* belum ada */ }
+daftar[sidik] = hex(rahasia);
+fs.writeFileSync(daftarPath, JSON.stringify(daftar), { mode: 0o600 });
+const helloPerangkat = (ch, asing) => {
+  const r = asing ? webcrypto.getRandomValues(new Uint8Array(32)) : rahasia;
+  return { ...ch.hello, pid: hex(T.sha256(r)), pproof: ch.buktiPerangkat(r), nama: 'uji' };
+};
+
 function session(mode) {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
@@ -38,7 +54,7 @@ function session(mode) {
         seen.push(`text:${m.type}`);
         if (m.type === 'challenge') {
           ch = new T.Channel(mode === 'bad' ? `${token}x` : token, m.nonce);
-          ws.send(JSON.stringify(mode === 'legacy' ? { type: 'hello', token } : ch.hello));
+          ws.send(JSON.stringify(mode === 'legacy' ? { type: 'hello', token } : helloPerangkat(ch, mode === 'asing')));
         }
         return;
       }
@@ -52,6 +68,11 @@ function session(mode) {
       }
       const m = ch.open(ev.data);
       seen.push(`bin:${m ? m.type : 'BAD'}`);
+      if (m && m.type === 'menunggu_izin' && mode === 'asing') {
+        clearTimeout(timer);
+        finish();
+        return;
+      }
       if (m && m.type === 'welcome') {
         ws.send(ch.seal({ type: 'ping', t: 1 }));
         if (mode === 'replay') {
@@ -82,6 +103,11 @@ const bad = await session('bad');
 expect('kode salah ditolak', bad.includes('close:4001') && !bad.some((s) => s.startsWith('bin:')), bad);
 const legacy = await session('legacy');
 expect('login lama (kode terkirim apa adanya) ditolak', legacy.includes('close:4001'), legacy);
+if (process.platform !== 'win32') {
+  const asing = await session('asing');
+  expect('perangkat asing dengan kode benar harus menunggu izin', asing.includes('bin:menunggu_izin') &&
+    !asing.includes('bin:welcome'), asing);
+}
 const replay = await session('replay');
 expect('pesan yang diputar ulang memutus sambungan', replay.includes('close:4002'), replay);
 const tamper = await session('tamper');

@@ -24,6 +24,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #endif
+#include <stdio.h>
 #include <string.h>
 
 #include "crypto.h"
@@ -587,8 +588,12 @@ static char *perangkat_path(void)
     return g_build_filename(g_get_user_config_dir(), "tsunagupad", "perangkat.json", NULL);
 }
 
+/* Dibaca ulang setiap ada perangkat menyambung, supaya "Lupakan perangkat" dari
+ * panel (yang juga menghapus berkasnya) langsung berlaku. */
 static void tepercaya_muat(void)
 {
+    if (tepercaya)
+        g_hash_table_destroy(tepercaya);
     tepercaya = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     char *path = perangkat_path();
     JsonParser *parser = json_parser_new();
@@ -667,8 +672,9 @@ static gboolean perangkat_dipercaya(Client *c, JsonObject *o)
 {
     const char *pid = json_object_get_string_member_with_default(o, "pid", NULL);
     guint8 bukti[32], harap[32], rahasia[32];
-    if (!pid || strlen(pid) != 64 || !tepercaya)
+    if (!pid || strlen(pid) != 64)
         return FALSE;
+    tepercaya_muat();
     const char *hex = g_hash_table_lookup(tepercaya, pid);
     if (!hex || !hex_ke_byte(hex, rahasia, 32))
         return FALSE;
