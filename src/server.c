@@ -53,6 +53,9 @@ struct _Client {
     guint8 rahasia[32];
     gboolean punya_rahasia;
     guint izin_timeout;
+    gint64 tombol_waktu[8];  /* waktu (ms) tombol slide terakhir, untuk batas kecepatan */
+    guint tombol_ke;
+    gint64 klik_terakhir;    /* klik mouse terakhir dari mode presentasi (ms) */
     guint auth_timeout;
     guint8 server_nonce[NONCE_LEN];
     guint8 client_nonce[NONCE_LEN];
@@ -77,7 +80,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-18"
+#define VERSI_WEB_PRESENTASI "presentasi-19"
 
 static char *contekan_path(const char *name)
 {
@@ -421,6 +424,28 @@ static void save_contekan(JsonObject *o)
  * (dihitung dari jam HP saat ditekan) dibuang, dan setiap tombol dijawab
  * supaya HP tahu slide benar-benar pindah. */
 #define TOMBOL_BASI_MS 1500
+/* Pengaman kedua (selain di halaman): tombol presentasi paling cepat tiap 250 ms
+ * dan paling banyak 6 dalam 3 detik. Lebih dari itu dibuang, supaya tekanan beruntun
+ * tidak pernah melompat sampai slide terakhir. */
+#define TOMBOL_JEDA_MS 250
+#define TOMBOL_JENDELA_MS 3000
+#define TOMBOL_MAKS_JENDELA 6
+
+static gboolean tombol_terlalu_cepat(Client *c, gint64 now)
+{
+    guint n = G_N_ELEMENTS(c->tombol_waktu);
+    gint64 terakhir = c->tombol_waktu[(c->tombol_ke + n - 1) % n];
+    if (terakhir && now - terakhir < TOMBOL_JEDA_MS)
+        return TRUE;
+    guint dalam = 0;
+    for (guint i = 0; i < n; i++)
+        if (c->tombol_waktu[i] && now - c->tombol_waktu[i] < TOMBOL_JENDELA_MS)
+            dalam++;
+    if (dalam >= TOMBOL_MAKS_JENDELA)
+        return TRUE;
+    c->tombol_waktu[c->tombol_ke++ % n] = now;
+    return FALSE;
+}
 
 /* Tekan kombinasi tombol: semua ditekan berurutan, lalu dilepas terbalik (mis. Shift+F5). */
 static void suntik_tombol(App *app, char **kode)
@@ -481,6 +506,8 @@ static void handle_tombol(Client *c, JsonObject *o)
         hasil = "usang";    /* halaman lama yang mengetik nomor slide; di Canva angka menyalakan timer */
     else if (!c->punya_jam || umur > TOMBOL_BASI_MS)
         hasil = "basi";
+    else if (tombol_terlalu_cepat(c, now))
+        hasil = "terlalu_cepat";
     else if (!app->input || !arr || json_array_get_length(arr) == 0 || json_array_get_length(arr) > 4)
         hasil = "gagal";
     else {
@@ -1023,6 +1050,14 @@ static void handle_message(Client *c, JsonObject *o)
         g_free(fps);
         g_free(delay);
     } else if (app->input) {
+        /* Mode presentasi: klik mouse (mode sentuh) paling cepat tiap 300 ms. */
+        if (c->presentasi && g_str_equal(type, "mouse") &&
+            g_strcmp0(json_object_get_string_member_with_default(o, "e", ""), "down") == 0) {
+            gint64 now = g_get_real_time() / 1000;
+            if (now - c->klik_terakhir < 300)
+                return;
+            c->klik_terakhir = now;
+        }
         input_handle(app->input, o);
     }
 }

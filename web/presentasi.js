@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-18';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-19';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -340,6 +340,24 @@ function batalSemua() {
   for (const n of [...menunggu.keys()]) selesai(n, 'putus');
 }
 
+/* Pengaman tekanan beruntun: tombol pindah slide hanya diterima satu per satu
+ * (menunggu jawaban laptop) dan paling cepat tiap JEDA_SLIDE_MS. Ketukan ganda,
+ * telapak tangan, atau benda yang menindih layar tidak bisa melompati banyak slide. */
+const JEDA_SLIDE_MS = 350;
+let slideSibuk = false;
+let slideTerakhir = 0;
+function bolehPindah() {
+  const kini = Date.now();
+  if (slideSibuk || kini - slideTerakhir < JEDA_SLIDE_MS) return false;
+  slideTerakhir = kini;
+  return true;
+}
+async function pindahSatu(fn) {
+  if (!bolehPindah()) return;
+  slideSibuk = true;
+  try { await fn(); } finally { slideSibuk = false; slideTerakhir = Date.now(); }
+}
+
 function tekan(...kode) { return kirimTombol(kode, false); }
 
 function kirimTombol(kode, urut) {
@@ -367,6 +385,7 @@ function kirimTombol(kode, urut) {
     }
     else if (hasil === 'usang') { location.reload(); }
     else if (hasil === 'basi') pesan('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.');
+    else if (hasil === 'terlalu_cepat') pesan('Ditekan terlalu cepat, sebagian diabaikan supaya slide tidak melompat.');
     else if (hasil === 'gagal') pesan('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.');
     return hasil === 'ok';
   });
@@ -407,14 +426,10 @@ async function keSlide(i, arahPanah) {
   return ok;
 }
 
-$('btn-maju').onclick = () => {
-  if (!slides.length || posisi >= slides.length - 1) { tekan('ArrowRight'); return; }
-  keSlide(posisi + 1, 'ArrowRight');
-};
-$('btn-mundur').onclick = () => {
-  if (!slides.length || posisi <= 0) { tekan('ArrowLeft'); return; }
-  keSlide(posisi - 1, 'ArrowLeft');
-};
+$('btn-maju').onclick = () => pindahSatu(() => (
+  (!slides.length || posisi >= slides.length - 1) ? tekan('ArrowRight') : keSlide(posisi + 1, 'ArrowRight')));
+$('btn-mundur').onclick = () => pindahSatu(() => (
+  (!slides.length || posisi <= 0) ? tekan('ArrowLeft') : keSlide(posisi - 1, 'ArrowLeft')));
 
 /* Daftar slide: ketuk "3 / 17" untuk lompat ke slide mana pun. */
 function bukaDaftar() {
@@ -439,8 +454,8 @@ function bukaDaftar() {
 $('posisi').onclick = bukaDaftar;
 $('btn-daftar-tutup').onclick = () => { $('daftar').hidden = true; };
 $('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
-$('btn-slide-maju').onclick = () => { tekan('ArrowRight'); };
-$('btn-slide-mundur').onclick = () => { tekan('ArrowLeft'); };
+$('btn-slide-maju').onclick = () => pindahSatu(() => tekan('ArrowRight'));
+$('btn-slide-mundur').onclick = () => pindahSatu(() => tekan('ArrowLeft'));
 
 /* ---------- pratinjau layar laptop ---------- */
 
@@ -708,8 +723,15 @@ let zoom = { s: 1, x: 0, y: 0 };
 const PAPAN = $('papan');
 const ISI = $('papan-isi');
 
+/* Klik dari mode sentuh juga dibatasi: paling banyak satu klik tiap 400 ms. */
+let klikTerakhir = 0;
 function kirimMouse(e, ev) {
   const [x, y] = titikDari(ev);
+  if (e === 'down') {
+    const kini = Date.now();
+    if (kini - klikTerakhir < 400) return;
+    klikTerakhir = kini;
+  }
   send({ type: 'mouse', e, x, y, b: 1 });
 }
 
