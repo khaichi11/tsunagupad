@@ -23,7 +23,7 @@ const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
 const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
-const VERSI = 'presentasi-8';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-9';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -201,6 +201,14 @@ function send(msg) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
+/* Kilatan hijau singkat di titik sambungan: tombol sampai ke laptop. */
+function kilat() {
+  const el = $('titik');
+  el.classList.remove('kilat');
+  void el.offsetWidth;
+  el.classList.add('kilat');
+}
+
 function pesan(t) {
   $('pesan').textContent = t || '';
   $('pesan').hidden = !t;
@@ -304,6 +312,7 @@ function kirimTombol(kode, urut) {
   }).then((hasil) => {
     if (hasil === 'ok') {
       pesan('');
+      kilat();
       if (kode.some((k) => k === 'ArrowRight' || k === 'ArrowLeft') && $('cek-hapus-otomatis').checked) hapusCoretan();
     }
     else if (hasil === 'usang') { location.reload(); }
@@ -393,11 +402,9 @@ async function terimaOffer(sdp) {
   const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
   pc = peer;
   peer.ontrack = (ev) => {
-    const v = $('pratinjau');
+    const v = $('layar');
     v.srcObject = ev.streams[0] || new MediaStream([ev.track]);
     v.play().catch(() => {});
-    $('gambar-video').srcObject = v.srcObject;
-    $('gambar-video').play().catch(() => {});
   };
   peer.onicecandidate = (ev) => {
     if (ev.candidate && ev.candidate.candidate) {
@@ -411,12 +418,12 @@ async function terimaOffer(sdp) {
 
 function tutupPeer() {
   if (pc) { pc.ontrack = pc.onicecandidate = null; pc.close(); pc = null; }
-  $('pratinjau').srcObject = null;
-  $('gambar-video').srcObject = null;
+  $('layar').srcObject = null;
 }
 
 function tampilPratinjau() {
-  $('pratinjau-kotak').hidden = !pratinjau;
+  $('kiri').hidden = !pratinjau;
+  requestAnimationFrame(aturKanvas);
   $('btn-pratinjau').textContent = pratinjau ? 'Pratinjau layar laptop: nyala ✓' : 'Pratinjau layar laptop: mati';
 }
 $('btn-pratinjau').onclick = () => {
@@ -504,8 +511,8 @@ let sedangGores = null;
 
 /* Kotak tempat gambar video benar-benar tampil (object-fit: contain). */
 function kotakVideo() {
-  const papan = $('gambar-papan').getBoundingClientRect();
-  const v = $('gambar-video');
+  const papan = $('papan').getBoundingClientRect();
+  const v = $('layar');
   let w = papan.width, h = papan.height;
   const rasio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
   if (w / h > rasio) w = h * rasio; else h = w / rasio;
@@ -548,7 +555,14 @@ function titikDari(ev) {
     Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
 }
 
+/* Apple Pencil dan mouse selalu menggambar; jari hanya saat mode ✏️ aktif, sehingga
+ * jari tetap bisa dipakai menggulir contekan dan menekan tombol. */
+function bolehGambar(ev) {
+  return ev.pointerType !== 'touch' || document.body.classList.contains('menggambar');
+}
+
 KANVAS.addEventListener('pointerdown', (ev) => {
+  if (!bolehGambar(ev)) return;
   ev.preventDefault();
   KANVAS.setPointerCapture(ev.pointerId);
   const [x, y] = titikDari(ev);
@@ -599,14 +613,20 @@ $('btn-gambar').onclick = () => {
     tampilPratinjau();
     connect();
   }
-  $('gambar').hidden = false;
+  document.body.classList.toggle('menggambar');
+  $('btn-gambar').classList.toggle('aktif', document.body.classList.contains('menggambar'));
   requestAnimationFrame(aturKanvas);
 };
-$('btn-gambar-selesai').onclick = () => { $('gambar').hidden = true; };
+$('btn-gambar-selesai').onclick = () => {
+  document.body.classList.remove('menggambar');
+  $('btn-gambar').classList.remove('aktif');
+  requestAnimationFrame(aturKanvas);
+};
 $('btn-gambar-maju').onclick = () => $('btn-maju').click();
 $('btn-gambar-mundur').onclick = () => $('btn-mundur').click();
-$('gambar-video').addEventListener('loadedmetadata', aturKanvas);
-window.addEventListener('resize', () => { if (!$('gambar').hidden) aturKanvas(); });
+$('layar').addEventListener('loadedmetadata', aturKanvas);
+$('layar').addEventListener('resize', aturKanvas);
+window.addEventListener('resize', () => requestAnimationFrame(aturKanvas));
 
 /* ---------- layar tetap menyala ---------- */
 
