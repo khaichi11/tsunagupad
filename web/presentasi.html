@@ -27,8 +27,11 @@
 <div id="tata">
   <section id="kiri" hidden>
     <div id="papan">
-      <video id="layar" autoplay playsinline muted disablepictureinpicture></video>
-      <canvas id="gambar-kanvas"></canvas>
+      <div id="papan-isi">
+        <video id="layar" autoplay playsinline muted disablepictureinpicture></video>
+        <canvas id="gambar-kanvas"></canvas>
+      </div>
+      <button id="btn-zoom-reset" class="zoom-reset" hidden>Zoom 1:1</button>
     </div>
     <div id="alat">
       <div class="warna">
@@ -73,6 +76,8 @@
     <h2>Mode Presentasi</h2>
     <button id="btn-edit">Isi / ubah contekan</button>
     <button id="btn-pratinjau"></button>
+    <label class="kecil" for="sasaran">Tombol selalu ke jendela yang judulnya memuat (pisah koma; kosongkan = jendela aktif):</label>
+    <input id="sasaran" class="isian" autocapitalize="off" autocorrect="off" spellcheck="false">
     <label class="kecil"><input type="checkbox" id="cek-hapus-otomatis" checked> Hapus coretan otomatis saat ganti slide</label>
     <p class="kecil">Next/◀ mengirim panah kanan/kiri ke jendela yang aktif di laptop. Aktifkan dulu jendela
       presentasinya (klik bilah tab/judul, bukan slidenya), dan jangan pindah jendela selama presentasi.</p>
@@ -96,7 +101,7 @@
 
 <div id="editor" class="lapis" hidden>
   <div class="kartu lebar">
-    <h2>Contekan</h2>
+    <h2 id="judul-editor">Contekan</h2>
     <p class="kecil">Tempel teks di bawah. Slide dipisah dengan <code>\slide{Judul}</code>
       (atau baris <code>Slide 1: Judul</code>). Lainnya: <code>\textbf{..}</code> kalimat utama,
       <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code>, <code>\textit{..}</code>,

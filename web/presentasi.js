@@ -23,7 +23,10 @@ const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
 const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
-const VERSI = 'presentasi-10';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const K_SASARAN = 'tsunagupad.presentasi.sasaran';
+/* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
+function sasaran() { return ($('sasaran').value || '').trim(); }
+const VERSI = 'presentasi-12';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -121,23 +124,35 @@ function blokHtml(par) {
 const POLA_SLIDE_LATEX = /^\s*\\(slide|section|subsection|frametitle)\*?\s*\{(.*)\}\s*$/;
 const POLA_SLIDE_TEKS = /^\s*(?:\*\*|#+\s*)?(?:Slide|Slaid)\s+(\d+)\s*[:.·–—-]\s*(.+?)(?:\*\*)?\s*$/i;
 
-function urai(sumber) {
+/* Sumber mentah per bagian, untuk mengubah satu slide tanpa menempel ulang semuanya. */
+let sumberAwal = [];      // baris sebelum slide pertama (komentar, preambul)
+let sumberBagian = [];    // [[baris mentah ...], ...] berurutan
+
+function urai(sumber, simpanMentah) {
   const baris = sumber.replace(/\r\n?/g, '\n').split('\n');
   const pakaiLatex = baris.some((b) => POLA_SLIDE_LATEX.test(b));
   const hasil = [];
+  const awal = [];
   let cur = null;
   for (const b0 of baris) {
     const b = tanpaKomentar(b0);
     const m = pakaiLatex ? POLA_SLIDE_LATEX.exec(b) : POLA_SLIDE_TEKS.exec(b);
     if (m) {
-      cur = { judul: pakaiLatex ? m[2] : `Slide ${m[1]}: ${m[2]}`, baris: [] };
+      cur = { judul: pakaiLatex ? m[2] : `Slide ${m[1]}: ${m[2]}`, baris: [], mentah: [b0] };
       hasil.push(cur);
     } else if (cur) {
       cur.baris.push(b);
+      cur.mentah.push(b0);
     } else if (b.trim() && !/^\s*\\(documentclass|usepackage|begin\{document\}|end\{document\}|title|author)/.test(b)) {
-      if (!hasil.length || hasil[0].judul !== '') { cur = { judul: '', baris: [] }; hasil.unshift(cur); }
-      cur.baris.push(b);
+      cur = { judul: '', baris: [b], mentah: [b0] };
+      hasil.push(cur);
+    } else {
+      awal.push(b0);
     }
+  }
+  if (simpanMentah) {
+    sumberAwal = awal;
+    sumberBagian = hasil.map((s) => s.mentah);
   }
   /* Baris yang diawali perintah blok selalu jadi paragraf sendiri. */
   const AWAL_BLOK = /^\s*\\(utama|key|baca|ringkasan|id|catatan|textbf|begin\{itemize\})(?![a-zA-Z])/;
@@ -152,7 +167,7 @@ function urai(sumber) {
     const par = rapi.join('\n').split(/\n\s*\n/).filter((p) => p.trim());
     /* Teks biasa tanpa baris kosong: tiap baris jadi paragraf sendiri. */
     const potong = (!pakaiLatex && par.length === 1) ? par[0].split('\n').filter((x) => x.trim()) : par;
-    return { judul: s.judul, html: potong.map(blokHtml).join('') };
+    return { judul: s.judul, html: potong.map(blokHtml).join(''), bagian: hasil.indexOf(s) };
   }).filter((s) => s.judul || s.html);
 }
 
@@ -177,6 +192,7 @@ function tampil() {
   const s = slides[posisi];
   const nanti = slides[posisi + 1];
   el.innerHTML = judulHtml(s) + s.html +
+    `<button class="ubah-slide" data-ubah="${posisi}">✎ Ubah teks slide ini</button>` +
     (nanti ? `<div class="berikut">Berikutnya: ${nanti.judul ? sebaris(nanti.judul) : '(tanpa judul)'}</div>` : '');
   el.scrollTop = 0;
 }
@@ -186,7 +202,7 @@ function pakaiTeks(t, waktu, cadangkan) {
   waktuTeks = waktu;
   store.set(K_TEKS, teks);
   store.set(K_WAKTU, String(waktuTeks));
-  slides = urai(teks);
+  slides = urai(teks, true);
   tampil();
   if (cadangkan) send({ type: 'contekan', text: teks, t: waktuTeks });
 }
@@ -307,7 +323,7 @@ function kirimTombol(kode, urut) {
       connect();
     }, 2000);
     menunggu.set(n, { selesai: selesaiKirim, timer });
-    send({ type: 'tombol', kode, urut, seq: n, t: Date.now() });
+    send({ type: 'tombol', kode, seq: n, t: Date.now(), target: sasaran() });
     if (navigator.vibrate) navigator.vibrate(15);
   }).then((hasil) => {
     if (hasil === 'ok') {
@@ -451,16 +467,41 @@ function hitung() {
   const n = urai($('teks').value).length;
   $('hitung').textContent = n ? `${n} slide terbaca.` : 'Belum ada slide terbaca.';
 }
+let editBagian = null;   // null = seluruh contekan, angka = satu bagian
+
 $('btn-edit').onclick = () => {
   $('menu').hidden = true;
+  editBagian = null;
+  $('judul-editor').textContent = 'Contekan (semua slide)';
   $('teks').value = teks;
   hitung();
   $('editor').hidden = false;
 };
-$('teks').oninput = hitung;
+
+/* Ubah satu slide saja: hanya teks slide ini yang dibuka, sisanya tidak tersentuh. */
+$('contekan').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ubah]');
+  if (!b || document.body.classList.contains('terkunci')) return;
+  const s = slides[Number(b.dataset.ubah)];
+  if (!s || !sumberBagian[s.bagian]) return;
+  editBagian = s.bagian;
+  $('judul-editor').textContent = `Ubah: ${s.judul || 'slide ini'}`;
+  $('teks').value = sumberBagian[s.bagian].join('\n').replace(/\s+$/, '');
+  $('hitung').textContent = 'Hanya slide ini yang diubah. Baris \\slide{..} di atas boleh diganti judulnya.';
+  $('editor').hidden = false;
+  $('teks').focus();
+});
+$('teks').oninput = () => { if (editBagian === null) hitung(); };
 $('btn-batal').onclick = () => { $('editor').hidden = true; };
 $('btn-simpan').onclick = () => {
-  pakaiTeks($('teks').value, Date.now(), true);
+  let baru = $('teks').value;
+  if (editBagian !== null) {
+    const bagian = sumberBagian.map((x) => x.join('\n').replace(/\s+$/, ''));
+    bagian[editBagian] = baru.replace(/\s+$/, '');
+    baru = [...sumberAwal, ...bagian.map((x) => `${x}\n`)].join('\n');
+  }
+  pakaiTeks(baru, Date.now(), true);
+  editBagian = null;
   $('editor').hidden = true;
 };
 $('btn-contoh').onclick = () => {
@@ -555,53 +596,150 @@ function titikDari(ev) {
     Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
 }
 
-/* Apple Pencil dan mouse selalu menggambar; jari hanya saat mode ✏️ aktif, sehingga
- * jari tetap bisa dipakai menggulir contekan dan menekan tombol. */
 /* Papan punya dua mode:
  *  - Coret (✏️): Pencil/jari menggambar di atas slide.
  *  - Sentuh (bawaan): Pencil/jari menjadi mouse laptop; ketuk = klik, seret = seret.
- *    Berguna misalnya bila Canva keluar dari layar penuh dan tombolnya perlu diklik. */
+ *    Berguna misalnya bila Canva keluar dari layar penuh dan tombolnya perlu diklik.
+ * Dua jari selalu untuk zoom dan geser pratinjau (tidak dikirim ke laptop). */
 let modeCoret = false;
-let sentuhAktif = null;   // pointerId yang sedang menjadi mouse
+let sentuhAktif = null;   // pointerId yang sedang menjadi mouse (sedang menyeret)
+let calon = null;         // ketukan jari yang belum jelas: klik, seret, atau awal cubit
+const jari = new Map();   // pointerId -> { x, y } untuk sentuhan jari
+let cubit = null;
+let abaikan = new Set();  // jari sisa cubitan, diabaikan sampai diangkat
+let zoom = { s: 1, x: 0, y: 0 };
+const PAPAN = $('papan');
+const ISI = $('papan-isi');
 
 function kirimMouse(e, ev) {
   const [x, y] = titikDari(ev);
   send({ type: 'mouse', e, x, y, b: 1 });
 }
 
-KANVAS.addEventListener('pointerdown', (ev) => {
-  ev.preventDefault();
-  KANVAS.setPointerCapture(ev.pointerId);
-  if (!modeCoret) {
-    if (sentuhAktif !== null) return;
-    sentuhAktif = ev.pointerId;
-    kirimMouse('move', ev);
-    kirimMouse('down', ev);
-    kilat();
-    return;
-  }
+function terapkanZoom() {
+  const r = PAPAN.getBoundingClientRect();
+  zoom.s = Math.min(6, Math.max(1, zoom.s));
+  zoom.x = Math.min(0, Math.max(r.width - r.width * zoom.s, zoom.x));
+  zoom.y = Math.min(0, Math.max(r.height - r.height * zoom.s, zoom.y));
+  ISI.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+  $('btn-zoom-reset').hidden = zoom.s <= 1.01;
+}
+$('btn-zoom-reset').onclick = () => { zoom = { s: 1, x: 0, y: 0 }; terapkanZoom(); };
+
+function mulaiGores(ev) {
   const [x, y] = titikDari(ev);
-  sedangGores = { warna, tebal, titik: [[x, y]] };
+  sedangGores = { warna, tebal, titik: [[x, y]], id: ev.pointerId };
   goresan.push(sedangGores);
   send({ type: 'gambar', aksi: 'mulai', x, y, warna, tebal });
   gambarUlang();
-});
-KANVAS.addEventListener('pointermove', (ev) => {
-  if (!modeCoret) {
-    if (ev.pointerId === sentuhAktif) { ev.preventDefault(); kirimMouse('move', ev); }
+}
+
+function batalkanSatuJari() {
+  /* Jari pertama ternyata awal cubitan: batalkan apa pun yang sudah dimulainya. */
+  if (sedangGores && jari.has(sedangGores.id)) {
+    goresan.pop();
+    sedangGores = null;
+    gambarUlang();
+    send({ type: 'gambar', aksi: 'undo' });
+  }
+  if (sentuhAktif !== null && jari.has(sentuhAktif)) {
+    send({ type: 'mouse', e: 'up', b: 1 });
+    sentuhAktif = null;
+  }
+  calon = null;
+}
+
+function jarakTengah() {
+  const [p, q] = [...jari.values()];
+  return { d: Math.hypot(p.x - q.x, p.y - q.y) || 1, cx: (p.x + q.x) / 2, cy: (p.y + q.y) / 2 };
+}
+
+PAPAN.addEventListener('pointerdown', (ev) => {
+  if (document.body.classList.contains('terkunci')) return;
+  ev.preventDefault();
+  PAPAN.setPointerCapture(ev.pointerId);
+  const r = PAPAN.getBoundingClientRect();
+  if (ev.pointerType === 'touch') {
+    jari.set(ev.pointerId, { x: ev.clientX - r.left, y: ev.clientY - r.top });
+    if (jari.size === 2) {
+      batalkanSatuJari();
+      const m = jarakTengah();
+      cubit = { ...m, s0: zoom.s, x0: zoom.x, y0: zoom.y };
+      return;
+    }
+    if (jari.size > 2 || cubit) return;
+  }
+  if (modeCoret) { mulaiGores(ev); return; }
+  if (ev.pointerType === 'touch') {
+    calon = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, ev };
     return;
   }
-  if (!sedangGores) return;
-  ev.preventDefault();
-  const [x, y] = titikDari(ev);
-  const [lx, ly] = sedangGores.titik[sedangGores.titik.length - 1];
-  if (Math.abs(x - lx) + Math.abs(y - ly) < 0.002) return;   /* buang titik yang hampir sama */
-  sedangGores.titik.push([x, y]);
-  send({ type: 'gambar', aksi: 'titik', x, y });
-  gambarUlang();
+  /* Pencil/mouse di mode sentuh: langsung jadi mouse, supaya seret terasa tepat. */
+  if (sentuhAktif !== null) return;
+  sentuhAktif = ev.pointerId;
+  kirimMouse('move', ev);
+  kirimMouse('down', ev);
+  kilat();
 });
-['pointerup', 'pointercancel'].forEach((n) => KANVAS.addEventListener(n, (ev) => {
-  sedangGores = null;
+
+PAPAN.addEventListener('pointermove', (ev) => {
+  const r = PAPAN.getBoundingClientRect();
+  if (ev.pointerType === 'touch' && jari.has(ev.pointerId)) {
+    jari.set(ev.pointerId, { x: ev.clientX - r.left, y: ev.clientY - r.top });
+    if (cubit && jari.size >= 2) {
+      ev.preventDefault();
+      const m = jarakTengah();
+      const s = Math.min(6, Math.max(1, cubit.s0 * m.d / cubit.d));
+      /* Titik konten di bawah tengah awal tetap di bawah jari. */
+      const px = (cubit.cx - cubit.x0) / cubit.s0, py = (cubit.cy - cubit.y0) / cubit.s0;
+      zoom = { s, x: m.cx - px * s, y: m.cy - py * s };
+      terapkanZoom();
+      return;
+    }
+  }
+  if (abaikan.has(ev.pointerId)) return;
+  if (modeCoret) {
+    if (!sedangGores || sedangGores.id !== ev.pointerId) return;
+    ev.preventDefault();
+    const [x, y] = titikDari(ev);
+    const [lx, ly] = sedangGores.titik[sedangGores.titik.length - 1];
+    if (Math.abs(x - lx) + Math.abs(y - ly) < 0.002 / zoom.s) return;
+    sedangGores.titik.push([x, y]);
+    send({ type: 'gambar', aksi: 'titik', x, y });
+    gambarUlang();
+    return;
+  }
+  if (calon && calon.id === ev.pointerId &&
+      Math.hypot(ev.clientX - calon.x0, ev.clientY - calon.y0) > 10) {
+    /* Jari bergeser: jadi seret mouse dari titik awal. */
+    sentuhAktif = calon.id;
+    kirimMouse('move', calon.ev);
+    kirimMouse('down', calon.ev);
+    calon = null;
+  }
+  if (ev.pointerId === sentuhAktif) { ev.preventDefault(); kirimMouse('move', ev); }
+});
+
+['pointerup', 'pointercancel'].forEach((n) => PAPAN.addEventListener(n, (ev) => {
+  const dariCubit = cubit !== null;
+  if (ev.pointerType === 'touch') {
+    jari.delete(ev.pointerId);
+    if (cubit && jari.size < 2) {
+      cubit = null;
+      for (const id of jari.keys()) abaikan.add(id);
+    }
+  }
+  if (abaikan.delete(ev.pointerId) || dariCubit) return;
+  if (sedangGores && sedangGores.id === ev.pointerId) sedangGores = null;
+  if (calon && calon.id === ev.pointerId) {
+    if (n === 'pointerup') {
+      kirimMouse('move', ev);
+      kirimMouse('down', ev);
+      kirimMouse('up', ev);
+      kilat();
+    }
+    calon = null;
+  }
   if (ev.pointerId === sentuhAktif) {
     kirimMouse('up', ev);
     sentuhAktif = null;
@@ -723,7 +861,7 @@ document.addEventListener('keydown', (e) => {
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); $('btn-mundur').click(); }
 });
 
-slides = urai(teks);
+slides = urai(teks, true);
 tampil();
 connect();
 aturModeCoret(false);
@@ -754,3 +892,7 @@ $('btn-kunci').addEventListener('click', () => {
   else aturKunci(true);
 });
 aturKunci(store.get(K_KUNCI) === '1');
+
+/* ---------- jendela sasaran ---------- */
+$('sasaran').value = store.get(K_SASARAN) ?? 'canva, presentation, powerpoint, impress, slides';
+$('sasaran').addEventListener('change', () => store.set(K_SASARAN, $('sasaran').value.trim()));

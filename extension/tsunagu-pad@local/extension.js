@@ -335,6 +335,26 @@ const Segmented = GObject.registerClass({
 
 });
 
+/* Mode Presentasi: aktifkan jendela presentasi (judul atau kelasnya memuat salah satu
+ * kata kunci, dipisah koma) sebelum tombol slide disuntik, supaya Next tidak masuk ke
+ * WhatsApp/VSCode yang kebetulan sedang aktif. Jendela yang paling baru dipakai menang. */
+function fokusJendela(target) {
+    const kata = String(target ?? '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+    if (!kata.length)
+        return;
+    const cocok = w => {
+        const judul = (w.get_title() ?? '').toLowerCase();
+        const kelas = (w.get_wm_class() ?? '').toLowerCase();
+        return kata.some(k => judul.includes(k) || kelas.includes(k));
+    };
+    const fokus = global.display.get_focus_window();
+    if (fokus && cocok(fokus))
+        return;
+    const jendela = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(cocok);
+    if (jendela)
+        Main.activateWindow(jendela);
+}
+
 /* Coretan dari HP (Mode Presentasi) yang digambar di atas semua jendela, termasuk
  * presentasi layar penuh. Tidak menerima klik, jadi mouse dan keyboard tetap ke
  * aplikasi di bawahnya. Koordinat sudah dalam piksel layar global dari program C. */
@@ -908,6 +928,9 @@ class TsunaguPadToggle extends QuickMenuToggle {
             case 'stats':
                 /* Layar yang diam hampir tidak menghasilkan frame; itu bukan masalah. */
                 this._status = Number(ev.fps) > 0 ? `iPad · ${ev.fps} fps` : 'Terhubung ke iPad';
+                break;
+            case 'fokus':
+                fokusJendela(ev.target);
                 break;
             case 'gambar':
                 this._coretan ??= new Coretan();
