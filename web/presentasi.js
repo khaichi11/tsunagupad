@@ -506,6 +506,27 @@ $('btn-simpan').onclick = () => {
   editBagian = null;
   $('editor').hidden = true;
 };
+/* Kosongkan kotak editor, supaya skrip baru tinggal ditempel. */
+$('btn-kosongkan').onclick = () => {
+  $('teks').value = '';
+  if (editBagian === null) hitung();
+  $('teks').focus();
+};
+
+/* Hapus seluruh contekan (di perangkat ini dan cadangan di laptop), lalu buka editor kosong. */
+$('btn-hapus-contekan').onclick = () => {
+  if (!confirm('Hapus seluruh contekan? Cadangan di laptop juga ikut kosong.')) return;
+  posisi = 0;
+  pakaiTeks('', Date.now(), true);
+  $('menu').hidden = true;
+  editBagian = null;
+  $('judul-editor').textContent = 'Contekan (semua slide)';
+  $('teks').value = '';
+  hitung();
+  $('editor').hidden = false;
+  $('teks').focus();
+};
+
 $('btn-contoh').onclick = () => {
   if ($('teks').value.trim() && !confirm('Ganti isi kotak dengan contoh format?')) return;
   $('teks').value = String.raw`% Contoh contekan. Baris diawali % tidak ditampilkan.
