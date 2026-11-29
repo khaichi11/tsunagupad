@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Presentasi">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="presentasi.css">
+<title>Tsunagu-Pad Presentasi</title>
+</head>
+<body>
+<header id="atas">
+  <span id="titik" class="titik" title="Sambungan"></span>
+  <button id="btn-waktu" class="waktu">0:00</button>
+  <span id="posisi" class="posisi">–</span>
+  <span class="isi"></span>
+  <button id="btn-kecil" class="ikon" aria-label="Huruf lebih kecil">A−</button>
+  <button id="btn-besar" class="ikon" aria-label="Huruf lebih besar">A+</button>
+  <button id="btn-menu" class="ikon" aria-label="Menu">☰</button>
+</header>
+
+<main id="contekan" tabindex="-1"></main>
+
+<div id="pesan" hidden></div>
+
+<footer id="bawah">
+  <div class="baris-kecil">
+    <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀ contekan</button>
+    <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">contekan ▶</button>
+  </div>
+  <div class="baris-besar">
+    <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya">◀</button>
+    <button id="btn-maju" class="maju" aria-label="Slide berikutnya">Next ▶</button>
+  </div>
+</footer>
+
+<div id="menu" class="lapis" hidden>
+  <div class="kartu">
+    <h2>Mode Presentasi</h2>
+    <button id="btn-edit">Isi / ubah contekan</button>
+    <button data-kunci="F5">Mulai slide (F5)</button>
+    <button data-kunci="ShiftF5">Mulai dari slide ini (Shift+F5)</button>
+    <button data-kunci="Escape">Keluar presentasi (Esc)</button>
+    <button data-kunci="b">Layar hitam / kembali (B)</button>
+    <button id="btn-ulang-posisi">Contekan kembali ke slide 1</button>
+    <a id="ke-layar" class="tombol" href="index.html">Pindah ke mode layar (mirror)</a>
+    <button id="btn-tutup" class="utama">Tutup</button>
+  </div>
+</div>
+
+<div id="editor" class="lapis" hidden>
+  <div class="kartu lebar">
+    <h2>Contekan</h2>
+    <p class="kecil">Tempel teks di bawah. Slide dipisah dengan <code>\slide{Judul}</code>
+      (atau baris <code>Slide 1: Judul</code>). Lainnya: <code>\textbf{..}</code> kalimat utama,
+      <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code>, <code>\textit{..}</code>,
+      <code>% komentar</code>. Tersimpan di HP ini dan dicadangkan di laptop.</p>
+    <textarea id="teks" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <p id="hitung" class="kecil"></p>
+    <div class="baris">
+      <button id="btn-contoh">Contoh format</button>
+      <button id="btn-batal">Batal</button>
+      <button id="btn-simpan" class="utama">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="presentasi.js"></script>
+</body>
+</html>

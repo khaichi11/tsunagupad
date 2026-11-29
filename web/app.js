@@ -22,6 +22,13 @@ const query = new URLSearchParams(location.search);
 const token = query.get('k') || store.get('tsunagupad.token') || '';
 if (query.get('k')) store.set('tsunagupad.token', token);
 
+/* Mode presentasi: halaman terpisah tanpa video (presentasi.html). */
+function bukaPresentasi() {
+  location.href = token ? `presentasi.html?k=${encodeURIComponent(token)}` : 'presentasi.html';
+}
+document.getElementById('ke-presentasi').addEventListener('click', (e) => { e.preventDefault(); bukaPresentasi(); });
+document.getElementById('btn-presentasi').addEventListener('click', bukaPresentasi);
+
 /* ---------- bahasa ---------- */
 
 const STRINGS = {
