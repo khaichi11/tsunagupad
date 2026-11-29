@@ -336,6 +336,57 @@ const Segmented = GObject.registerClass({
 
 });
 
+/* Izin perangkat baru: program tsunagupad memancarkan sinyal D-Bus MintaIzin
+ * setiap ada perangkat yang kode aksesnya benar tetapi belum pernah diizinkan
+ * (mis. orang lain ikut memindai QR yang tampil di proyektor). */
+const IZIN_BUS = 'io.github.khaichi11.Tsunagupad';
+const IZIN_PATH = '/io/github/khaichi11/Tsunagupad';
+const IZIN_IFACE = 'io.github.khaichi11.Tsunagupad.Perangkat';
+
+function izinPanggil(method, params = null) {
+    Gio.DBus.session.call(IZIN_BUS, IZIN_PATH, IZIN_IFACE, method, params, null,
+        Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
+            try {
+                conn.call_finish(res);
+            } catch (e) {
+                console.warn(`Tsunagu-Pad: ${e.message}`);
+            }
+        });
+}
+
+const IzinDialog = GObject.registerClass(
+class IzinDialog extends ModalDialog.ModalDialog {
+    _init(sidik, nama, alamat) {
+        super._init({styleClass: 'tsunagupad-dialog', destroyOnClose: true});
+        this._sidik = sidik;
+        this._dijawab = false;
+        const box = new St.BoxLayout({vertical: true, x_expand: true, style_class: 'tsunagupad-dialog-box'});
+        this.contentLayout.add_child(box);
+        box.add_child(new St.Label({text: 'Izinkan perangkat baru?', style_class: 'tsunagupad-dialog-title'}));
+        const info = new St.Label({
+            text: `${nama || 'Perangkat tanpa nama'} dari ${alamat} ingin mengendalikan komputer ini.\n` +
+                'Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan diingat.',
+            style_class: 'tsunagupad-dialog-label',
+        });
+        info.clutter_text.line_wrap = true;
+        box.add_child(info);
+        this.setButtons([
+            {label: 'Tolak', action: () => this._jawab(false), key: Clutter.KEY_Escape, default: true},
+            {label: 'Izinkan', action: () => this._jawab(true)},
+        ]);
+        this.connect('closed', () => {
+            if (!this._dijawab)
+                izinPanggil('Jawab', new GLib.Variant('(sb)', [this._sidik, false]));
+        });
+    }
+
+    _jawab(izinkan) {
+        this._dijawab = true;
+        izinPanggil('Jawab', new GLib.Variant('(sb)', [this._sidik, izinkan]));
+        this.close();
+    }
+});
+
 /* Mode Presentasi: aktifkan jendela presentasi (judul atau kelasnya memuat salah satu
  * kata kunci, dipisah koma) sebelum tombol slide disuntik, supaya Next tidak masuk ke
  * WhatsApp/VSCode yang kebetulan sedang aktif. Jendela yang paling baru dipakai menang. */
@@ -468,6 +519,17 @@ class TsunaguPadToggle extends QuickMenuToggle {
         });
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed',
             () => this._queueMonitorCheck());
+        this._izinSub = Gio.DBus.session.signal_subscribe(null, IZIN_IFACE, 'MintaIzin', IZIN_PATH, null,
+            Gio.DBusSignalFlags.NONE, (conn, sender, path, iface, signal, params) => {
+                const [sidik, nama, alamat] = params.deepUnpack();
+                if (this._izinDialog)
+                    return;   /* satu per satu; yang lain habis waktu sendiri */
+                this._izinDialog = new IzinDialog(sidik, nama, alamat);
+                this._izinDialog.connect('closed', () => {
+                    this._izinDialog = null;
+                });
+                this._izinDialog.open();
+            });
         /* Status hotspot hanya dipantau saat perlu, bukan terus-menerus. */
         this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 5, () => {
             if (this._hotspotActive || this.menu.isOpen)
@@ -515,6 +577,18 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 this._notify('Nyalakan Tsunagu-Pad; GNOME akan menanyakan layarnya lagi.');
         });
         this.menu.addMenuItem(this._pickItem);
+        const lupakan = new PopupMenu.PopupMenuItem('Lupakan perangkat tepercaya');
+        lupakan.connect('activate', () => {
+            izinPanggil('LupakanSemua');
+            try {
+                Gio.File.new_for_path(GLib.build_filenamev(
+                    [GLib.get_user_config_dir(), 'tsunagupad', 'perangkat.json'])).delete(null);
+            } catch {
+                /* belum ada perangkat yang diingat */
+            }
+            this._notify('Semua perangkat dilupakan. Perangkat berikutnya harus diizinkan lagi.');
+        });
+        this.menu.addMenuItem(lupakan);
 
         this._hint = new St.Label({style_class: 'tsunagupad-caption tsunagupad-caption-left', x_expand: true});
         this._hint.text = 'GNOME menampilkan jendela izin. Pilih layar dan nyalakan "Allow Remote Interaction" agar iPad bisa mengontrol; pilihan diingat.';
@@ -1194,6 +1268,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
         }
         this.menu.disconnect(this._menuOpenId);
         Main.layoutManager.disconnect(this._monitorsChangedId);
+        Gio.DBus.session.signal_unsubscribe(this._izinSub);
+        this._izinDialog?.close();
         this._daemon?.stop();
         this._daemon = null;
     }

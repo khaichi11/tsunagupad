@@ -285,6 +285,16 @@ halaman web begitu ditinggal).
   jendela); mode Sentuh menjadikan Pencil atau jari sebagai mouse. Dua jari untuk zoom dan geser.
 - **Kunci layar**: hanya Next dan mundur yang aktif; tahan ikon gembok untuk membuka.
 
+### Izin perangkat baru
+
+Kode akses di QR saja tidak cukup untuk mengendalikan komputer. Perangkat yang belum pernah
+dipakai harus diizinkan dulu di komputer: GNOME menampilkan jendela "Izinkan perangkat baru?",
+dan di Windows ikon tray menampilkan kotak dialog. Jadi orang lain yang ikut memindai QR (mis.
+yang tampil di proyektor) atau menumpang hotspot tidak bisa mengambil alih. Perangkat yang
+diizinkan membuat rahasia sendiri dan membuktikannya setiap menyambung tanpa mengirim rahasia
+itu lagi; daftarnya di `~/.config/tsunagupad/perangkat.json`. "Lupakan perangkat tepercaya" di
+menu menghapus semuanya.
+
 ## Windows
 
 Program yang sama berjalan di Windows 10 (versi 1809 atau lebih baru) dan

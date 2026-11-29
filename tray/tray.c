@@ -33,7 +33,7 @@
 
 enum {
     ID_TOGGLE = 100, ID_MODE_SHARE, ID_MODE_RECEIVE, ID_SECOND, ID_FULLSCREEN, ID_SHOW_PANEL,
-    ID_COPY, ID_RESET_TOKEN, ID_HOTSPOT, ID_HOTSPOT_CONFIG, ID_BOOT, ID_AUTOSTART, ID_EXIT,
+    ID_COPY, ID_RESET_TOKEN, ID_LUPAKAN, ID_HOTSPOT, ID_HOTSPOT_CONFIG, ID_BOOT, ID_AUTOSTART, ID_EXIT,
     ID_SETTINGS, ID_MONITOR_PRIMARY = 300, ID_MONITOR_BASE = 301,
     ID_SIZE_BASE = 400, ID_SCALE_BASE = 420, ID_QUALITY_BASE = 440,
     ID_HOTSPOT_SAVE = 500, ID_HOTSPOT_CANCEL,
@@ -89,6 +89,7 @@ static char *bin_dir, *daemon_exe;
 
 /* proses anak */
 static HANDLE child, child_job;
+static HANDLE child_in;   /* stdin proses anak: jawaban izin perangkat */
 static DWORD child_pid;
 static guint child_id;
 static char *child_kind;
@@ -556,6 +557,183 @@ static DWORD WINAPI reader_thread(LPVOID p)
     return 0;
 }
 
+/* ---------- coretan dari mode presentasi ----------
+ * Padanan class Coretan di extension GNOME: jendela layered yang selalu di atas,
+ * tembus klik, tidak pernah aktif, dan menutupi seluruh layar virtual. Warna
+ * kunci dibuat transparan, sehingga yang tampil hanya goresannya. */
+
+#define WARNA_KUNCI RGB(1, 0, 1)
+
+typedef struct {
+    COLORREF warna;
+    int tebal;
+    GArray *titik;   /* POINT, koordinat layar virtual */
+} Gores;
+
+static HWND coretan_hwnd;
+static GPtrArray *goresan;
+
+static void gores_bebas(gpointer data)
+{
+    Gores *g = data;
+    g_array_free(g->titik, TRUE);
+    g_free(g);
+}
+
+static LRESULT CALLBACK coretan_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT r;
+        GetClientRect(hwnd, &r);
+        HDC mem = CreateCompatibleDC(dc);
+        HBITMAP bmp = CreateCompatibleBitmap(dc, r.right, r.bottom);
+        HGDIOBJ lama = SelectObject(mem, bmp);
+        HBRUSH kunci = CreateSolidBrush(WARNA_KUNCI);
+        FillRect(mem, &r, kunci);
+        DeleteObject(kunci);
+        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        for (guint i = 0; goresan && i < goresan->len; i++) {
+            Gores *g = goresan->pdata[i];
+            LOGBRUSH lb = { BS_SOLID, g->warna, 0 };
+            HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, g->tebal, &lb, 0, NULL);
+            HGDIOBJ lp2 = SelectObject(mem, pen);
+            POINT *pt = (POINT *) g->titik->data;
+            guint n = g->titik->len;
+            POINT *loc = g_new(POINT, MAX(n, 2));
+            for (guint k = 0; k < n; k++) {
+                loc[k].x = pt[k].x - vx;
+                loc[k].y = pt[k].y - vy;
+            }
+            if (n == 1) {
+                loc[1] = loc[0];
+                loc[1].x += 1;
+                n = 2;
+            }
+            Polyline(mem, loc, (int) n);
+            g_free(loc);
+            SelectObject(mem, lp2);
+            DeleteObject(pen);
+        }
+        BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, lama);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    if (msg == WM_NCHITTEST)
+        return HTTRANSPARENT;
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void coretan_tampil(void)
+{
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (!coretan_hwnd) {
+        WNDCLASSEXW wc = { .cbSize = sizeof wc };
+        wc.lpfnWndProc = coretan_proc;
+        wc.hInstance = GetModuleHandleW(NULL);
+        wc.lpszClassName = L"TsunaguPadCoretan";
+        RegisterClassExW(&wc);
+        coretan_hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+                                       WS_EX_NOACTIVATE, L"TsunaguPadCoretan", L"", WS_POPUP,
+                                       vx, vy, vw, vh, NULL, NULL, wc.hInstance, NULL);
+        SetLayeredWindowAttributes(coretan_hwnd, WARNA_KUNCI, 0, LWA_COLORKEY);
+    }
+    SetWindowPos(coretan_hwnd, HWND_TOPMOST, vx, vy, vw, vh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static void coretan_hapus(void)
+{
+    if (goresan)
+        g_ptr_array_set_size(goresan, 0);
+    if (coretan_hwnd)
+        ShowWindow(coretan_hwnd, SW_HIDE);
+}
+
+static void coretan_terima(JsonObject *o)
+{
+    const char *aksi = json_object_get_string_member_with_default(o, "aksi", "");
+    if (!goresan)
+        goresan = g_ptr_array_new_with_free_func(gores_bebas);
+    POINT pt = { (LONG) g_ascii_strtod(json_object_get_string_member_with_default(o, "x", "0"), NULL),
+                 (LONG) g_ascii_strtod(json_object_get_string_member_with_default(o, "y", "0"), NULL) };
+    if (g_str_equal(aksi, "mulai")) {
+        Gores *g = g_new0(Gores, 1);
+        unsigned r = 255, gr = 59, b = 48;
+        const char *w = json_object_get_string_member_with_default(o, "warna", "");
+        if (w && strlen(w) == 7)
+            sscanf(w + 1, "%2x%2x%2x", &r, &gr, &b);
+        g->warna = RGB(r, gr, b);
+        if (g->warna == WARNA_KUNCI)
+            g->warna = RGB(0, 0, 0);
+        g->tebal = CLAMP(atoi(json_object_get_string_member_with_default(o, "tebal", "6")), 2, 30);
+        g->titik = g_array_new(FALSE, FALSE, sizeof(POINT));
+        g_array_append_val(g->titik, pt);
+        g_ptr_array_add(goresan, g);
+    } else if (g_str_equal(aksi, "titik")) {
+        if (goresan->len)
+            g_array_append_val(((Gores *) goresan->pdata[goresan->len - 1])->titik, pt);
+    } else if (g_str_equal(aksi, "undo")) {
+        if (goresan->len)
+            g_ptr_array_remove_index(goresan, goresan->len - 1);
+    } else if (g_str_equal(aksi, "hapus")) {
+        g_ptr_array_set_size(goresan, 0);
+    }
+    if (goresan->len == 0) {
+        if (coretan_hwnd)
+            ShowWindow(coretan_hwnd, SW_HIDE);
+        return;
+    }
+    coretan_tampil();
+    InvalidateRect(coretan_hwnd, NULL, FALSE);
+}
+
+/* ---------- izin perangkat baru ----------
+ * Orang lain yang ikut memindai QR (mis. yang tampil di proyektor) tetap harus
+ * diizinkan di sini dulu. Jawaban dikirim ke tsunagupad.exe lewat stdin. */
+
+static void kirim_ke_anak(const char *line)
+{
+    if (!child_in)
+        return;
+    DWORD n = 0;
+    WriteFile(child_in, line, (DWORD) strlen(line), &n, NULL);
+}
+
+static void izin_tanya(const char *sidik, const char *nama, const char *addr)
+{
+    static gboolean bertanya = FALSE;
+    if (bertanya || !sidik || strlen(sidik) != 64 || strspn(sidik, "0123456789abcdef") != 64)
+        return;   /* yang sedang ditanyakan dulu; permintaan lain habis waktu sendiri */
+    bertanya = TRUE;
+    char *teks = g_strdup_printf("Perangkat baru ingin mengendalikan komputer ini:\n\n%s\nAlamat %s\n\n"
+                                 "Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan "
+                                 "diingat dan tidak ditanyakan lagi.",
+                                 nama && *nama ? nama : "Perangkat tanpa nama", addr ? addr : "-");
+    wchar_t *w = W(teks);
+    int jawab = MessageBoxW(NULL, w, L"Tsunagu-Pad: izinkan perangkat?",
+                            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND);
+    g_free(w);
+    g_free(teks);
+    char *line = g_strdup_printf("izin %s %d\n", sidik, jawab == IDYES ? 1 : 0);
+    kirim_ke_anak(line);
+    g_free(line);
+    bertanya = FALSE;
+}
+
+static void lupakan_perangkat(void)
+{
+    kirim_ke_anak("lupakan\n");
+    char *path = g_build_filename(g_get_user_config_dir(), "tsunagupad", "perangkat.json", NULL);
+    g_remove(path);
+    g_free(path);
+    notify("Semua perangkat tepercaya dilupakan. Perangkat berikutnya harus diizinkan lagi.");
+}
+
 static gboolean child_spawn(GPtrArray *args, const char *kind)
 {
     g_ptr_array_add(args, NULL);
@@ -567,9 +745,12 @@ static gboolean child_spawn(GPtrArray *args, const char *kind)
         return FALSE;
     }
     SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
+    HANDLE in_r = NULL, in_w = NULL;
+    if (CreatePipe(&in_r, &in_w, &sa, 0))
+        SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si = { .cb = sizeof si };
     si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = NULL;
+    si.hStdInput = in_r;
     si.hStdOutput = out_w;
     si.hStdError = out_w;   /* digabung, supaya pesan UxPlay/GStreamer tidak membisu */
     PROCESS_INFORMATION pi = { 0 };
@@ -579,10 +760,17 @@ static gboolean child_spawn(GPtrArray *args, const char *kind)
     g_free(wcmd);
     g_free(cmd);
     CloseHandle(out_w);
+    if (in_r)
+        CloseHandle(in_r);
     if (!ok) {
         CloseHandle(out_r);
+        if (in_w)
+            CloseHandle(in_w);
         return FALSE;
     }
+    if (child_in)
+        CloseHandle(child_in);
+    child_in = in_w;
     /* Job object: bila panel ini mati mendadak, proses anaknya ikut berhenti. */
     if (child_job)
         AssignProcessToJobObject(child_job, pi.hProcess);
@@ -649,6 +837,11 @@ static void child_stop(void)
     child_pid = 0;
     child_id++;   /* baris dan kabar keluar dari proses lama diabaikan */
     set_str(&child_kind, NULL);
+    coretan_hapus();
+    if (child_in) {
+        CloseHandle(child_in);
+        child_in = NULL;
+    }
     signal_quit(pid, p, 6000);
     CloseHandle(p);
 }
@@ -779,6 +972,7 @@ static void start(void)
     const char *kind = config.mode;
     if (share_mode()) {
         g_ptr_array_add(args, "share");
+        g_ptr_array_add(args, "--izin-stdin");
         g_ptr_array_add(args, "--quality");
         g_ptr_array_add(args, config.quality);
         if (config.second && caps_second) {
@@ -895,6 +1089,14 @@ static void on_child_line(const char *line)
             char *text = atoi(fps) > 0 ? g_strdup_printf("iPad · %s fps", fps) : g_strdup("Terhubung ke iPad");
             set_str(&status_text, text);
             g_free(text);
+        } else if (g_str_equal(ev, "gambar")) {
+            coretan_terima(o);
+        } else if (g_str_equal(ev, "izin")) {
+            if (g_str_equal(state, "forgotten"))
+                ;   /* sudah diberitahukan oleh lupakan_perangkat() */
+            else
+                izin_tanya(json_object_get_string_member_with_default(o, "id", ""),
+                           json_object_get_string_member_with_default(o, "nama", ""), addr);
         } else if (g_str_equal(ev, "error")) {
             notify(message);
         } else if (g_str_equal(ev, "warning")) {
@@ -926,6 +1128,11 @@ static void on_child_line(const char *line)
 static void on_child_exit(DWORD code)
 {
     char *kind = g_strdup(child_kind);
+    coretan_hapus();
+    if (child_in) {
+        CloseHandle(child_in);
+        child_in = NULL;
+    }
     if (child) {
         CloseHandle(child);
         child = NULL;
@@ -1428,6 +1635,7 @@ static void build_rows(void)
         Row *b = add_row(ROW_BUTTONS, 0, NULL, NULL, FALSE, TRUE);
         row_opt(b, copied ? "Tersalin" : "Salin alamat", ID_COPY, FALSE);
         row_opt(b, "Kode akses baru", ID_RESET_TOKEN, FALSE);
+        row_opt(b, "Lupakan perangkat", ID_LUPAKAN, FALSE);
     }
 
     add_row(ROW_HEADER, 0, "Layar", NULL, FALSE, TRUE);
@@ -2251,6 +2459,8 @@ static void on_command(UINT id)
         copy_address();
     } else if (id == ID_RESET_TOKEN) {
         reset_token();
+    } else if (id == ID_LUPAKAN) {
+        lupakan_perangkat();
     } else if (id == ID_HOTSPOT) {
         if (!hotspot_busy) {
             hotspot_busy = TRUE;

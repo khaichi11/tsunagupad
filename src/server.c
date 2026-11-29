@@ -9,7 +9,11 @@
  *   - percobaan kode yang salah dibatasi per alamat;
  *   - WebSocket dari halaman situs lain (Origin berbeda) ditolak;
  *   - header HTTP mencegah halaman dibingkai situs lain dan membatasi skrip
- *     hanya dari server ini.
+ *     hanya dari server ini;
+ *   - perangkat baru (walau kode aksesnya benar, mis. orang lain memindai QR
+ *     yang tampil di layar) harus diizinkan dulu di komputer lewat jendela
+ *     panel GNOME. Perangkat yang sudah diizinkan menyimpan rahasia sendiri dan
+ *     membuktikannya setiap sambung tanpa mengirim rahasia itu lagi.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -41,10 +45,20 @@ struct _Client {
     gboolean presentasi;    /* mode presentasi: tanpa video, hanya tombol slide */
     gboolean punya_jam;     /* selisih jam HP dan laptop sudah diketahui */
     gint64 beda_jam;        /* jam laptop - jam HP (ms), diukur saat hello */
+    gboolean pratinjau;     /* mode presentasi meminta video pratinjau */
+    gboolean menunggu;      /* perangkat baru, menunggu izin di komputer */
+    char pid[65];           /* sidik perangkat: hex SHA-256 rahasianya */
+    char *nama;             /* nama perangkat untuk jendela izin */
+    guint8 rahasia[32];
+    gboolean punya_rahasia;
+    guint izin_timeout;
     guint auth_timeout;
     guint8 server_nonce[NONCE_LEN];
+    guint8 client_nonce[NONCE_LEN];
     Channel channel;
 };
+
+static void lanjut_masuk(Client *c);
 
 typedef struct {
     guint fails;
@@ -62,7 +76,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-14"
+#define VERSI_WEB_PRESENTASI "presentasi-15"
 
 static char *contekan_path(const char *name)
 {
@@ -324,10 +338,15 @@ static void drop_active(App *app)
     tsunagu_event("client", "state", "disconnected", "addr", c->addr, NULL);
 }
 
+static void izin_lepas(Client *c);
+
 static void client_free(Client *c)
 {
+    izin_lepas(c);
     if (c->auth_timeout)
         g_source_remove(c->auth_timeout);
+    g_free(c->nama);
+    memset(c->rahasia, 0, sizeof c->rahasia);
     g_signal_handlers_disconnect_by_data(c->conn, c);
     g_object_unref(c->conn);
     g_free(c->addr);
@@ -471,7 +490,11 @@ static void handle_tombol(Client *c, JsonObject *o)
             kode[i] = g_strdup(name ? name : "");
         }
         if (target_aman(target)) {
+#ifdef G_OS_WIN32
+            win_fokus_jendela(target);
+#else
             tsunagu_event("fokus", "target", target, NULL);
+#endif
             TombolTunda *td = g_new0(TombolTunda, 1);
             td->app = app;
             td->kode = kode;
@@ -528,6 +551,304 @@ static void handle_gambar(Client *c, JsonObject *o)
     tsunagu_event("gambar", "aksi", aksi, "x", x, "y", y, "warna", warna, "tebal", tebal, NULL);
 }
 
+/* ---------- izin perangkat ----------
+ * Daftar perangkat tepercaya disimpan di ~/.config/tsunagupad/perangkat.json
+ * sebagai { sidik: rahasia (hex) }. Permintaan izin dikirim sebagai sinyal D-Bus
+ * MintaIzin, dijawab panel GNOME lewat metode Jawab. Di Windows (tanpa D-Bus
+ * sesi) pemeriksaan ini tidak dipakai. */
+
+#define IZIN_BATAS_DETIK 120
+#ifndef G_OS_WIN32
+#define IZIN_BUS   "io.github.khaichi11.Tsunagupad"
+#define IZIN_PATH  "/io/github/khaichi11/Tsunagupad"
+#define IZIN_IFACE "io.github.khaichi11.Tsunagupad.Perangkat"
+static GDBusConnection *izin_bus;
+static guint izin_owner, izin_reg;
+#endif
+
+static GHashTable *tepercaya;      /* sidik -> rahasia hex */
+static GHashTable *menunggu_izin;  /* sidik -> Client* */
+
+/* Linux: selalu (panel GNOME menjawab lewat D-Bus). Windows: bila panel tray
+ * menjalankan program ini dengan --izin-stdin; layanan SYSTEM tanpa panel tetap
+ * seperti sebelumnya. */
+static gboolean izin_aktif(App *app)
+{
+#ifdef G_OS_WIN32
+    return app->izin_stdin;
+#else
+    (void) app;
+    return TRUE;
+#endif
+}
+
+static char *perangkat_path(void)
+{
+    return g_build_filename(g_get_user_config_dir(), "tsunagupad", "perangkat.json", NULL);
+}
+
+static void tepercaya_muat(void)
+{
+    tepercaya = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    char *path = perangkat_path();
+    JsonParser *parser = json_parser_new();
+    if (json_parser_load_from_file(parser, path, NULL)) {
+        JsonNode *root = json_parser_get_root(parser);
+        if (root && JSON_NODE_HOLDS_OBJECT(root)) {
+            JsonObject *o = json_node_get_object(root);
+            GList *keys = json_object_get_members(o);
+            for (GList *k = keys; k; k = k->next) {
+                const char *v = json_object_get_string_member_with_default(o, k->data, NULL);
+                if (v && strlen(k->data) == 64 && strlen(v) == 64)
+                    g_hash_table_insert(tepercaya, g_strdup(k->data), g_strdup(v));
+            }
+            g_list_free(keys);
+        }
+    }
+    g_object_unref(parser);
+    g_free(path);
+}
+
+static void tepercaya_simpan(void)
+{
+    JsonBuilder *b = json_builder_new();
+    json_builder_begin_object(b);
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, tepercaya);
+    while (g_hash_table_iter_next(&it, &k, &v)) {
+        json_builder_set_member_name(b, k);
+        json_builder_add_string_value(b, v);
+    }
+    json_builder_end_object(b);
+    JsonNode *root = json_builder_get_root(b);
+    char *text = json_to_string(root, TRUE);
+    char *dir = g_build_filename(g_get_user_config_dir(), "tsunagupad", NULL);
+    g_mkdir_with_parents(dir, 0700);
+    char *path = perangkat_path();
+    g_file_set_contents_full(path, text, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+    g_free(path);
+    g_free(dir);
+    g_free(text);
+    json_node_unref(root);
+    g_object_unref(b);
+}
+
+static gboolean hex_ke_byte(const char *hex, guint8 *out, gsize n)
+{
+    if (!hex || strlen(hex) != n * 2)
+        return FALSE;
+    for (gsize i = 0; i < n; i++) {
+        int hi = g_ascii_xdigit_value(hex[2 * i]), lo = g_ascii_xdigit_value(hex[2 * i + 1]);
+        if (hi < 0 || lo < 0)
+            return FALSE;
+        out[i] = (guint8) (hi << 4 | lo);
+    }
+    return TRUE;
+}
+
+static void byte_ke_hex(const guint8 *in, gsize n, char *out)
+{
+    for (gsize i = 0; i < n; i++)
+        g_snprintf(out + 2 * i, 3, "%02x", in[i]);
+}
+
+/* Bukti perangkat = HMAC(rahasia, "tsunagupad device" 0 nonce-server nonce-iPad). */
+static void bukti_perangkat(const guint8 rahasia[32], const guint8 *sn, const guint8 *cn, guint8 out[32])
+{
+    static const guint8 label[] = "tsunagupad device";
+    static const guint8 nol[1] = { 0 };
+    const guint8 *parts[] = { label, nol, sn, cn };
+    const gsize lens[] = { sizeof label - 1, 1, NONCE_LEN, NONCE_LEN };
+    hmac_sha256(rahasia, 32, parts, lens, 4, out);
+}
+
+static gboolean perangkat_dipercaya(Client *c, JsonObject *o)
+{
+    const char *pid = json_object_get_string_member_with_default(o, "pid", NULL);
+    guint8 bukti[32], harap[32], rahasia[32];
+    if (!pid || strlen(pid) != 64 || !tepercaya)
+        return FALSE;
+    const char *hex = g_hash_table_lookup(tepercaya, pid);
+    if (!hex || !hex_ke_byte(hex, rahasia, 32))
+        return FALSE;
+    gboolean ok = decode_b64(json_object_get_string_member_with_default(o, "pproof", NULL), bukti, 32);
+    if (ok) {
+        bukti_perangkat(rahasia, c->server_nonce, c->client_nonce, harap);
+        ok = equal_time(bukti, harap, 32);
+    }
+    memset(rahasia, 0, sizeof rahasia);
+    return ok;
+}
+
+static void izin_lepas(Client *c)
+{
+    if (c->izin_timeout) {
+        g_source_remove(c->izin_timeout);
+        c->izin_timeout = 0;
+    }
+    if (c->menunggu && menunggu_izin && g_hash_table_lookup(menunggu_izin, c->pid) == c)
+        g_hash_table_remove(menunggu_izin, c->pid);
+    c->menunggu = FALSE;
+}
+
+static gboolean izin_habis(gpointer data)
+{
+    Client *c = data;
+    c->izin_timeout = 0;
+    izin_lepas(c);
+    reject(c, "Tidak ada jawaban izin dari komputer.", 4005, "izin");
+    return G_SOURCE_REMOVE;
+}
+
+static void izin_minta(Client *c)
+{
+    c->menunggu = TRUE;
+    Client *lama = g_hash_table_lookup(menunggu_izin, c->pid);
+    if (lama && lama != c) {
+        izin_lepas(lama);
+        soup_websocket_connection_close(lama->conn, 4005, "izin");
+    }
+    g_hash_table_insert(menunggu_izin, g_strdup(c->pid), c);
+    c->izin_timeout = g_timeout_add_seconds(IZIN_BATAS_DETIK, izin_habis, c);
+    send_simple(c, "menunggu_izin", NULL, NULL);
+    tsunagu_event("izin", "id", c->pid, "nama", c->nama ? c->nama : "", "addr", c->addr, NULL);
+#ifndef G_OS_WIN32
+    if (izin_bus)
+        g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, "MintaIzin",
+                                      g_variant_new("(sss)", c->pid, c->nama ? c->nama : "", c->addr), NULL);
+#endif
+}
+
+static void izin_jawab(const char *pid, gboolean izinkan)
+{
+    Client *c = menunggu_izin ? g_hash_table_lookup(menunggu_izin, pid) : NULL;
+    if (!c)
+        return;
+    izin_lepas(c);
+    if (!izinkan || !c->punya_rahasia) {
+        reject(c, izinkan ? "Perangkat belum mengirim kuncinya. Muat ulang halaman." :
+                            "Ditolak di komputer.", 4005, "ditolak");
+        tsunagu_event("client", "state", "denied", "addr", c->addr, NULL);
+        return;
+    }
+    char hex[65];
+    byte_ke_hex(c->rahasia, 32, hex);
+    g_hash_table_insert(tepercaya, g_strdup(c->pid), g_strdup(hex));
+    memset(hex, 0, sizeof hex);
+    tepercaya_simpan();
+    lanjut_masuk(c);
+}
+
+static void handle_daftar(Client *c, JsonObject *o)
+{
+    guint8 rahasia[32], sidik[32];
+    if (!decode_b64(json_object_get_string_member_with_default(o, "secret", NULL), rahasia, 32))
+        return;
+    /* Sidik harus benar-benar turunan rahasia ini. */
+    GChecksum *ck = g_checksum_new(G_CHECKSUM_SHA256);
+    g_checksum_update(ck, rahasia, 32);
+    gsize n = 32;
+    g_checksum_get_digest(ck, sidik, &n);
+    g_checksum_free(ck);
+    char hex[65];
+    byte_ke_hex(sidik, 32, hex);
+    if (g_strcmp0(hex, c->pid) == 0) {
+        memcpy(c->rahasia, rahasia, 32);
+        c->punya_rahasia = TRUE;
+    }
+    memset(rahasia, 0, sizeof rahasia);
+}
+
+static void izin_lupakan(void)
+{
+    g_hash_table_remove_all(tepercaya);
+    tepercaya_simpan();
+    tsunagu_event("izin", "state", "forgotten", NULL);
+}
+
+#ifndef G_OS_WIN32
+static void izin_panggil(GDBusConnection *conn, const char *sender, const char *path, const char *iface,
+                         const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer data)
+{
+    if (g_strcmp0(method, "Jawab") == 0) {
+        const char *pid;
+        gboolean izinkan;
+        g_variant_get(params, "(&sb)", &pid, &izinkan);
+        izin_jawab(pid, izinkan);
+    } else if (g_strcmp0(method, "LupakanSemua") == 0) {
+        izin_lupakan();
+    }
+    g_dbus_method_invocation_return_value(inv, NULL);
+}
+
+static const char izin_xml[] =
+    "<node><interface name='" IZIN_IFACE "'>"
+    "<method name='Jawab'><arg type='s' name='sidik' direction='in'/><arg type='b' name='izinkan' direction='in'/></method>"
+    "<method name='LupakanSemua'/>"
+    "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
+    "</interface></node>";
+
+static void izin_bus_dapat(GDBusConnection *conn, const char *name, gpointer data)
+{
+    static const GDBusInterfaceVTable vt = { izin_panggil, NULL, NULL, { 0 } };
+    GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(izin_xml, NULL);
+    izin_bus = g_object_ref(conn);
+    izin_reg = g_dbus_connection_register_object(conn, IZIN_PATH, info->interfaces[0], &vt, NULL, NULL, NULL);
+    g_dbus_node_info_unref(info);
+}
+
+#else
+/* Windows: panel tray menulis "izin SIDIK 1|0" atau "lupakan" ke stdin. */
+static gboolean izin_baris(gpointer data)
+{
+    char *line = data;
+    char **w = g_strsplit(g_strstrip(line), " ", 3);
+    if (w[0] && g_str_equal(w[0], "izin") && w[1] && w[2])
+        izin_jawab(w[1], g_str_equal(w[2], "1"));
+    else if (w[0] && g_str_equal(w[0], "lupakan"))
+        izin_lupakan();
+    g_strfreev(w);
+    g_free(line);
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer izin_baca(gpointer data)
+{
+    char buf[256];
+    while (fgets(buf, sizeof buf, stdin))
+        g_idle_add(izin_baris, g_strdup(buf));
+    return NULL;
+}
+#endif
+
+static void izin_mulai(App *app)
+{
+    tepercaya_muat();
+    menunggu_izin = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+#ifndef G_OS_WIN32
+    (void) app;
+    izin_owner = g_bus_own_name(G_BUS_TYPE_SESSION, IZIN_BUS, G_BUS_NAME_OWNER_FLAGS_REPLACE,
+                                izin_bus_dapat, NULL, NULL, NULL, NULL);
+#else
+    if (app->izin_stdin)
+        g_thread_unref(g_thread_new("izin", izin_baca, NULL));
+#endif
+}
+
+static void izin_berhenti(void)
+{
+#ifndef G_OS_WIN32
+    if (izin_bus && izin_reg)
+        g_dbus_connection_unregister_object(izin_bus, izin_reg);
+    izin_reg = 0;
+    g_clear_object(&izin_bus);
+    if (izin_owner)
+        g_bus_unown_name(izin_owner);
+    izin_owner = 0;
+#endif
+}
+
 static void handle_hello(Client *c, JsonObject *o)
 {
     App *app = c->app;
@@ -555,6 +876,7 @@ static void handle_hello(Client *c, JsonObject *o)
     }
 
     auth_succeeded(c->addr);
+    memcpy(c->client_nonce, client_nonce, NONCE_LEN);
     channel_init(&c->channel, app->token, c->server_nonce, client_nonce);
     c->authed = TRUE;
     c->presentasi = g_strcmp0(mode, "presentasi") == 0;
@@ -562,10 +884,32 @@ static void handle_hello(Client *c, JsonObject *o)
         c->beda_jam = g_get_real_time() / 1000 - (gint64) json_object_get_double_member_with_default(o, "jam", 0);
         c->punya_jam = TRUE;
     }
+    c->pratinjau = json_object_get_boolean_member_with_default(o, "pratinjau", FALSE);
     if (c->auth_timeout) {
         g_source_remove(c->auth_timeout);
         c->auth_timeout = 0;
     }
+
+    if (izin_aktif(app) && !perangkat_dipercaya(c, o)) {
+        const char *pid = json_object_get_string_member_with_default(o, "pid", NULL);
+        guint8 cek[32];
+        if (!pid || !hex_ke_byte(pid, cek, 32)) {
+            reject(c, "Halaman Tsunagu-Pad versi lama. Muat ulang halaman ini.", 4001, "old");
+            return;
+        }
+        g_strlcpy(c->pid, pid, sizeof c->pid);
+        const char *nama = json_object_get_string_member_with_default(o, "nama", "");
+        c->nama = g_utf8_make_valid(nama ? nama : "", MIN(strlen(nama ? nama : ""), 60));
+        izin_minta(c);
+        return;
+    }
+    lanjut_masuk(c);
+}
+
+/* Bagian kedua masuk: perangkat sudah tepercaya (atau baru saja diizinkan). */
+static void lanjut_masuk(Client *c)
+{
+    App *app = c->app;
 
     /* Hanya satu iPad sekaligus; yang baru menggantikan yang lama. */
     if (app->client) {
@@ -612,7 +956,7 @@ static void handle_hello(Client *c, JsonObject *o)
         send_contekan(c);
         /* Tanpa video, kecuali HP meminta pratinjau layar laptop (gambar kecil di
          * atas contekan untuk mengecek slide yang sedang tampil). */
-        if (!json_object_get_boolean_member_with_default(o, "pratinjau", FALSE))
+        if (!c->pratinjau)
             return;
     }
 
@@ -630,6 +974,11 @@ static void handle_message(Client *c, JsonObject *o)
     const char *type = json_object_get_string_member_with_default(o, "type", "");
     if (!type)
         return;
+    if (c->menunggu) {
+        if (g_str_equal(type, "daftar"))
+            handle_daftar(c, o);
+        return;
+    }
     if (app->client != c)
         return;
 
@@ -775,6 +1124,7 @@ gboolean server_start(App *app, GError **error)
     app->server = soup_server_new("server-header", "Tsunagu-Pad", NULL);
     soup_server_add_websocket_handler(app->server, "/ws", NULL, NULL, ws_handler, app, NULL);
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
+    izin_mulai(app);
     return soup_server_listen_all(app->server, app->port, 0, error);
 }
 
@@ -789,4 +1139,5 @@ void server_stop(App *app)
     }
     soup_server_disconnect(app->server);
     g_clear_object(&app->server);
+    izin_berhenti();
 }
