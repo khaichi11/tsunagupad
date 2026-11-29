@@ -154,16 +154,25 @@
   <div class="lembar tinggi">
     <p id="judul-editor" class="judul-lembar">Contekan</p>
     <p class="kecil">Slide dipisah dengan <code>\slide{Judul}</code> atau baris <code>Slide 1: Judul</code>.
-      <code>\textbf{..}</code> kalimat utama, <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code> catatan,
+      <code>\textbf{..}</code> kalimat utama, <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code> catatan, <code>\coret{..}</code> apa yang dilingkari, <code>\panduan{..}</code> cara membaca gambar, <code>\tanya{..}</code> jawaban bila ditanya, <code>\gambar{nama}</code> gambar,
       <code>%</code> komentar. Tersimpan di perangkat ini dan dicadangkan di laptop.</p>
     <textarea id="teks" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
     <p id="hitung" class="kecil"></p>
     <div class="baris">
+      <button id="btn-sisip-gambar" class="tombol">Gambar</button>
       <button id="btn-kosongkan" class="tombol">Kosongkan</button>
       <button id="btn-contoh" class="tombol">Contoh</button>
       <button id="btn-batal" class="tombol">Batal</button>
       <button id="btn-simpan" class="tombol utama">Simpan</button>
     </div>
+  </div>
+</div>
+
+<div id="lihat-gambar" class="lihat-gambar" hidden>
+  <div id="lihat-gambar-papan" class="lihat-gambar-papan"><img id="lihat-gambar-img" alt=""></div>
+  <div class="lihat-gambar-alat">
+    <button id="lihat-gambar-ganti" class="tombol">Ganti gambar</button>
+    <button id="lihat-gambar-tutup" class="tombol utama">Tutup</button>
   </div>
 </div>
 

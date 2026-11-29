@@ -25,6 +25,7 @@
 #include <netinet/tcp.h>
 #endif
 #include <stdio.h>
+#include <glib/gstdio.h>
 #include <string.h>
 
 #include "crypto.h"
@@ -80,7 +81,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-19"
+#define VERSI_WEB_PRESENTASI "presentasi-20"
 
 static char *contekan_path(const char *name)
 {
@@ -377,6 +378,174 @@ static void reject(Client *c, const char *message, gushort code, const char *rea
     soup_websocket_connection_close(c->conn, code, reason);
 }
 
+/* ---------- gambar contekan ----------
+ * Gambar panduan (grafik bernomor, dll.) disimpan di ~/.config/tsunagupad/gambar/
+ * sebagai NAMA.jpg / NAMA.png, dengan indeks.json { nama: waktu ms }. Gambar hanya
+ * lewat kanal terenkripsi, tidak pernah disajikan lewat HTTP biasa. */
+
+#define GAMBAR_MAKS (200 * 1024)
+
+static gboolean nama_gambar_aman(const char *n)
+{
+    if (!n || !*n || strlen(n) > 40)
+        return FALSE;
+    for (const char *p = n; *p; p++)
+        if (!g_ascii_isalnum(*p) && *p != '_' && *p != '-')
+            return FALSE;
+    return TRUE;
+}
+
+static char *gambar_dir(void)
+{
+    return g_build_filename(g_get_user_config_dir(), "tsunagupad", "gambar", NULL);
+}
+
+static JsonObject *gambar_indeks_muat(JsonParser *parser)
+{
+    char *dir = gambar_dir();
+    char *path = g_build_filename(dir, "indeks.json", NULL);
+    JsonObject *o = NULL;
+    if (json_parser_load_from_file(parser, path, NULL)) {
+        JsonNode *root = json_parser_get_root(parser);
+        if (root && JSON_NODE_HOLDS_OBJECT(root))
+            o = json_node_get_object(root);
+    }
+    g_free(path);
+    g_free(dir);
+    return o;
+}
+
+static void send_gambar_indeks(Client *c)
+{
+    JsonParser *parser = json_parser_new();
+    JsonObject *idx = gambar_indeks_muat(parser);
+    JsonBuilder *b = json_builder_new();
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "gambar_indeks");
+    json_builder_set_member_name(b, "daftar");
+    json_builder_begin_object(b);
+    if (idx) {
+        GList *keys = json_object_get_members(idx);
+        for (GList *k = keys; k; k = k->next) {
+            if (!nama_gambar_aman(k->data))
+                continue;
+            json_builder_set_member_name(b, k->data);
+            json_builder_add_double_value(b, json_object_get_double_member_with_default(idx, k->data, 0));
+        }
+        g_list_free(keys);
+    }
+    json_builder_end_object(b);
+    json_builder_end_object(b);
+    send_builder(c, b);
+    g_object_unref(b);
+    g_object_unref(parser);
+}
+
+static void send_gambar(Client *c, JsonObject *o)
+{
+    const char *nama = json_object_get_string_member_with_default(o, "nama", NULL);
+    if (!nama_gambar_aman(nama))
+        return;
+    char *dir = gambar_dir();
+    static const char *ext[] = { "jpg", "png" };
+    for (guint i = 0; i < G_N_ELEMENTS(ext); i++) {
+        char *file = g_strdup_printf("%s.%s", nama, ext[i]);
+        char *path = g_build_filename(dir, file, NULL);
+        char *data = NULL;
+        gsize len = 0;
+        if (g_file_get_contents(path, &data, &len, NULL) && len <= GAMBAR_MAKS) {
+            JsonParser *parser = json_parser_new();
+            JsonObject *idx = gambar_indeks_muat(parser);
+            char *b64 = g_base64_encode((const guchar *) data, len);
+            char *uri = g_strdup_printf("data:image/%s;base64,%s", i == 0 ? "jpeg" : "png", b64);
+            JsonBuilder *b = json_builder_new();
+            json_builder_begin_object(b);
+            json_builder_set_member_name(b, "type");
+            json_builder_add_string_value(b, "gambar_data");
+            json_builder_set_member_name(b, "nama");
+            json_builder_add_string_value(b, nama);
+            json_builder_set_member_name(b, "data");
+            json_builder_add_string_value(b, uri);
+            json_builder_set_member_name(b, "t");
+            json_builder_add_double_value(b, idx ? json_object_get_double_member_with_default(idx, nama, 0) : 0);
+            json_builder_end_object(b);
+            send_builder(c, b);
+            g_object_unref(b);
+            g_free(uri);
+            g_free(b64);
+            g_object_unref(parser);
+            i = G_N_ELEMENTS(ext);
+        }
+        g_free(data);
+        g_free(path);
+        g_free(file);
+    }
+    g_free(dir);
+}
+
+static void save_gambar(JsonObject *o)
+{
+    const char *nama = json_object_get_string_member_with_default(o, "nama", NULL);
+    const char *uri = json_object_get_string_member_with_default(o, "data", NULL);
+    if (!nama_gambar_aman(nama) || !uri)
+        return;
+    const char *ext = NULL;
+    if (g_str_has_prefix(uri, "data:image/jpeg;base64,"))
+        ext = "jpg";
+    else if (g_str_has_prefix(uri, "data:image/png;base64,"))
+        ext = "png";
+    if (!ext)
+        return;
+    gsize len = 0;
+    guchar *raw = g_base64_decode(strchr(uri, ',') + 1, &len);
+    /* Hanya JPEG atau PNG sungguhan, dan tidak terlalu besar. */
+    gboolean ok = raw && len > 8 && len <= GAMBAR_MAKS &&
+                  ((ext[0] == 'j' && raw[0] == 0xFF && raw[1] == 0xD8) ||
+                   (ext[0] == 'p' && memcmp(raw, "\x89PNG", 4) == 0));
+    if (ok) {
+        char *dir = gambar_dir();
+        g_mkdir_with_parents(dir, 0700);
+        for (int i = 0; i < 2; i++) {     /* buang versi berformat lain */
+            char *f = g_strdup_printf("%s/%s.%s", dir, nama, i == 0 ? "jpg" : "png");
+            g_remove(f);
+            g_free(f);
+        }
+        char *path = g_strdup_printf("%s/%s.%s", dir, nama, ext);
+        g_file_set_contents_full(path, (const char *) raw, len, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+        g_free(path);
+
+        JsonParser *parser = json_parser_new();
+        JsonObject *idx = gambar_indeks_muat(parser);
+        JsonBuilder *b = json_builder_new();
+        json_builder_begin_object(b);
+        if (idx) {
+            GList *keys = json_object_get_members(idx);
+            for (GList *k = keys; k; k = k->next) {
+                if (g_strcmp0(k->data, nama) == 0 || !nama_gambar_aman(k->data))
+                    continue;
+                json_builder_set_member_name(b, k->data);
+                json_builder_add_double_value(b, json_object_get_double_member_with_default(idx, k->data, 0));
+            }
+            g_list_free(keys);
+        }
+        json_builder_set_member_name(b, nama);
+        json_builder_add_double_value(b, json_object_get_double_member_with_default(o, "t", 0));
+        json_builder_end_object(b);
+        JsonNode *root = json_builder_get_root(b);
+        char *text = json_to_string(root, TRUE);
+        char *ipath = g_build_filename(dir, "indeks.json", NULL);
+        g_file_set_contents_full(ipath, text, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+        g_free(ipath);
+        g_free(text);
+        json_node_unref(root);
+        g_object_unref(b);
+        g_object_unref(parser);
+        g_free(dir);
+    }
+    g_free(raw);
+}
+
 static void send_contekan(Client *c)
 {
     char *pt = contekan_path("contekan.txt"), *pw = contekan_path("contekan.waktu");
@@ -592,6 +761,7 @@ static void handle_gambar(Client *c, JsonObject *o)
 #define IZIN_IFACE "io.github.khaichi11.Tsunagupad.Perangkat"
 static GDBusConnection *izin_bus;
 static guint izin_owner, izin_reg;
+static gboolean izin_milik;   /* nama bus benar-benar dimiliki proses ini */
 #endif
 
 static GHashTable *tepercaya;      /* sidik -> rahasia hex */
@@ -747,7 +917,9 @@ static void izin_minta(Client *c)
     send_simple(c, "menunggu_izin", NULL, NULL);
     tsunagu_event("izin", "id", c->pid, "nama", c->nama ? c->nama : "", "addr", c->addr, NULL);
 #ifndef G_OS_WIN32
-    if (izin_bus)
+    /* Hanya pemilik nama bus yang memancarkan permintaan, karena jawaban panel
+     * dikirim ke pemilik nama itu; proses lain (mis. uji) tidak memunculkan jendela. */
+    if (izin_bus && izin_milik)
         g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, "MintaIzin",
                                       g_variant_new("(sss)", c->pid, c->nama ? c->nama : "", c->addr), NULL);
 #endif
@@ -855,14 +1027,24 @@ static gpointer izin_baca(gpointer data)
 }
 #endif
 
+static void izin_nama_dapat(GDBusConnection *conn, const char *name, gpointer data)
+{
+    izin_milik = TRUE;
+}
+
+static void izin_nama_hilang(GDBusConnection *conn, const char *name, gpointer data)
+{
+    izin_milik = FALSE;
+}
+
 static void izin_mulai(App *app)
 {
     tepercaya_muat();
     menunggu_izin = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 #ifndef G_OS_WIN32
     (void) app;
-    izin_owner = g_bus_own_name(G_BUS_TYPE_SESSION, IZIN_BUS, G_BUS_NAME_OWNER_FLAGS_REPLACE,
-                                izin_bus_dapat, NULL, NULL, NULL, NULL);
+    izin_owner = g_bus_own_name(G_BUS_TYPE_SESSION, IZIN_BUS, G_BUS_NAME_OWNER_FLAGS_NONE,
+                                izin_bus_dapat, izin_nama_dapat, izin_nama_hilang, NULL, NULL);
 #else
     if (app->izin_stdin)
         g_thread_unref(g_thread_new("izin", izin_baca, NULL));
@@ -987,6 +1169,7 @@ static void lanjut_masuk(Client *c)
 
     if (c->presentasi) {
         send_contekan(c);
+        send_gambar_indeks(c);
         /* Tanpa video, kecuali HP meminta pratinjau layar laptop (gambar kecil di
          * atas contekan untuk mengecek slide yang sedang tampil). */
         if (!c->pratinjau)
@@ -1031,6 +1214,10 @@ static void handle_message(Client *c, JsonObject *o)
         handle_tombol(c, o);
     } else if (g_str_equal(type, "contekan")) {
         save_contekan(o);
+    } else if (g_str_equal(type, "gambar_minta")) {
+        send_gambar(c, o);
+    } else if (g_str_equal(type, "gambar_simpan")) {
+        save_gambar(o);
     } else if (g_str_equal(type, "keyframe")) {
         share_keyframe(app);
     } else if (g_str_equal(type, "ping")) {
