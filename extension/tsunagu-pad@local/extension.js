@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
+import Cairo from 'cairo';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
@@ -333,6 +334,67 @@ const Segmented = GObject.registerClass({
     }
 
 });
+
+/* Coretan dari HP (Mode Presentasi) yang digambar di atas semua jendela, termasuk
+ * presentasi layar penuh. Tidak menerima klik, jadi mouse dan keyboard tetap ke
+ * aplikasi di bawahnya. Koordinat sudah dalam piksel layar global dari program C. */
+class Coretan {
+    constructor() {
+        this._goresan = [];
+        this._area = new St.DrawingArea({reactive: false, x: 0, y: 0,
+            width: global.stage.width, height: global.stage.height});
+        this._area.connect('repaint', area => this._gambar(area));
+        Main.uiGroup.add_child(this._area);
+    }
+
+    _gambar(area) {
+        const cr = area.get_context();
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setLineJoin(Cairo.LineJoin.ROUND);
+        for (const g of this._goresan) {
+            const [r, gr, b] = g.warna;
+            cr.setSourceRGBA(r, gr, b, 0.95);
+            cr.setLineWidth(g.tebal);
+            const [x0, y0] = g.titik[0];
+            cr.moveTo(x0, y0);
+            if (g.titik.length === 1)
+                cr.lineTo(x0 + 0.1, y0);
+            for (const [x, y] of g.titik.slice(1))
+                cr.lineTo(x, y);
+            cr.stroke();
+        }
+        cr.$dispose();
+    }
+
+    terima(ev) {
+        Main.uiGroup.set_child_above_sibling(this._area, null);
+        this._area.set_size(global.stage.width, global.stage.height);
+        const x = Number(ev.x), y = Number(ev.y);
+        switch (ev.aksi) {
+        case 'mulai': {
+            const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(ev.warna ?? '') ?? [0, 'ff', '3b', '30'];
+            this._goresan.push({warna: [1, 2, 3].map(i => parseInt(m[i], 16) / 255),
+                tebal: Math.max(2, Math.min(30, Number(ev.tebal) || 6)), titik: [[x, y]]});
+            break;
+        }
+        case 'titik':
+            if (this._goresan.length)
+                this._goresan[this._goresan.length - 1].titik.push([x, y]);
+            break;
+        case 'undo':
+            this._goresan.pop();
+            break;
+        case 'hapus':
+            this._goresan = [];
+            break;
+        }
+        this._area.queue_repaint();
+    }
+
+    destroy() {
+        this._area.destroy();
+    }
+}
 
 const TsunaguPadToggle = GObject.registerClass(
 class TsunaguPadToggle extends QuickMenuToggle {
@@ -758,7 +820,13 @@ class TsunaguPadToggle extends QuickMenuToggle {
         return out;
     }
 
+    _hapusCoretan() {
+        this._coretan?.destroy();
+        this._coretan = null;
+    }
+
     _stopDaemon() {
+        this._hapusCoretan();
         if (this._receiverRestartId) {
             GLib.Source.remove(this._receiverRestartId);
             this._receiverRestartId = 0;
@@ -783,6 +851,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._daemon !== daemon)
             return;
         const kind = this._daemonKind;
+        this._hapusCoretan();
         this._daemon = null;
         this._daemonKind = null;
         this._shareOutput = null;
@@ -839,6 +908,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
             case 'stats':
                 /* Layar yang diam hampir tidak menghasilkan frame; itu bukan masalah. */
                 this._status = Number(ev.fps) > 0 ? `iPad · ${ev.fps} fps` : 'Terhubung ke iPad';
+                break;
+            case 'gambar':
+                this._coretan ??= new Coretan();
+                this._coretan.terima(ev);
                 break;
             case 'error':
                 this._notify(ev.message);
@@ -1058,6 +1131,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
     shutdown() {
         this._destroyed = true;
+        this._hapusCoretan();
         for (const id of [this._receiverRestartId, this._monitorCheckId, this._pollId, this._copyTimeoutId]) {
             if (id)
                 GLib.Source.remove(id);

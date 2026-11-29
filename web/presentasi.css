@@ -52,3 +52,16 @@ textarea { flex: 1; min-height: 200px; width: 100%; border-radius: 12px; border:
 .baris-kecil button { flex: 1; min-height: 44px; font-size: 18px; color: var(--fg); }
 #pratinjau-kotak { flex: none; height: 26vh; background: #111; border-bottom: 1px solid var(--garis); }
 #pratinjau { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+/* Mode gambar: layar laptop besar + alat */
+#gambar { position: fixed; inset: 0; z-index: 4; background: #000; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+#gambar-papan { position: relative; flex: 1; min-height: 0; touch-action: none; }
+#gambar-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }
+#gambar-kanvas { position: absolute; left: 0; top: 0; touch-action: none; outline: 1px dashed rgba(255, 255, 255, .25); }
+#gambar-alat { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--garis); }
+#gambar-alat .warna button { flex: none; width: 40px; height: 40px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
+#gambar-alat .warna button.dipilih { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
+#gambar-alat .warna .teks { width: auto; border-radius: 14px; padding: 0 14px; background: var(--isi); margin-left: auto; }
+#gambar-alat .baris button { min-height: 52px; font-size: 18px; }
+.bahaya { background: rgba(255, 69, 58, .35); font-weight: 700; }
+@media (orientation: landscape) { #gambar { flex-direction: row; } #gambar-alat { width: 300px; border-top: 0; border-left: 1px solid var(--garis); overflow-y: auto; } }

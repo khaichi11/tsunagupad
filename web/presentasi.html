@@ -17,6 +17,7 @@
   <button id="btn-waktu" class="waktu">0:00</button>
   <button id="posisi" class="posisi">–</button>
   <span class="isi"></span>
+  <button id="btn-gambar" class="ikon" aria-label="Gambar di slide">✏️</button>
   <button id="btn-kecil" class="ikon" aria-label="Huruf lebih kecil">A−</button>
   <button id="btn-besar" class="ikon" aria-label="Huruf lebih besar">A+</button>
   <button id="btn-menu" class="ikon" aria-label="Menu">☰</button>
@@ -56,6 +57,33 @@
     <button id="btn-ulang-posisi">Contekan kembali ke slide 1</button>
     <a id="ke-layar" class="tombol" href="index.html">Pindah ke mode layar (mirror)</a>
     <button id="btn-tutup" class="utama">Tutup</button>
+  </div>
+</div>
+
+<div id="gambar" hidden>
+  <div id="gambar-papan">
+    <video id="gambar-video" autoplay playsinline muted disablepictureinpicture></video>
+    <canvas id="gambar-kanvas"></canvas>
+  </div>
+  <div id="gambar-alat">
+    <div class="baris warna">
+      <button data-warna="#ff3b30" class="dipilih" style="background:#ff3b30" aria-label="Merah"></button>
+      <button data-warna="#ffd60a" style="background:#ffd60a" aria-label="Kuning"></button>
+      <button data-warna="#30d158" style="background:#30d158" aria-label="Hijau"></button>
+      <button data-warna="#0a84ff" style="background:#0a84ff" aria-label="Biru"></button>
+      <button data-warna="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
+      <button id="btn-tebal" class="teks">Tipis</button>
+    </div>
+    <div class="baris">
+      <button id="btn-undo">↶ Undo</button>
+      <button id="btn-hapus" class="bahaya">Hapus semua</button>
+    </div>
+    <div class="baris">
+      <button id="btn-gambar-mundur">◀</button>
+      <button id="btn-gambar-maju" class="utama">Next ▶</button>
+      <button id="btn-gambar-selesai">Selesai</button>
+    </div>
+    <label class="kecil"><input type="checkbox" id="cek-hapus-otomatis" checked> Hapus coretan otomatis saat ganti slide</label>
   </div>
 </div>
 
