@@ -116,10 +116,17 @@
     </div>
     <div class="grup">
       <p class="judul-grup">Presentasi</p>
-      <button data-kunci="F5" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai dari awal</span><kbd>F5</kbd></button>
-      <button data-kunci="ShiftF5" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai dari slide ini</span><kbd>⇧F5</kbd></button>
-      <button data-kunci="Escape" class="baris-menu"><svg class="i"><use href="#i-tutup"/></svg><span>Keluar presentasi</span><kbd>Esc</kbd></button>
-      <button data-kunci="b" class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Layar hitam</span><kbd>B</kbd></button>
+      <label class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Aplikasi</span>
+        <select id="pilih-aplikasi" class="pilih">
+          <option value="canva">Canva</option>
+          <option value="powerpoint">PowerPoint</option>
+          <option value="impress">LibreOffice Impress</option>
+          <option value="gslides">Google Slides</option>
+        </select></label>
+      <button data-aksi="mulai" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai presentasi (layar penuh)</span><kbd></kbd></button>
+      <button data-aksi="mulaiIni" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai dari slide ini</span><kbd></kbd></button>
+      <button data-aksi="keluar" class="baris-menu"><svg class="i"><use href="#i-tutup"/></svg><span>Keluar presentasi</span><kbd></kbd></button>
+      <button data-aksi="hitam" class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Layar hitam</span><kbd></kbd></button>
       <button id="btn-ulang-posisi" class="baris-menu"><svg class="i"><use href="#i-daftar"/></svg><span>Contekan kembali ke slide pertama</span></button>
     </div>
     <div class="grup">
