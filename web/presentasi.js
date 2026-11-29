@@ -23,7 +23,7 @@ const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
 const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
-const VERSI = 'presentasi-9';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-10';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -557,14 +557,29 @@ function titikDari(ev) {
 
 /* Apple Pencil dan mouse selalu menggambar; jari hanya saat mode ✏️ aktif, sehingga
  * jari tetap bisa dipakai menggulir contekan dan menekan tombol. */
-function bolehGambar(ev) {
-  return ev.pointerType !== 'touch' || document.body.classList.contains('menggambar');
+/* Papan punya dua mode:
+ *  - Coret (✏️): Pencil/jari menggambar di atas slide.
+ *  - Sentuh (bawaan): Pencil/jari menjadi mouse laptop; ketuk = klik, seret = seret.
+ *    Berguna misalnya bila Canva keluar dari layar penuh dan tombolnya perlu diklik. */
+let modeCoret = false;
+let sentuhAktif = null;   // pointerId yang sedang menjadi mouse
+
+function kirimMouse(e, ev) {
+  const [x, y] = titikDari(ev);
+  send({ type: 'mouse', e, x, y, b: 1 });
 }
 
 KANVAS.addEventListener('pointerdown', (ev) => {
-  if (!bolehGambar(ev)) return;
   ev.preventDefault();
   KANVAS.setPointerCapture(ev.pointerId);
+  if (!modeCoret) {
+    if (sentuhAktif !== null) return;
+    sentuhAktif = ev.pointerId;
+    kirimMouse('move', ev);
+    kirimMouse('down', ev);
+    kilat();
+    return;
+  }
   const [x, y] = titikDari(ev);
   sedangGores = { warna, tebal, titik: [[x, y]] };
   goresan.push(sedangGores);
@@ -572,6 +587,10 @@ KANVAS.addEventListener('pointerdown', (ev) => {
   gambarUlang();
 });
 KANVAS.addEventListener('pointermove', (ev) => {
+  if (!modeCoret) {
+    if (ev.pointerId === sentuhAktif) { ev.preventDefault(); kirimMouse('move', ev); }
+    return;
+  }
   if (!sedangGores) return;
   ev.preventDefault();
   const [x, y] = titikDari(ev);
@@ -581,7 +600,22 @@ KANVAS.addEventListener('pointermove', (ev) => {
   send({ type: 'gambar', aksi: 'titik', x, y });
   gambarUlang();
 });
-['pointerup', 'pointercancel'].forEach((n) => KANVAS.addEventListener(n, () => { sedangGores = null; }));
+['pointerup', 'pointercancel'].forEach((n) => KANVAS.addEventListener(n, (ev) => {
+  sedangGores = null;
+  if (ev.pointerId === sentuhAktif) {
+    kirimMouse('up', ev);
+    sentuhAktif = null;
+  }
+}));
+
+function aturModeCoret(nyala) {
+  modeCoret = nyala;
+  $('btn-gambar').classList.toggle('aktif', modeCoret);
+  $('btn-mode-papan').textContent = modeCoret ? '✏️ Coret' : '👆 Sentuh';
+  $('btn-mode-papan').classList.toggle('aktif', modeCoret);
+  KANVAS.classList.toggle('coret', modeCoret);
+}
+$('btn-mode-papan').onclick = () => aturModeCoret(!modeCoret);
 
 function hapusCoretan() {
   goresan = [];
@@ -606,6 +640,7 @@ $('btn-tebal').onclick = () => {
   tebal = tebal === 6 ? 14 : 6;
   $('btn-tebal').textContent = tebal === 6 ? 'Tipis' : 'Tebal';
 };
+const layarLebar = () => matchMedia('(min-width: 820px) and (orientation: landscape)').matches;
 $('btn-gambar').onclick = () => {
   if (!pratinjau) {
     pratinjau = true;
@@ -613,13 +648,19 @@ $('btn-gambar').onclick = () => {
     tampilPratinjau();
     connect();
   }
-  document.body.classList.toggle('menggambar');
-  $('btn-gambar').classList.toggle('aktif', document.body.classList.contains('menggambar'));
+  if (layarLebar()) {
+    aturModeCoret(!modeCoret);
+  } else {
+    /* HP: papan layar penuh, mulai di mode coret. */
+    const buka = !document.body.classList.contains('menggambar');
+    document.body.classList.toggle('menggambar', buka);
+    aturModeCoret(buka);
+  }
   requestAnimationFrame(aturKanvas);
 };
 $('btn-gambar-selesai').onclick = () => {
   document.body.classList.remove('menggambar');
-  $('btn-gambar').classList.remove('aktif');
+  aturModeCoret(false);
   requestAnimationFrame(aturKanvas);
 };
 $('btn-gambar-maju').onclick = () => $('btn-maju').click();
@@ -685,3 +726,31 @@ document.addEventListener('keydown', (e) => {
 slides = urai(teks);
 tampil();
 connect();
+aturModeCoret(false);
+
+/* ---------- cegah zoom tak sengaja ---------- */
+['gesturestart', 'gesturechange', 'gestureend'].forEach((n) =>
+  document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.scale !== undefined && e.scale !== 1) e.preventDefault(); }, { passive: false });
+
+/* ---------- kunci layar ----------
+ * Ketuk 🔓 untuk mengunci: papan dan tombol kecil tidak bereaksi, hanya Next dan ◀
+ * besar. Buka kunci dengan menahan 🔒 sekitar satu detik, supaya tidak terbuka sendiri. */
+const K_KUNCI = 'tsunagupad.presentasi.kunci';
+function aturKunci(kunci) {
+  document.body.classList.toggle('terkunci', kunci);
+  $('btn-kunci').textContent = kunci ? '🔒' : '🔓';
+  store.set(K_KUNCI, kunci ? '1' : '0');
+  if (kunci) { $('menu').hidden = true; $('daftar').hidden = true; }
+}
+let tahanKunci = 0;
+$('btn-kunci').addEventListener('pointerdown', () => {
+  if (!document.body.classList.contains('terkunci')) return;
+  tahanKunci = setTimeout(() => { aturKunci(false); if (navigator.vibrate) navigator.vibrate(40); }, 900);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $('btn-kunci').addEventListener(n, () => clearTimeout(tahanKunci)));
+$('btn-kunci').addEventListener('click', () => {
+  if (document.body.classList.contains('terkunci')) pesan('Terkunci. Tahan 🔒 sekitar satu detik untuk membuka.');
+  else aturKunci(true);
+});
+aturKunci(store.get(K_KUNCI) === '1');
