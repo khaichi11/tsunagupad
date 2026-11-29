@@ -151,3 +151,4 @@ kbd { font: 500 11px/1 var(--mono); color: var(--muted); padding: 5px 7px; borde
 textarea { flex: 1; min-height: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--garis-kuat); background: var(--bg); color: var(--fg); padding: 12px; font: 13.5px/1.55 var(--mono); resize: none; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 560px) { .posisi { position: static; transform: none; padding: 7px 10px; font-size: 12px; } #atas { justify-content: flex-start; } .kelompok.kanan { margin-left: auto; gap: 0; } .waktu { padding: 8px 4px; } }
+.bahaya-teks, .bahaya-teks .i { color: #f08a87 !important; }
