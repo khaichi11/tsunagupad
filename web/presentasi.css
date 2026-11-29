@@ -43,3 +43,7 @@ button:active, .tombol:active { filter: brightness(1.4); transform: scale(.98); 
 .utama { background: var(--aksen); font-weight: 600; }
 textarea { flex: 1; min-height: 200px; width: 100%; border-radius: 12px; border: 1px solid var(--garis); background: #111; color: var(--fg); padding: 10px; font: 14px/1.4 ui-monospace, Menlo, monospace; resize: none; }
 .baris button { flex: 1; }
+.posisi { padding: 6px 10px; }
+.daftar-isi { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.daftar-isi button { text-align: left; font-size: 17px; }
+.daftar-isi button.aktif { background: var(--aksen); font-weight: 700; }

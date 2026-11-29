@@ -15,7 +15,7 @@
 <header id="atas">
   <span id="titik" class="titik" title="Sambungan"></span>
   <button id="btn-waktu" class="waktu">0:00</button>
-  <span id="posisi" class="posisi">–</span>
+  <button id="posisi" class="posisi">–</button>
   <span class="isi"></span>
   <button id="btn-kecil" class="ikon" aria-label="Huruf lebih kecil">A−</button>
   <button id="btn-besar" class="ikon" aria-label="Huruf lebih besar">A+</button>
@@ -41,6 +41,9 @@
   <div class="kartu">
     <h2>Mode Presentasi</h2>
     <button id="btn-edit">Isi / ubah contekan</button>
+    <button id="btn-cara"></button>
+    <p class="kecil">Nomor slide: tiap Next mengetik nomor slide + Enter, jadi presentasi selalu ikut HP walau
+      slide sempat pindah karena klik di laptop (PowerPoint, LibreOffice, Google Slides). Pakai hanya saat slideshow berjalan (setelah F5), bukan di tampilan edit. Panah: untuk Canva.</p>
     <button data-kunci="F5">Mulai slide (F5)</button>
     <button data-kunci="ShiftF5">Mulai dari slide ini (Shift+F5)</button>
     <button data-kunci="Escape">Keluar presentasi (Esc)</button>
@@ -48,6 +51,14 @@
     <button id="btn-ulang-posisi">Contekan kembali ke slide 1</button>
     <a id="ke-layar" class="tombol" href="index.html">Pindah ke mode layar (mirror)</a>
     <button id="btn-tutup" class="utama">Tutup</button>
+  </div>
+</div>
+
+<div id="daftar" class="lapis" hidden>
+  <div class="kartu lebar">
+    <h2>Lompat ke slide</h2>
+    <div id="daftar-isi" class="daftar-isi"></div>
+    <button id="btn-daftar-tutup" class="utama">Tutup</button>
   </div>
 </div>
 

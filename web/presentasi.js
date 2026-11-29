@@ -22,12 +22,14 @@ const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
+const K_CARA = 'tsunagupad.presentasi.cara';   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
 let waktuTeks = Number(store.get(K_WAKTU) || 0);
 let slides = [];
 let posisi = Number(store.get(K_POSISI) || 0);
 let ukuran = Number(store.get(K_UKURAN) || 21);
+let cara = store.get(K_CARA) || 'nomor';
 
 /* ---------- pengurai contekan (gaya LaTeX sederhana) ---------- */
 
@@ -268,7 +270,9 @@ function batalSemua() {
   for (const n of [...menunggu.keys()]) selesai(n, 'putus');
 }
 
-function tekan(...kode) {
+function tekan(...kode) { return kirimTombol(kode, false); }
+
+function kirimTombol(kode, urut) {
   return new Promise((selesaiKirim) => {
     if (!siap || !ws || ws.readyState !== WebSocket.OPEN || Date.now() - pongTerakhir > 4000) {
       pesan('Belum tersambung ke laptop. Menyambung ulang, lalu ketuk lagi.');
@@ -283,7 +287,7 @@ function tekan(...kode) {
       connect();
     }, 2000);
     menunggu.set(n, { selesai: selesaiKirim, timer });
-    send({ type: 'tombol', kode, seq: n, t: Date.now() });
+    send({ type: 'tombol', kode, urut, seq: n, t: Date.now() });
     if (navigator.vibrate) navigator.vibrate(15);
   }).then((hasil) => {
     if (hasil === 'ok') pesan('');
@@ -303,8 +307,74 @@ setInterval(() => {
 
 /* ---------- tombol ---------- */
 
-$('btn-maju').onclick = async () => { if (await tekan('ArrowRight')) { posisi++; tampil(); } };
-$('btn-mundur').onclick = async () => { if (await tekan('ArrowLeft')) { posisi--; tampil(); } };
+/* Nomor slide di presentasi untuk contekan ke-i: dari judul "Slide N: ..." bila ada. */
+function nomorSlide(i) {
+  const s = slides[i];
+  const m = s && /\bslide\s+(\d+)/i.exec(s.judul);
+  return m ? Number(m[1]) : null;
+}
+
+/* Pindah ke contekan ke-i. Cara "nomor": ketik nomor slide + Enter, sehingga
+ * presentasi selalu mengikuti HP walau slide sempat pindah karena klik di laptop
+ * (PowerPoint, LibreOffice Impress, Google Slides). Cara "panah": panah kanan/kiri
+ * (semua aplikasi, termasuk Canva), tetapi bisa tidak sejajar bila slide digeser
+ * dari laptop. */
+async function keSlide(i, arahPanah) {
+  if (slides.length) i = Math.max(0, Math.min(i, slides.length - 1));
+  const no = slides.length ? nomorSlide(i) : null;
+  let ok;
+  if (cara === 'nomor' && no) {
+    ok = await kirimTombol([...String(no)].map((d) => `Digit${d}`).concat('Enter'), true);
+  } else {
+    ok = await tekan(arahPanah || (i >= posisi ? 'ArrowRight' : 'ArrowLeft'));
+  }
+  if (ok) { posisi = i; tampil(); }
+  return ok;
+}
+
+$('btn-maju').onclick = () => {
+  if (!slides.length || posisi >= slides.length - 1) { tekan('ArrowRight'); return; }
+  keSlide(posisi + 1, 'ArrowRight');
+};
+$('btn-mundur').onclick = () => {
+  if (!slides.length || posisi <= 0) { tekan('ArrowLeft'); return; }
+  keSlide(posisi - 1, 'ArrowLeft');
+};
+
+/* Daftar slide: ketuk "3 / 17" untuk lompat ke slide mana pun. */
+function bukaDaftar() {
+  if (!slides.length) return;
+  const el = $('daftar-isi');
+  el.innerHTML = '';
+  slides.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.className = i === posisi ? 'aktif' : '';
+    b.innerHTML = s.judul ? sebaris(s.judul) : `(${i + 1})`;
+    b.onclick = async () => {
+      $('daftar').hidden = true;
+      if (cara === 'nomor' && nomorSlide(i)) await keSlide(i);
+      else { posisi = i; tampil(); }
+    };
+    el.appendChild(b);
+  });
+  $('daftar').hidden = false;
+  const aktif = el.querySelector('.aktif');
+  if (aktif) aktif.scrollIntoView({ block: 'center' });
+}
+$('posisi').onclick = bukaDaftar;
+$('btn-daftar-tutup').onclick = () => { $('daftar').hidden = true; };
+
+function tampilCara() {
+  $('btn-cara').textContent = cara === 'nomor'
+    ? 'Cara pindah: nomor slide (selalu sinkron) ✓'
+    : 'Cara pindah: panah (untuk Canva)';
+}
+$('btn-cara').onclick = () => {
+  cara = cara === 'nomor' ? 'panah' : 'nomor';
+  store.set(K_CARA, cara);
+  tampilCara();
+};
+tampilCara();
 $('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
 $('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
 $('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
