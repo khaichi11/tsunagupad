@@ -86,3 +86,14 @@ body.menggambar #alat > button { min-height: 52px; font-size: 17px; }
 .ikon.aktif { background: var(--aksen); }
 @keyframes kilat { from { transform: scale(2.4); box-shadow: 0 0 0 6px rgba(48,209,88,.5); } to { transform: none; box-shadow: none; } }
 .titik.kilat { animation: kilat .5s ease-out; }
+#btn-mode-papan.aktif { background: var(--aksen); font-weight: 700; }
+#gambar-kanvas { cursor: pointer; }
+#gambar-kanvas.coret { cursor: crosshair; outline: 2px solid rgba(10, 132, 255, .6); }
+
+/* Cegah zoom tak sengaja (ketuk dua kali / cubit) */
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+/* Terkunci: hanya Next dan ◀ besar yang bisa ditekan; buka kunci dengan menahan 🔒 */
+body.terkunci #btn-kunci { background: #ff9f0a; color: #000; }
+body.terkunci button:not(#btn-kunci):not(#btn-maju):not(#btn-mundur),
+body.terkunci #gambar-kanvas { pointer-events: none; opacity: .45; }
+body.terkunci #gambar-kanvas { opacity: 1; }
