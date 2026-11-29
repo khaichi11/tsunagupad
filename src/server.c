@@ -27,7 +27,7 @@ struct _Client {
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-6"
+#define VERSI_WEB_PRESENTASI "presentasi-7"
 
 static char *contekan_path(const char *name)
 {
@@ -331,7 +331,10 @@ static void handle_hello(Client *c, JsonObject *o)
 
     if (c->presentasi) {
         send_contekan(c);
-        return;     /* tanpa video: hanya tombol slide dan contekan */
+        /* Tanpa video, kecuali HP meminta pratinjau layar laptop (gambar kecil di
+         * atas contekan untuk mengecek slide yang sedang tampil). */
+        if (!json_object_get_boolean_member_with_default(o, "pratinjau", FALSE))
+            return;
     }
 
     GError *err = NULL;

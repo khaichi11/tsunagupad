@@ -22,14 +22,19 @@
   <button id="btn-menu" class="ikon" aria-label="Menu">☰</button>
 </header>
 
+<div id="pratinjau-kotak" hidden><video id="pratinjau" autoplay playsinline muted disablepictureinpicture></video></div>
 <main id="contekan" tabindex="-1"></main>
 
 <div id="pesan" hidden></div>
 
 <footer id="bawah">
   <div class="baris-kecil">
-    <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀ contekan</button>
-    <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">contekan ▶</button>
+    <span class="label">Slide saja</span>
+    <button id="btn-slide-mundur" title="Pindah slide di laptop saja, contekan tetap">◀</button>
+    <button id="btn-slide-maju" title="Pindah slide di laptop saja, contekan tetap">▶</button>
+    <span class="label">Contekan saja</span>
+    <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀</button>
+    <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">▶</button>
   </div>
   <div class="baris-besar">
     <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya">◀</button>
@@ -41,6 +46,7 @@
   <div class="kartu">
     <h2>Mode Presentasi</h2>
     <button id="btn-edit">Isi / ubah contekan</button>
+    <button id="btn-pratinjau"></button>
     <p class="kecil">Next/◀ mengirim panah kanan/kiri ke jendela yang aktif di laptop. Aktifkan dulu jendela
       presentasinya (klik bilah tab/judul, bukan slidenya), dan jangan pindah jendela selama presentasi.</p>
     <button data-kunci="F5">Mulai slide (F5)</button>
