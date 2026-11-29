@@ -23,7 +23,7 @@ const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
 const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
-const VERSI = 'presentasi-7';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-8';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -302,7 +302,10 @@ function kirimTombol(kode, urut) {
     send({ type: 'tombol', kode, urut, seq: n, t: Date.now() });
     if (navigator.vibrate) navigator.vibrate(15);
   }).then((hasil) => {
-    if (hasil === 'ok') pesan('');
+    if (hasil === 'ok') {
+      pesan('');
+      if (kode.some((k) => k === 'ArrowRight' || k === 'ArrowLeft') && $('cek-hapus-otomatis').checked) hapusCoretan();
+    }
     else if (hasil === 'usang') { location.reload(); }
     else if (hasil === 'basi') pesan('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.');
     else if (hasil === 'gagal') pesan('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.');
@@ -393,6 +396,8 @@ async function terimaOffer(sdp) {
     const v = $('pratinjau');
     v.srcObject = ev.streams[0] || new MediaStream([ev.track]);
     v.play().catch(() => {});
+    $('gambar-video').srcObject = v.srcObject;
+    $('gambar-video').play().catch(() => {});
   };
   peer.onicecandidate = (ev) => {
     if (ev.candidate && ev.candidate.candidate) {
@@ -407,6 +412,7 @@ async function terimaOffer(sdp) {
 function tutupPeer() {
   if (pc) { pc.ontrack = pc.onicecandidate = null; pc.close(); pc = null; }
   $('pratinjau').srcObject = null;
+  $('gambar-video').srcObject = null;
 }
 
 function tampilPratinjau() {
@@ -484,6 +490,123 @@ $('btn-waktu').addEventListener('pointerdown', () => {
   tahan = setTimeout(() => { lewat = 0; mulai = Date.now(); waktuTampil(); }, 800);
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((e) => $('btn-waktu').addEventListener(e, () => clearTimeout(tahan)));
+
+/* ---------- mode gambar ----------
+ * Coretan di HP dikirim sebagai titik 0..1 pada layar laptop; panel GNOME di laptop
+ * menggambarnya di atas presentasi (termasuk Canva layar penuh). */
+
+const KANVAS = $('gambar-kanvas');
+const ctx = KANVAS.getContext('2d');
+let warna = '#ff3b30';
+let tebal = 6;
+let goresan = [];      // [{ warna, tebal, titik: [[x, y], ...] }] dalam 0..1
+let sedangGores = null;
+
+/* Kotak tempat gambar video benar-benar tampil (object-fit: contain). */
+function kotakVideo() {
+  const papan = $('gambar-papan').getBoundingClientRect();
+  const v = $('gambar-video');
+  let w = papan.width, h = papan.height;
+  const rasio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
+  if (w / h > rasio) w = h * rasio; else h = w / rasio;
+  return { x: (papan.width - w) / 2, y: (papan.height - h) / 2, w, h };
+}
+
+function aturKanvas() {
+  const k = kotakVideo();
+  const dpr = window.devicePixelRatio || 1;
+  KANVAS.style.left = `${k.x}px`;
+  KANVAS.style.top = `${k.y}px`;
+  KANVAS.style.width = `${k.w}px`;
+  KANVAS.style.height = `${k.h}px`;
+  KANVAS.width = Math.round(k.w * dpr);
+  KANVAS.height = Math.round(k.h * dpr);
+  gambarUlang();
+}
+
+function gambarUlang() {
+  ctx.clearRect(0, 0, KANVAS.width, KANVAS.height);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  /* Tebal di laptop dalam piksel layar laptop; di HP diperkecil sebanding. */
+  const skala = KANVAS.width / 1920;
+  for (const g of goresan) {
+    ctx.strokeStyle = g.warna;
+    ctx.lineWidth = Math.max(1.5, g.tebal * skala * 1.4);
+    ctx.beginPath();
+    g.titik.forEach(([x, y], i) => {
+      const px = x * KANVAS.width, py = y * KANVAS.height;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    if (g.titik.length === 1) ctx.lineTo(g.titik[0][0] * KANVAS.width + 0.1, g.titik[0][1] * KANVAS.height);
+    ctx.stroke();
+  }
+}
+
+function titikDari(ev) {
+  const r = KANVAS.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)),
+    Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
+}
+
+KANVAS.addEventListener('pointerdown', (ev) => {
+  ev.preventDefault();
+  KANVAS.setPointerCapture(ev.pointerId);
+  const [x, y] = titikDari(ev);
+  sedangGores = { warna, tebal, titik: [[x, y]] };
+  goresan.push(sedangGores);
+  send({ type: 'gambar', aksi: 'mulai', x, y, warna, tebal });
+  gambarUlang();
+});
+KANVAS.addEventListener('pointermove', (ev) => {
+  if (!sedangGores) return;
+  ev.preventDefault();
+  const [x, y] = titikDari(ev);
+  const [lx, ly] = sedangGores.titik[sedangGores.titik.length - 1];
+  if (Math.abs(x - lx) + Math.abs(y - ly) < 0.002) return;   /* buang titik yang hampir sama */
+  sedangGores.titik.push([x, y]);
+  send({ type: 'gambar', aksi: 'titik', x, y });
+  gambarUlang();
+});
+['pointerup', 'pointercancel'].forEach((n) => KANVAS.addEventListener(n, () => { sedangGores = null; }));
+
+function hapusCoretan() {
+  goresan = [];
+  sedangGores = null;
+  gambarUlang();
+  send({ type: 'gambar', aksi: 'hapus' });
+}
+
+$('btn-hapus').onclick = hapusCoretan;
+$('btn-undo').onclick = () => {
+  goresan.pop();
+  gambarUlang();
+  send({ type: 'gambar', aksi: 'undo' });
+};
+document.querySelectorAll('[data-warna]').forEach((b) => {
+  b.onclick = () => {
+    warna = b.dataset.warna;
+    document.querySelectorAll('[data-warna]').forEach((x) => x.classList.toggle('dipilih', x === b));
+  };
+});
+$('btn-tebal').onclick = () => {
+  tebal = tebal === 6 ? 14 : 6;
+  $('btn-tebal').textContent = tebal === 6 ? 'Tipis' : 'Tebal';
+};
+$('btn-gambar').onclick = () => {
+  if (!pratinjau) {
+    pratinjau = true;
+    store.set(K_PRATINJAU, '1');
+    tampilPratinjau();
+    connect();
+  }
+  $('gambar').hidden = false;
+  requestAnimationFrame(aturKanvas);
+};
+$('btn-gambar-selesai').onclick = () => { $('gambar').hidden = true; };
+$('btn-gambar-maju').onclick = () => $('btn-maju').click();
+$('btn-gambar-mundur').onclick = () => $('btn-mundur').click();
+$('gambar-video').addEventListener('loadedmetadata', aturKanvas);
+window.addEventListener('resize', () => { if (!$('gambar').hidden) aturKanvas(); });
 
 /* ---------- layar tetap menyala ---------- */
 

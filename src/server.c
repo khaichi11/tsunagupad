@@ -27,7 +27,7 @@ struct _Client {
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-7"
+#define VERSI_WEB_PRESENTASI "presentasi-8"
 
 static char *contekan_path(const char *name)
 {
@@ -268,6 +268,36 @@ static void handle_tombol(Client *c, JsonObject *o)
     g_object_unref(b);
 }
 
+/* Coretan dari HP: koordinat 0..1 pada layar yang dibagikan diubah ke piksel
+ * layar global, lalu diteruskan ke panel GNOME (stdout) yang menggambarnya di
+ * atas semua jendela. */
+static void handle_gambar(Client *c, JsonObject *o)
+{
+    App *app = c->app;
+    const char *aksi = json_object_get_string_member_with_default(o, "aksi", "");
+    static const char *boleh[] = { "mulai", "titik", "undo", "hapus" };
+    gboolean ok = FALSE;
+    for (guint i = 0; i < G_N_ELEMENTS(boleh); i++)
+        ok |= g_strcmp0(aksi, boleh[i]) == 0;
+    if (!ok)
+        return;
+
+    int sx = app->rx, sy = app->ry, sw = app->rw, sh = app->rh;
+    if (app->portal)
+        portal_geometry(app->portal, &sx, &sy, &sw, &sh);
+    double nx = CLAMP(json_object_get_double_member_with_default(o, "x", 0), 0.0, 1.0);
+    double ny = CLAMP(json_object_get_double_member_with_default(o, "y", 0), 0.0, 1.0);
+    char x[32], y[32], tebal[16], warna[8] = "#ff3b30";
+    g_snprintf(x, sizeof x, "%.1f", sx + nx * sw);
+    g_snprintf(y, sizeof y, "%.1f", sy + ny * sh);
+    g_snprintf(tebal, sizeof tebal, "%d",
+               (int) CLAMP(json_object_get_int_member_with_default(o, "tebal", 6), 2, 30));
+    const char *w = json_object_get_string_member_with_default(o, "warna", "");
+    if (w && strlen(w) == 7 && w[0] == '#' && strspn(w + 1, "0123456789abcdefABCDEF") == 6)
+        g_strlcpy(warna, w, sizeof warna);
+    tsunagu_event("gambar", "aksi", aksi, "x", x, "y", y, "warna", warna, "tebal", tebal, NULL);
+}
+
 static void handle_hello(Client *c, JsonObject *o)
 {
     App *app = c->app;
@@ -370,6 +400,8 @@ static void handle_message(Client *c, JsonObject *o)
         const char *cand = json_object_get_string_member_with_default(o, "candidate", NULL);
         if (cand && *cand)
             share_on_ice(app, json_object_get_int_member_with_default(o, "sdpMLineIndex", 0), cand);
+    } else if (g_str_equal(type, "gambar")) {
+        handle_gambar(c, o);
     } else if (g_str_equal(type, "tombol")) {
         handle_tombol(c, o);
     } else if (g_str_equal(type, "contekan")) {
