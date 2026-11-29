@@ -27,7 +27,7 @@ struct _Client {
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-10"
+#define VERSI_WEB_PRESENTASI "presentasi-12"
 
 static char *contekan_path(const char *name)
 {
@@ -210,47 +210,83 @@ static void save_contekan(JsonObject *o)
  * supaya HP tahu slide benar-benar pindah. */
 #define TOMBOL_BASI_MS 1500
 
+/* Tekan kombinasi tombol: semua ditekan berurutan, lalu dilepas terbalik (mis. Shift+F5). */
+static void suntik_tombol(App *app, char **kode)
+{
+    if (!app->input || !kode)
+        return;
+    guint n = g_strv_length(kode);
+    for (guint s = 0; s < n * 2; s++) {
+        gboolean down = s < n;
+        const char *name = kode[down ? s : 2 * n - 1 - s];
+        JsonObject *ev = json_object_new();
+        json_object_set_string_member(ev, "type", "key");
+        json_object_set_string_member(ev, "e", down ? "down" : "up");
+        json_object_set_string_member(ev, "code", name);
+        json_object_set_string_member(ev, "key", name);
+        input_handle(app->input, ev);
+        json_object_unref(ev);
+    }
+}
+
+typedef struct { App *app; char **kode; } TombolTunda;
+
+static gboolean tombol_tunda_jalan(gpointer data)
+{
+    TombolTunda *td = data;
+    suntik_tombol(td->app, td->kode);
+    g_strfreev(td->kode);
+    g_free(td);
+    return G_SOURCE_REMOVE;
+}
+
+/* Jendela sasaran (mis. "canva"): panel GNOME diminta mengaktifkan jendela yang
+ * judulnya cocok, lalu tombol disuntik sesaat kemudian, sehingga Next tetap ke
+ * presentasi walau WhatsApp atau VSCode sedang aktif. */
+#define FOKUS_TUNDA_MS 120
+
+static gboolean target_aman(const char *s)
+{
+    if (!s || !*s || strlen(s) > 80)
+        return FALSE;
+    for (const char *p = s; *p; p++)
+        if ((unsigned char) *p < 0x20 || *p == '"' || *p == '\\')
+            return FALSE;
+    return TRUE;
+}
+
 static void handle_tombol(Client *c, JsonObject *o)
 {
     App *app = c->app;
     gint64 now = g_get_real_time() / 1000;
     gint64 t = (gint64) json_object_get_double_member_with_default(o, "t", 0);
     gint64 umur = now - (t + c->beda_jam);
-    JsonArray *kode = json_object_has_member(o, "kode") ? json_object_get_array_member(o, "kode") : NULL;
+    JsonArray *arr = json_object_has_member(o, "kode") ? json_object_get_array_member(o, "kode") : NULL;
+    const char *target = json_object_get_string_member_with_default(o, "target", NULL);
     const char *hasil;
 
     if (json_object_get_boolean_member_with_default(o, "urut", FALSE))
         hasil = "usang";    /* halaman lama yang mengetik nomor slide; di Canva angka menyalakan timer */
     else if (!c->punya_jam || umur > TOMBOL_BASI_MS)
         hasil = "basi";
-    else if (!app->input || !kode)
+    else if (!app->input || !arr || json_array_get_length(arr) == 0 || json_array_get_length(arr) > 4)
         hasil = "gagal";
     else {
-        guint n = json_array_get_length(kode);
-        /* urut = ketik satu per satu (mis. "1", "2", Enter); selain itu kombinasi
-         * (semua ditekan berurutan, lalu dilepas terbalik, mis. Shift+F5). */
-        gboolean urut = json_object_get_boolean_member_with_default(o, "urut", FALSE);
-        guint langkah = n * 2;
-        for (guint s = 0; s < langkah; s++) {
-            guint i;
-            gboolean down;
-            if (urut) {
-                i = s / 2;
-                down = s % 2 == 0;
-            } else {
-                down = s < n;
-                i = down ? s : 2 * n - 1 - s;
-            }
-            const char *name = json_array_get_string_element(kode, i);
-            if (!name)
-                continue;
-            JsonObject *ev = json_object_new();
-            json_object_set_string_member(ev, "type", "key");
-            json_object_set_string_member(ev, "e", down ? "down" : "up");
-            json_object_set_string_member(ev, "code", name);
-            json_object_set_string_member(ev, "key", name);
-            input_handle(app->input, ev);
-            json_object_unref(ev);
+        guint n = json_array_get_length(arr);
+        char **kode = g_new0(char *, n + 1);
+        for (guint i = 0; i < n; i++) {
+            const char *name = json_array_get_string_element(arr, i);
+            kode[i] = g_strdup(name ? name : "");
+        }
+        if (target_aman(target)) {
+            tsunagu_event("fokus", "target", target, NULL);
+            TombolTunda *td = g_new0(TombolTunda, 1);
+            td->app = app;
+            td->kode = kode;
+            g_timeout_add(FOKUS_TUNDA_MS, tombol_tunda_jalan, td);
+        } else {
+            suntik_tombol(app, kode);
+            g_strfreev(kode);
         }
         hasil = "ok";
     }
