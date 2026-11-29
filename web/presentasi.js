@@ -22,7 +22,7 @@ const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
-const K_CARA = 'tsunagupad.presentasi.cara';   // nomor | panah
+const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
 let waktuTeks = Number(store.get(K_WAKTU) || 0);
