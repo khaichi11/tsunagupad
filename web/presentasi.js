@@ -22,7 +22,8 @@ const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
-const VERSI = 'presentasi-6';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
+const VERSI = 'presentasi-7';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -212,11 +213,12 @@ function connect() {
     return;
   }
   if (ws) { ws.onclose = null; ws.close(); }
+  tutupPeer();
   siap = false;
   $('titik').classList.remove('ok');
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = sock;
-  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi', jam: Date.now() });
+  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi', jam: Date.now(), pratinjau });
   sock.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
@@ -232,6 +234,10 @@ function connect() {
       /* Laptop belum punya cadangan: kirim punya HP. */
       setTimeout(() => { if (!terimaCadangan && teks) send({ type: 'contekan', text: teks, t: waktuTeks }); }, 400);
       terimaCadangan = false;
+    } else if (msg.type === 'offer') {
+      terimaOffer(msg.sdp).catch((e) => console.error(e));
+    } else if (msg.type === 'ice') {
+      if (pc && msg.candidate) pc.addIceCandidate({ candidate: msg.candidate, sdpMLineIndex: msg.sdpMLineIndex }).catch(() => {});
     } else if (msg.type === 'tombol') {
       selesai(msg.seq, msg.hasil);
     } else if (msg.type === 'pong') {
@@ -249,6 +255,7 @@ function connect() {
     ws = null;
     siap = false;
     batalSemua();
+    tutupPeer();
     $('titik').classList.remove('ok');
     if (ev.code === 4001) pesan('Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
     else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
@@ -370,6 +377,49 @@ function bukaDaftar() {
 $('posisi').onclick = bukaDaftar;
 $('btn-daftar-tutup').onclick = () => { $('daftar').hidden = true; };
 $('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
+$('btn-slide-maju').onclick = () => { tekan('ArrowRight'); };
+$('btn-slide-mundur').onclick = () => { tekan('ArrowLeft'); };
+
+/* ---------- pratinjau layar laptop ---------- */
+
+let pratinjau = store.get(K_PRATINJAU) !== '0';
+let pc = null;
+
+async function terimaOffer(sdp) {
+  tutupPeer();
+  const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+  pc = peer;
+  peer.ontrack = (ev) => {
+    const v = $('pratinjau');
+    v.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+    v.play().catch(() => {});
+  };
+  peer.onicecandidate = (ev) => {
+    if (ev.candidate && ev.candidate.candidate) {
+      send({ type: 'ice', candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
+    }
+  };
+  await peer.setRemoteDescription({ type: 'offer', sdp });
+  await peer.setLocalDescription(await peer.createAnswer());
+  send({ type: 'answer', sdp: peer.localDescription.sdp });
+}
+
+function tutupPeer() {
+  if (pc) { pc.ontrack = pc.onicecandidate = null; pc.close(); pc = null; }
+  $('pratinjau').srcObject = null;
+}
+
+function tampilPratinjau() {
+  $('pratinjau-kotak').hidden = !pratinjau;
+  $('btn-pratinjau').textContent = pratinjau ? 'Pratinjau layar laptop: nyala ✓' : 'Pratinjau layar laptop: mati';
+}
+$('btn-pratinjau').onclick = () => {
+  pratinjau = !pratinjau;
+  store.set(K_PRATINJAU, pratinjau ? '1' : '0');
+  tampilPratinjau();
+  connect();
+};
+tampilPratinjau();
 $('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
 $('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
 $('btn-besar').onclick = () => { ukuran = Math.min(36, ukuran + 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
@@ -467,6 +517,7 @@ document.addEventListener('pointerdown', jagaNyala, { once: true });
  * iOS menahan pesan lalu mengirimnya sekaligus. Saat kembali, sambung dari awal. */
 function putuskan() {
   clearTimeout(ulangTimer);
+  tutupPeer();
   if (ws) { ws.onclose = null; ws.close(); ws = null; }
   siap = false;
   batalSemua();
