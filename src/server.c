@@ -222,20 +222,30 @@ static void handle_tombol(Client *c, JsonObject *o)
         hasil = "gagal";
     else {
         guint n = json_array_get_length(kode);
-        for (guint pass = 0; pass < 2; pass++) {
-            for (guint k = 0; k < n; k++) {
-                guint i = pass == 0 ? k : n - 1 - k;   /* tekan berurutan, lepas terbalik */
-                const char *name = json_array_get_string_element(kode, i);
-                if (!name)
-                    continue;
-                JsonObject *ev = json_object_new();
-                json_object_set_string_member(ev, "type", "key");
-                json_object_set_string_member(ev, "e", pass == 0 ? "down" : "up");
-                json_object_set_string_member(ev, "code", name);
-                json_object_set_string_member(ev, "key", name);
-                input_handle(app->input, ev);
-                json_object_unref(ev);
+        /* urut = ketik satu per satu (mis. "1", "2", Enter); selain itu kombinasi
+         * (semua ditekan berurutan, lalu dilepas terbalik, mis. Shift+F5). */
+        gboolean urut = json_object_get_boolean_member_with_default(o, "urut", FALSE);
+        guint langkah = n * 2;
+        for (guint s = 0; s < langkah; s++) {
+            guint i;
+            gboolean down;
+            if (urut) {
+                i = s / 2;
+                down = s % 2 == 0;
+            } else {
+                down = s < n;
+                i = down ? s : 2 * n - 1 - s;
             }
+            const char *name = json_array_get_string_element(kode, i);
+            if (!name)
+                continue;
+            JsonObject *ev = json_object_new();
+            json_object_set_string_member(ev, "type", "key");
+            json_object_set_string_member(ev, "e", down ? "down" : "up");
+            json_object_set_string_member(ev, "code", name);
+            json_object_set_string_member(ev, "key", name);
+            input_handle(app->input, ev);
+            json_object_unref(ev);
         }
         hasil = "ok";
     }
