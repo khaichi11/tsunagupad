@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-15';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-16';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -656,7 +656,19 @@ function titikDari(ev) {
  *  - Sentuh (bawaan): Pencil/jari menjadi mouse laptop; ketuk = klik, seret = seret.
  *    Berguna misalnya bila Canva keluar dari layar penuh dan tombolnya perlu diklik.
  * Dua jari selalu untuk zoom dan geser pratinjau (tidak dikirim ke laptop). */
+/* Mode papan: 'lihat' (bawaan: sentuhan tidak dikirim ke laptop, hanya zoom dan geser),
+ * 'sentuh' (Pencil/jari jadi mouse), 'coret' (menggambar). Mode sentuh kembali sendiri
+ * ke lihat setelah tidak dipakai, supaya ketukan tak sengaja (telapak tangan, ingin
+ * menggulir) tidak menjadi klik yang memajukan slide di Canva. */
+let modePapan = 'lihat';
 let modeCoret = false;
+let geser = null;          // geser satu jari saat mode lihat dan sedang di-zoom
+let sentuhTimer = 0;
+const SENTUH_BATAS_MS = 15000;
+function jagaSentuh() {
+  clearTimeout(sentuhTimer);
+  if (modePapan === 'sentuh') sentuhTimer = setTimeout(() => aturMode('lihat'), SENTUH_BATAS_MS);
+}
 let sentuhAktif = null;   // pointerId yang sedang menjadi mouse (sedang menyeret)
 let calon = null;         // ketukan jari yang belum jelas: klik, seret, atau awal cubit
 const jari = new Map();   // pointerId -> { x, y } untuk sentuhan jari
@@ -724,7 +736,12 @@ PAPAN.addEventListener('pointerdown', (ev) => {
     }
     if (jari.size > 2 || cubit) return;
   }
+  if (modePapan === 'lihat') {
+    if (zoom.s > 1.01) geser = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, zx: zoom.x, zy: zoom.y };
+    return;
+  }
   if (modeCoret) { mulaiGores(ev); return; }
+  jagaSentuh();
   if (ev.pointerType === 'touch') {
     calon = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, ev };
     return;
@@ -753,6 +770,14 @@ PAPAN.addEventListener('pointermove', (ev) => {
     }
   }
   if (abaikan.has(ev.pointerId)) return;
+  if (geser && geser.id === ev.pointerId) {
+    ev.preventDefault();
+    zoom.x = geser.zx + ev.clientX - geser.x0;
+    zoom.y = geser.zy + ev.clientY - geser.y0;
+    terapkanZoom();
+    return;
+  }
+  if (modePapan === 'lihat') return;
   if (modeCoret) {
     if (!sedangGores || sedangGores.id !== ev.pointerId) return;
     ev.preventDefault();
@@ -784,6 +809,7 @@ PAPAN.addEventListener('pointermove', (ev) => {
       for (const id of jari.keys()) abaikan.add(id);
     }
   }
+  if (geser && geser.id === ev.pointerId) geser = null;
   if (abaikan.delete(ev.pointerId) || dariCubit) return;
   if (sedangGores && sedangGores.id === ev.pointerId) sedangGores = null;
   if (calon && calon.id === ev.pointerId) {
@@ -801,15 +827,21 @@ PAPAN.addEventListener('pointermove', (ev) => {
   }
 }));
 
-function aturModeCoret(nyala) {
-  modeCoret = nyala;
+function aturMode(m) {
+  modePapan = m;
+  modeCoret = m === 'coret';
+  sedangGores = null;
+  calon = null;
   $('btn-gambar').classList.toggle('aktif', modeCoret);
-  $('btn-mode-coret').classList.toggle('aktif', modeCoret);
-  $('btn-mode-sentuh').classList.toggle('aktif', !modeCoret);
+  for (const n of ['lihat', 'sentuh', 'coret']) $(`btn-mode-${n}`).classList.toggle('aktif', m === n);
   KANVAS.classList.toggle('coret', modeCoret);
+  KANVAS.classList.toggle('sentuh', m === 'sentuh');
+  jagaSentuh();
 }
-$('btn-mode-coret').onclick = () => aturModeCoret(true);
-$('btn-mode-sentuh').onclick = () => aturModeCoret(false);
+const aturModeCoret = (nyala) => aturMode(nyala ? 'coret' : 'lihat');
+$('btn-mode-lihat').onclick = () => aturMode('lihat');
+$('btn-mode-coret').onclick = () => aturMode('coret');
+$('btn-mode-sentuh').onclick = () => aturMode('sentuh');
 
 function hapusCoretan() {
   goresan = [];
@@ -824,6 +856,8 @@ $('btn-undo').onclick = () => {
   gambarUlang();
   send({ type: 'gambar', aksi: 'undo' });
 };
+/* Warna tombol diatur lewat CSSOM: CSP halaman (style-src 'self') menolak atribut style. */
+document.querySelectorAll('[data-warna]').forEach((b) => b.style.setProperty('--w', b.dataset.warna));
 document.querySelectorAll('[data-warna]').forEach((b) => {
   b.onclick = () => {
     warna = b.dataset.warna;
@@ -883,7 +917,11 @@ async function jagaNyala() {
     videoNyala.setAttribute('muted', '');
     videoNyala.muted = true;
     videoNyala.loop = true;
-    videoNyala.src = VIDEO_NYALA;
+    /* CSP hanya mengizinkan media dari server ini atau blob:, jadi data: diubah ke blob. */
+    const bin = atob(VIDEO_NYALA.slice(VIDEO_NYALA.indexOf(',') + 1));
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    videoNyala.src = URL.createObjectURL(new Blob([buf], { type: 'video/mp4' }));
     videoNyala.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
     document.body.appendChild(videoNyala);
   }

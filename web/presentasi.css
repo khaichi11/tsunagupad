@@ -152,3 +152,5 @@ textarea { flex: 1; min-height: 160px; width: 100%; border-radius: 12px; border:
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 560px) { .posisi { position: static; transform: none; padding: 7px 10px; font-size: 12px; } #atas { justify-content: flex-start; } .kelompok.kanan { margin-left: auto; gap: 0; } .waktu { padding: 8px 4px; } }
 .bahaya-teks, .bahaya-teks .i { color: #f08a87 !important; }
+#gambar-kanvas.sentuh { box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
