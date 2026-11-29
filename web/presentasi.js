@@ -213,17 +213,22 @@ function connect() {
   $('titik').classList.remove('ok');
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = sock;
-  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi' });
+  sock.onopen = () => send({ type: 'hello', token, mode: 'presentasi', jam: Date.now() });
   sock.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type === 'welcome') {
       siap = true;
+      pongTerakhir = Date.now();
       $('titik').classList.add('ok');
       pesan(msg.input ? '' : 'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.');
       /* Laptop belum punya cadangan: kirim punya HP. */
       setTimeout(() => { if (!terimaCadangan && teks) send({ type: 'contekan', text: teks, t: waktuTeks }); }, 400);
       terimaCadangan = false;
+    } else if (msg.type === 'tombol') {
+      selesai(msg.seq, msg.hasil);
+    } else if (msg.type === 'pong') {
+      pongTerakhir = Date.now();
     } else if (msg.type === 'contekan') {
       terimaCadangan = true;
       if (msg.t > waktuTeks) pakaiTeks(msg.text, msg.t, false);
@@ -236,6 +241,7 @@ function connect() {
     if (ws !== sock) return;
     ws = null;
     siap = false;
+    batalSemua();
     $('titik').classList.remove('ok');
     if (ev.code === 4001) pesan('Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
     else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
@@ -244,23 +250,61 @@ function connect() {
 }
 let terimaCadangan = false;
 
-/* Kirim satu kombinasi tombol: semua ditekan berurutan, dilepas terbalik. */
-function tekan(...kode) {
-  if (!siap) {
-    pesan('Belum tersambung ke laptop. Mencoba lagi…');
-    connect();
-    return false;
-  }
-  for (const c of kode) send({ type: 'key', e: 'down', code: c, key: c });
-  for (const c of kode.slice().reverse()) send({ type: 'key', e: 'up', code: c, key: c });
-  if (navigator.vibrate) navigator.vibrate(15);
-  return true;
+/* Kirim satu kombinasi tombol. Laptop menjawab per tombol: "ok" (slide pindah),
+ * "basi" (tertahan terlalu lama, misalnya saat layar HP mati, lalu dibuang supaya
+ * slide tidak melompat), atau "gagal". Contekan hanya pindah setelah "ok". */
+let seq = 0;
+const menunggu = new Map();   // seq -> { selesai, timer }
+
+function selesai(n, hasil) {
+  const m = menunggu.get(n);
+  if (!m) return;
+  clearTimeout(m.timer);
+  menunggu.delete(n);
+  m.selesai(hasil);
 }
+
+function batalSemua() {
+  for (const n of [...menunggu.keys()]) selesai(n, 'putus');
+}
+
+function tekan(...kode) {
+  return new Promise((selesaiKirim) => {
+    if (!siap || !ws || ws.readyState !== WebSocket.OPEN || Date.now() - pongTerakhir > 4000) {
+      pesan('Belum tersambung ke laptop. Menyambung ulang, lalu ketuk lagi.');
+      connect();
+      selesaiKirim('putus');
+      return;
+    }
+    const n = ++seq;
+    const timer = setTimeout(() => {
+      selesai(n, 'putus');
+      pesan('Tombol tidak sampai ke laptop. Menyambung ulang, lalu ketuk lagi.');
+      connect();
+    }, 2000);
+    menunggu.set(n, { selesai: selesaiKirim, timer });
+    send({ type: 'tombol', kode, seq: n, t: Date.now() });
+    if (navigator.vibrate) navigator.vibrate(15);
+  }).then((hasil) => {
+    if (hasil === 'ok') pesan('');
+    else if (hasil === 'basi') pesan('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.');
+    else if (hasil === 'gagal') pesan('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.');
+    return hasil === 'ok';
+  });
+}
+
+/* Detak: bila laptop tidak menjawab beberapa detik, sambungan dianggap putus. */
+let pongTerakhir = 0;
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || !siap) return;
+  if (Date.now() - pongTerakhir > 5000) { connect(); return; }
+  send({ type: 'ping', t: performance.now() });
+}, 1500);
 
 /* ---------- tombol ---------- */
 
-$('btn-maju').onclick = () => { if (tekan('ArrowRight')) { posisi++; tampil(); } };
-$('btn-mundur').onclick = () => { if (tekan('ArrowLeft')) { posisi--; tampil(); } };
+$('btn-maju').onclick = async () => { if (await tekan('ArrowRight')) { posisi++; tampil(); } };
+$('btn-mundur').onclick = async () => { if (await tekan('ArrowLeft')) { posisi--; tampil(); } };
 $('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
 $('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
 $('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
@@ -355,9 +399,20 @@ async function jagaNyala() {
 }
 document.addEventListener('pointerdown', jagaNyala, { once: true });
 
+/* Layar mati atau pindah aplikasi: tutup sambungan sekarang juga, jangan biarkan
+ * iOS menahan pesan lalu mengirimnya sekaligus. Saat kembali, sambung dari awal. */
+function putuskan() {
+  clearTimeout(ulangTimer);
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  siap = false;
+  batalSemua();
+  $('titik').classList.remove('ok');
+}
+window.addEventListener('pagehide', putuskan);
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { putuskan(); return; }
   if (document.visibilityState === 'visible') {
-    if (!ws || ws.readyState > WebSocket.OPEN) connect();
+    connect();
     if (kunciLayar || videoNyala) jagaNyala();
   }
 });

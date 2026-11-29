@@ -14,6 +14,8 @@ struct _Client {
     char *addr;
     gboolean authed;
     gboolean presentasi;    /* mode presentasi: tanpa video, hanya tombol slide */
+    gboolean punya_jam;     /* selisih jam HP dan laptop sudah diketahui */
+    gint64 beda_jam;        /* jam laptop - jam HP (ms), diukur saat hello */
     guint auth_timeout;
 };
 
@@ -198,6 +200,59 @@ static void save_contekan(JsonObject *o)
     g_free(pw);
 }
 
+/* Tombol dari mode presentasi. Saat layar HP mati, iOS menahan pesan lalu
+ * mengirim semuanya sekaligus begitu menyala lagi; tanpa pengecekan, slide
+ * melompat beberapa kali. Tombol yang umurnya lebih dari TOMBOL_BASI_MS
+ * (dihitung dari jam HP saat ditekan) dibuang, dan setiap tombol dijawab
+ * supaya HP tahu slide benar-benar pindah. */
+#define TOMBOL_BASI_MS 1500
+
+static void handle_tombol(Client *c, JsonObject *o)
+{
+    App *app = c->app;
+    gint64 now = g_get_real_time() / 1000;
+    gint64 t = (gint64) json_object_get_double_member_with_default(o, "t", 0);
+    gint64 umur = now - (t + c->beda_jam);
+    JsonArray *kode = json_object_has_member(o, "kode") ? json_object_get_array_member(o, "kode") : NULL;
+    const char *hasil;
+
+    if (!c->punya_jam || umur > TOMBOL_BASI_MS)
+        hasil = "basi";
+    else if (!app->input || !kode)
+        hasil = "gagal";
+    else {
+        guint n = json_array_get_length(kode);
+        for (guint pass = 0; pass < 2; pass++) {
+            for (guint k = 0; k < n; k++) {
+                guint i = pass == 0 ? k : n - 1 - k;   /* tekan berurutan, lepas terbalik */
+                const char *name = json_array_get_string_element(kode, i);
+                if (!name)
+                    continue;
+                JsonObject *ev = json_object_new();
+                json_object_set_string_member(ev, "type", "key");
+                json_object_set_string_member(ev, "e", pass == 0 ? "down" : "up");
+                json_object_set_string_member(ev, "code", name);
+                json_object_set_string_member(ev, "key", name);
+                input_handle(app->input, ev);
+                json_object_unref(ev);
+            }
+        }
+        hasil = "ok";
+    }
+
+    JsonBuilder *b = json_builder_new();
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "tombol");
+    json_builder_set_member_name(b, "hasil");
+    json_builder_add_string_value(b, hasil);
+    json_builder_set_member_name(b, "seq");
+    json_builder_add_int_value(b, json_object_get_int_member_with_default(o, "seq", 0));
+    json_builder_end_object(b);
+    send_builder(c, b);
+    g_object_unref(b);
+}
+
 static void handle_hello(Client *c, JsonObject *o)
 {
     App *app = c->app;
@@ -213,6 +268,10 @@ static void handle_hello(Client *c, JsonObject *o)
 
     c->authed = TRUE;
     c->presentasi = g_strcmp0(mode, "presentasi") == 0;
+    if (json_object_has_member(o, "jam")) {
+        c->beda_jam = g_get_real_time() / 1000 - (gint64) json_object_get_double_member_with_default(o, "jam", 0);
+        c->punya_jam = TRUE;
+    }
     if (c->auth_timeout) {
         g_source_remove(c->auth_timeout);
         c->auth_timeout = 0;
@@ -291,6 +350,8 @@ static void handle_message(Client *c, JsonObject *o)
         const char *cand = json_object_get_string_member_with_default(o, "candidate", NULL);
         if (cand && *cand)
             share_on_ice(app, json_object_get_int_member_with_default(o, "sdpMLineIndex", 0), cand);
+    } else if (g_str_equal(type, "tombol")) {
+        handle_tombol(c, o);
     } else if (g_str_equal(type, "contekan")) {
         save_contekan(o);
     } else if (g_str_equal(type, "keyframe")) {
