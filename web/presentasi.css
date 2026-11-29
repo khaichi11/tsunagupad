@@ -159,3 +159,17 @@ html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout
 textarea, input { -webkit-user-select: text; user-select: text; }
 video, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pilih { background: var(--bg); color: var(--fg); border: 1px solid var(--garis-kuat); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 14px; }
+
+/* Blok yang tidak dibacakan: apa yang dilingkari, cara membaca gambar, jawaban pertanyaan */
+#contekan .coret, #contekan .panduan, #contekan .tanya { font-size: .78em; line-height: 1.55; padding: .7em .85em; border-radius: 12px; margin: .4em 0 1em; }
+#contekan .coret { background: rgba(230, 192, 123, .09); border: 1px solid rgba(230, 192, 123, .3); color: #f1dcb4; }
+#contekan .panduan { background: rgba(100, 210, 255, .07); border: 1px solid rgba(100, 210, 255, .25); color: #cfe9f5; }
+#contekan .tanya { background: rgba(255, 255, 255, .04); border: 1px solid var(--garis-kuat); color: var(--fg-2); }
+#contekan .label-blok { display: block; margin-bottom: .35em; font: 600 10.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
+#contekan figure.gambar { margin: .4em 0 .8em; border-radius: 12px; overflow: hidden; background: #fff; border: 1px solid var(--garis-kuat); cursor: zoom-in; }
+#contekan figure.gambar img { display: block; width: 100%; height: auto; }
+#contekan figure.gambar.kosong { background: var(--panel-2); color: var(--muted); font-size: 14px; padding: 18px; text-align: center; border-style: dashed; cursor: pointer; }
+.lihat-gambar { position: fixed; inset: 0; z-index: 7; background: #000; display: flex; flex-direction: column; }
+.lihat-gambar-papan { flex: 1; min-height: 0; overflow: hidden; touch-action: none; display: flex; align-items: center; justify-content: center; }
+.lihat-gambar-papan img { max-width: 100%; max-height: 100%; transform-origin: 0 0; background: #fff; }
+.lihat-gambar-alat { display: flex; gap: 10px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }

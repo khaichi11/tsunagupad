@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-19';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-20';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -102,15 +102,26 @@ function tanpaKomentar(baris) {
 }
 
 /* Blok khusus yang mengisi satu paragraf penuh. */
-const BLOK = { utama: 'utama', key: 'utama', baca: 'baca', ringkasan: 'ringkasan', id: 'ringkasan', catatan: 'ringkasan' };
+const BLOK = { utama: 'utama', key: 'utama', baca: 'baca', ringkasan: 'ringkasan', id: 'ringkasan', catatan: 'ringkasan',
+  coret: 'coret', panduan: 'panduan', tanya: 'tanya' };
+/* Label kecil di atas blok yang tidak dibacakan. */
+const LABEL_BLOK = { coret: 'Lingkari / tunjuk', panduan: 'Cara membaca gambar', tanya: 'Kalau ditanya' };
 
 function blokHtml(par) {
   const s = par.trim();
   const m = /^\\([a-zA-Z]+)\s*\{/.exec(s);
+  if (m && m[1] === 'gambar') {
+    const [isi, akhir] = ambilKurung(s, m[0].length - 1);
+    const nama = isi.trim().replace(/[^A-Za-z0-9_-]/g, '');
+    const sisa = s.slice(akhir).trim();
+    return `<figure class="gambar" data-gambar="${nama}"></figure>` + (sisa ? blokHtml(sisa) : '');
+  }
   if (m && BLOK[m[1]]) {
     const [isi, akhir] = ambilKurung(s, m[0].length - 1);
     const sisa = s.slice(akhir).trim();
-    return `<p class="${BLOK[m[1]]}">${sebaris(isi)}</p>` + (sisa ? blokHtml(sisa) : '');
+    const kelas = BLOK[m[1]];
+    const label = LABEL_BLOK[kelas] ? `<span class="label-blok">${LABEL_BLOK[kelas]}</span>` : '';
+    return `<p class="${kelas}">${label}${sebaris(isi).replace(/\n/g, '<br>')}</p>` + (sisa ? blokHtml(sisa) : '');
   }
   /* Paragraf yang seluruhnya \textbf{..} dianggap kalimat utama. */
   if (/^\\textbf\s*\{/.test(s)) {
@@ -161,14 +172,14 @@ function urai(sumber, simpanMentah) {
     sumberBagian = hasil.map((s) => s.mentah);
   }
   /* Baris yang diawali perintah blok selalu jadi paragraf sendiri. */
-  const AWAL_BLOK = /^\s*\\(utama|key|baca|ringkasan|id|catatan|textbf|begin\{itemize\})(?![a-zA-Z])/;
+  const AWAL_BLOK = /^\s*\\(utama|key|baca|ringkasan|id|catatan|coret|panduan|tanya|gambar|textbf|begin\{itemize\})(?![a-zA-Z])/;
   const AKHIR_BLOK = /\\end\{itemize\}\s*$/;
   return hasil.map((s) => {
     const rapi = [];
     for (const b of s.baris) {
       if (AWAL_BLOK.test(b)) rapi.push('');
       rapi.push(b);
-      if (AKHIR_BLOK.test(b) || /^\s*\\(baca|ringkasan|utama|key|id|catatan)\b.*\}\s*$/.test(b)) rapi.push('');
+      if (AKHIR_BLOK.test(b) || /^\s*\\(baca|ringkasan|utama|key|id|catatan|coret|panduan|tanya|gambar)\b.*\}\s*$/.test(b)) rapi.push('');
     }
     const par = rapi.join('\n').split(/\n\s*\n/).filter((p) => p.trim());
     /* Teks biasa tanpa baris kosong: tiap baris jadi paragraf sendiri. */
@@ -203,7 +214,157 @@ function tampil() {
     `<button class="ubah-slide" data-ubah="${posisi}"><svg class="i"><use href="#i-ubah"/></svg>Ubah teks slide ini</button>` +
     (nanti ? `<div class="berikut">BERIKUTNYA&nbsp;&nbsp;<b>${nanti.judul ? sebaris(nanti.judul) : 'tanpa judul'}</b></div>` : '');
   el.scrollTop = 0;
+  isiGambar(el);
 }
+
+/* ---------- gambar contekan ----------
+ * Disimpan di perangkat ini (localStorage) dan dicadangkan di laptop lewat kanal
+ * terenkripsi. Ketuk gambar untuk memperbesar; gambar yang belum ada bisa
+ * ditambahkan dari galeri. */
+const K_GAMBAR = 'tsunagupad.gambar.';
+const gambar = new Map();   // nama -> { t, data }
+try {
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(K_GAMBAR)) {
+      const v = JSON.parse(localStorage.getItem(k));
+      if (v && v.data) gambar.set(k.slice(K_GAMBAR.length), v);
+    }
+  }
+} catch { /* mode privat */ }
+
+function simpanGambar(nama, data, t) {
+  gambar.set(nama, { t, data });
+  try { localStorage.setItem(K_GAMBAR + nama, JSON.stringify({ t, data })); } catch {
+    pesan('Memori peramban penuh; gambar hanya tersimpan sampai halaman ditutup.');
+  }
+}
+
+function isiGambar(el) {
+  el.querySelectorAll('figure[data-gambar]').forEach((f) => {
+    const g = gambar.get(f.dataset.gambar);
+    f.textContent = '';
+    if (g) {
+      const img = document.createElement('img');
+      img.src = g.data;
+      img.alt = f.dataset.gambar;
+      f.appendChild(img);
+      f.classList.remove('kosong');
+    } else {
+      f.classList.add('kosong');
+      f.textContent = `Gambar "${f.dataset.gambar}" belum ada. Ketuk untuk memilih dari galeri.`;
+    }
+  });
+}
+
+/* Perkecil gambar dari galeri: sisi terpanjang 1400 px, JPEG, kurang dari ~190 KB. */
+function bacaFile(file) {
+  return new Promise((ok, gagal) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = gagal;
+    r.readAsDataURL(file);
+  });
+}
+async function kecilkan(file) {
+  const img = new Image();
+  img.src = await bacaFile(file);
+  await img.decode();
+  const s = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s);
+  c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  let q = 0.86, data = c.toDataURL('image/jpeg', q);
+  while (data.length > 255000 && q > 0.4) { q -= 0.08; data = c.toDataURL('image/jpeg', q); }
+  return data;
+}
+function pilihGambar() {
+  return new Promise((ok) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.onchange = async () => ok(inp.files[0] ? await kecilkan(inp.files[0]).catch(() => null) : null);
+    inp.click();
+  });
+}
+async function gantiGambar(nama) {
+  const data = await pilihGambar();
+  if (!data) return;
+  const t = Date.now();
+  simpanGambar(nama, data, t);
+  send({ type: 'gambar_simpan', nama, data, t });
+  tampil();
+}
+
+function sinkronGambar(daftar) {
+  for (const [nama, t] of Object.entries(daftar || {})) {
+    const lokal = gambar.get(nama);
+    if (!lokal || lokal.t < t) send({ type: 'gambar_minta', nama });
+  }
+  for (const [nama, g] of gambar) {
+    if (!(nama in (daftar || {})) || g.t > daftar[nama]) send({ type: 'gambar_simpan', nama, data: g.data, t: g.t });
+  }
+}
+
+/* Penampil gambar layar penuh: dua jari untuk zoom, satu jari untuk geser. */
+const lihatG = { s: 1, x: 0, y: 0, jari: new Map(), awal: null };
+function lihatTerapkan() {
+  $('lihat-gambar-img').style.transform = `translate(${lihatG.x}px, ${lihatG.y}px) scale(${lihatG.s})`;
+}
+function bukaGambar(nama) {
+  const g = gambar.get(nama);
+  if (!g) return;
+  $('lihat-gambar-img').src = g.data;
+  $('lihat-gambar-img').alt = nama;
+  Object.assign(lihatG, { s: 1, x: 0, y: 0, awal: null });
+  lihatG.jari.clear();
+  lihatTerapkan();
+  $('lihat-gambar').hidden = false;
+}
+$('lihat-gambar-tutup').onclick = () => { $('lihat-gambar').hidden = true; };
+const LG = $('lihat-gambar-papan');
+LG.addEventListener('pointerdown', (e) => {
+  LG.setPointerCapture(e.pointerId);
+  lihatG.jari.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  lihatG.awal = null;
+});
+LG.addEventListener('pointermove', (e) => {
+  if (!lihatG.jari.has(e.pointerId)) return;
+  const lama = lihatG.jari.get(e.pointerId);
+  lihatG.jari.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = [...lihatG.jari.values()];
+  if (p.length >= 2) {
+    const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1;
+    const cx = (p[0].x + p[1].x) / 2, cy = (p[0].y + p[1].y) / 2;
+    if (!lihatG.awal) { lihatG.awal = { d, cx, cy, s: lihatG.s, x: lihatG.x, y: lihatG.y }; return; }
+    const a = lihatG.awal;
+    const s = Math.min(8, Math.max(1, a.s * d / a.d));
+    lihatG.x = cx - (a.cx - a.x) / a.s * s;
+    lihatG.y = cy - (a.cy - a.y) / a.s * s;
+    lihatG.s = s;
+  } else {
+    lihatG.x += e.clientX - lama.x;
+    lihatG.y += e.clientY - lama.y;
+  }
+  lihatTerapkan();
+});
+['pointerup', 'pointercancel'].forEach((n) => LG.addEventListener(n, (e) => {
+  lihatG.jari.delete(e.pointerId);
+  lihatG.awal = null;
+}));
+
+$('contekan').addEventListener('click', (e) => {
+  const f = e.target.closest('figure[data-gambar]');
+  if (!f || document.body.classList.contains('terkunci')) return;
+  if (f.classList.contains('kosong')) gantiGambar(f.dataset.gambar);
+  else bukaGambar(f.dataset.gambar);
+});
+$('lihat-gambar-ganti').onclick = () => {
+  const nama = $('lihat-gambar-img').alt;
+  $('lihat-gambar').hidden = true;
+  gantiGambar(nama);
+};
 
 function pakaiTeks(t, waktu, cadangkan) {
   teks = t;
@@ -296,6 +457,11 @@ function connect() {
       selesai(msg.seq, msg.hasil);
     } else if (msg.type === 'pong') {
       pongTerakhir = Date.now();
+    } else if (msg.type === 'gambar_indeks') {
+      sinkronGambar(msg.daftar);
+    } else if (msg.type === 'gambar_data') {
+      const lokal = gambar.get(msg.nama);
+      if (msg.data && (!lokal || lokal.t <= msg.t)) { simpanGambar(msg.nama, msg.data, msg.t); tampil(); }
     } else if (msg.type === 'contekan') {
       terimaCadangan = true;
       if (msg.t > waktuTeks) pakaiTeks(msg.text, msg.t, false);
@@ -583,6 +749,22 @@ $('btn-simpan').onclick = () => {
   editBagian = null;
   $('editor').hidden = true;
 };
+/* Sisipkan gambar dari galeri di posisi kursor editor: \gambar{nama}. */
+$('btn-sisip-gambar').onclick = async () => {
+  const ta = $('teks');
+  const awal = ta.selectionStart ?? ta.value.length, akhir = ta.selectionEnd ?? awal;
+  const data = await pilihGambar();
+  if (!data) return;
+  let nama = (prompt('Nama gambar (huruf, angka, _ atau -):', `gambar_${gambar.size + 1}`) || '').trim()
+    .replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40);
+  if (!nama) return;
+  const t = Date.now();
+  simpanGambar(nama, data, t);
+  send({ type: 'gambar_simpan', nama, data, t });
+  ta.setRangeText(`\n\\gambar{${nama}}\n`, awal, akhir, 'end');
+  ta.focus();
+};
+
 /* Kosongkan kotak editor, supaya skrip baru tinggal ditempel. */
 $('btn-kosongkan').onclick = () => {
   $('teks').value = '';
