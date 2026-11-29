@@ -77,7 +77,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-16"
+#define VERSI_WEB_PRESENTASI "presentasi-17"
 
 static char *contekan_path(const char *name)
 {
