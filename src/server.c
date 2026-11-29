@@ -26,6 +26,9 @@ struct _Client {
 
 #define CONTEKAN_MAKS (1024 * 1024)
 
+/* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
+#define VERSI_WEB_PRESENTASI "presentasi-6"
+
 static char *contekan_path(const char *name)
 {
     return g_build_filename(g_get_user_config_dir(), "tsunagupad", name, NULL);
@@ -216,7 +219,9 @@ static void handle_tombol(Client *c, JsonObject *o)
     JsonArray *kode = json_object_has_member(o, "kode") ? json_object_get_array_member(o, "kode") : NULL;
     const char *hasil;
 
-    if (!c->punya_jam || umur > TOMBOL_BASI_MS)
+    if (json_object_get_boolean_member_with_default(o, "urut", FALSE))
+        hasil = "usang";    /* halaman lama yang mengetik nomor slide; di Canva angka menyalakan timer */
+    else if (!c->punya_jam || umur > TOMBOL_BASI_MS)
         hasil = "basi";
     else if (!app->input || !kode)
         hasil = "gagal";
@@ -318,6 +323,8 @@ static void handle_hello(Client *c, JsonObject *o)
     json_builder_add_string_value(b, TSUNAGUPAD_VERSION);
     json_builder_set_member_name(b, "presentasi");
     json_builder_add_boolean_value(b, c->presentasi);
+    json_builder_set_member_name(b, "versi_web");
+    json_builder_add_string_value(b, VERSI_WEB_PRESENTASI);
     json_builder_end_object(b);
     send_builder(c, b);
     g_object_unref(b);

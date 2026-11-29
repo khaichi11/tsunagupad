@@ -22,6 +22,7 @@ const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
 const K_UKURAN = 'tsunagupad.contekan.ukuran';
+const VERSI = 'presentasi-6';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 let teks = store.get(K_TEKS) || '';
@@ -29,7 +30,7 @@ let waktuTeks = Number(store.get(K_WAKTU) || 0);
 let slides = [];
 let posisi = Number(store.get(K_POSISI) || 0);
 let ukuran = Number(store.get(K_UKURAN) || 21);
-let cara = store.get(K_CARA) || 'panah';
+const cara = 'panah';   // nomor slide + Enter dihapus: di Canva angka menyalakan timer
 
 /* ---------- pengurai contekan (gaya LaTeX sederhana) ---------- */
 
@@ -219,6 +220,10 @@ function connect() {
   sock.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'welcome' && msg.versi_web && msg.versi_web !== VERSI) {
+      location.reload();
+      return;
+    }
     if (msg.type === 'welcome') {
       siap = true;
       pongTerakhir = Date.now();
@@ -291,6 +296,7 @@ function kirimTombol(kode, urut) {
     if (navigator.vibrate) navigator.vibrate(15);
   }).then((hasil) => {
     if (hasil === 'ok') pesan('');
+    else if (hasil === 'usang') { location.reload(); }
     else if (hasil === 'basi') pesan('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.');
     else if (hasil === 'gagal') pesan('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.');
     return hasil === 'ok';
@@ -363,18 +369,6 @@ function bukaDaftar() {
 }
 $('posisi').onclick = bukaDaftar;
 $('btn-daftar-tutup').onclick = () => { $('daftar').hidden = true; };
-
-function tampilCara() {
-  $('btn-cara').textContent = cara === 'nomor'
-    ? 'Cara pindah: nomor slide (PowerPoint/LibreOffice) ✓'
-    : 'Cara pindah: panah (Canva, semua aplikasi) ✓';
-}
-$('btn-cara').onclick = () => {
-  cara = cara === 'nomor' ? 'panah' : 'nomor';
-  store.set(K_CARA, cara);
-  tampilCara();
-};
-tampilCara();
 $('btn-catatan-maju').onclick = () => { posisi++; tampil(); };
 $('btn-catatan-mundur').onclick = () => { posisi--; tampil(); };
 $('btn-kecil').onclick = () => { ukuran = Math.max(13, ukuran - 2); store.set(K_UKURAN, String(ukuran)); tampil(); };
