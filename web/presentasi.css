@@ -50,18 +50,39 @@ textarea { flex: 1; min-height: 200px; width: 100%; border-radius: 12px; border:
 .baris-kecil { align-items: center; }
 .baris-kecil .label { flex: none; font-size: 12px; color: var(--muted); padding: 0 2px; }
 .baris-kecil button { flex: 1; min-height: 44px; font-size: 18px; color: var(--fg); }
-#pratinjau-kotak { flex: none; height: 26vh; background: #111; border-bottom: 1px solid var(--garis); }
-#pratinjau { width: 100%; height: 100%; object-fit: contain; display: block; }
 
-/* Mode gambar: layar laptop besar + alat */
-#gambar { position: fixed; inset: 0; z-index: 4; background: #000; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
-#gambar-papan { position: relative; flex: 1; min-height: 0; touch-action: none; }
-#gambar-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }
-#gambar-kanvas { position: absolute; left: 0; top: 0; touch-action: none; outline: 1px dashed rgba(255, 255, 255, .25); }
-#gambar-alat { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--garis); }
-#gambar-alat .warna button { flex: none; width: 40px; height: 40px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
-#gambar-alat .warna button.dipilih { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
-#gambar-alat .warna .teks { width: auto; border-radius: 14px; padding: 0 14px; background: var(--isi); margin-left: auto; }
-#gambar-alat .baris button { min-height: 52px; font-size: 18px; }
+
+/* Tata letak: HP = pratinjau kecil di atas contekan; iPad/layar lebar = papan gambar
+   di kiri, contekan + tombol di kanan, sehingga bisa mencoret dengan Apple Pencil
+   sambil membaca. */
+#tata { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#kanan { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#kiri { flex: none; height: 28vh; display: flex; flex-direction: column; background: #0b0b0c; border-bottom: 1px solid var(--garis); }
+#papan { position: relative; flex: 1; min-height: 0; touch-action: none; }
+#layar { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }
+#gambar-kanvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#alat { display: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--garis); }
+#alat .warna { display: flex; gap: 8px; }
+#alat .warna button { width: 36px; height: 36px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
+#alat .warna button.dipilih { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
+#alat > button { min-height: 44px; padding: 8px 14px; }
+#alat .pemisah { flex: 1; }
 .bahaya { background: rgba(255, 69, 58, .35); font-weight: 700; }
-@media (orientation: landscape) { #gambar { flex-direction: row; } #gambar-alat { width: 300px; border-top: 0; border-left: 1px solid var(--garis); overflow-y: auto; } }
+
+/* HP: ✏️ membuka papan gambar layar penuh */
+body.menggambar #kiri { position: fixed; inset: 0; z-index: 4; height: auto; padding-top: env(safe-area-inset-top); border: 0; }
+body.menggambar #alat { display: flex; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+body.menggambar #alat > button { min-height: 52px; font-size: 17px; }
+
+/* iPad / layar lebar mendatar: berdampingan */
+@media (min-width: 820px) and (orientation: landscape) {
+  #tata { flex-direction: row; }
+  #kiri, body.menggambar #kiri { position: static; flex: 1.55; height: auto; border-bottom: 0; border-right: 1px solid var(--garis); padding-top: 0; z-index: auto; }
+  #alat, body.menggambar #alat { display: flex; padding-bottom: 8px; }
+  #alat .hp-saja { display: none; }
+  #kanan { flex: 1; min-width: 340px; }
+  .baris-besar .mundur, .baris-besar .maju { min-height: 64px; }
+}
+.ikon.aktif { background: var(--aksen); }
+@keyframes kilat { from { transform: scale(2.4); box-shadow: 0 0 0 6px rgba(48,209,88,.5); } to { transform: none; box-shadow: none; } }
+.titik.kilat { animation: kilat .5s ease-out; }

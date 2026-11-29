@@ -23,31 +23,55 @@
   <button id="btn-menu" class="ikon" aria-label="Menu">☰</button>
 </header>
 
-<div id="pratinjau-kotak" hidden><video id="pratinjau" autoplay playsinline muted disablepictureinpicture></video></div>
-<main id="contekan" tabindex="-1"></main>
-
-<div id="pesan" hidden></div>
-
-<footer id="bawah">
-  <div class="baris-kecil">
-    <span class="label">Slide saja</span>
-    <button id="btn-slide-mundur" title="Pindah slide di laptop saja, contekan tetap">◀</button>
-    <button id="btn-slide-maju" title="Pindah slide di laptop saja, contekan tetap">▶</button>
-    <span class="label">Contekan saja</span>
-    <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀</button>
-    <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">▶</button>
-  </div>
-  <div class="baris-besar">
-    <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya">◀</button>
-    <button id="btn-maju" class="maju" aria-label="Slide berikutnya">Next ▶</button>
-  </div>
-</footer>
+<div id="tata">
+  <section id="kiri" hidden>
+    <div id="papan">
+      <video id="layar" autoplay playsinline muted disablepictureinpicture></video>
+      <canvas id="gambar-kanvas"></canvas>
+    </div>
+    <div id="alat">
+      <div class="warna">
+        <button data-warna="#ff3b30" class="dipilih" style="background:#ff3b30" aria-label="Merah"></button>
+        <button data-warna="#ffd60a" style="background:#ffd60a" aria-label="Kuning"></button>
+        <button data-warna="#30d158" style="background:#30d158" aria-label="Hijau"></button>
+        <button data-warna="#0a84ff" style="background:#0a84ff" aria-label="Biru"></button>
+        <button data-warna="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
+      </div>
+      <button id="btn-tebal">Tipis</button>
+      <button id="btn-undo">↶ Undo</button>
+      <button id="btn-hapus" class="bahaya">Hapus</button>
+      <span class="pemisah"></span>
+      <button id="btn-gambar-mundur" class="hp-saja">◀</button>
+      <button id="btn-gambar-maju" class="hp-saja utama">Next ▶</button>
+      <button id="btn-gambar-selesai" class="hp-saja">Selesai</button>
+    </div>
+  </section>
+  <section id="kanan">
+    <main id="contekan" tabindex="-1"></main>
+    <div id="pesan" hidden></div>
+    <footer id="bawah">
+      <div class="baris-kecil">
+        <span class="label">Slide saja</span>
+        <button id="btn-slide-mundur" title="Pindah slide di laptop saja, contekan tetap">◀</button>
+        <button id="btn-slide-maju" title="Pindah slide di laptop saja, contekan tetap">▶</button>
+        <span class="label">Contekan saja</span>
+        <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀</button>
+        <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">▶</button>
+      </div>
+      <div class="baris-besar">
+        <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya">◀</button>
+        <button id="btn-maju" class="maju" aria-label="Slide berikutnya">Next ▶</button>
+      </div>
+    </footer>
+  </section>
+</div>
 
 <div id="menu" class="lapis" hidden>
   <div class="kartu">
     <h2>Mode Presentasi</h2>
     <button id="btn-edit">Isi / ubah contekan</button>
     <button id="btn-pratinjau"></button>
+    <label class="kecil"><input type="checkbox" id="cek-hapus-otomatis" checked> Hapus coretan otomatis saat ganti slide</label>
     <p class="kecil">Next/◀ mengirim panah kanan/kiri ke jendela yang aktif di laptop. Aktifkan dulu jendela
       presentasinya (klik bilah tab/judul, bukan slidenya), dan jangan pindah jendela selama presentasi.</p>
     <button data-kunci="F5">Mulai slide (F5)</button>
@@ -57,33 +81,6 @@
     <button id="btn-ulang-posisi">Contekan kembali ke slide 1</button>
     <a id="ke-layar" class="tombol" href="index.html">Pindah ke mode layar (mirror)</a>
     <button id="btn-tutup" class="utama">Tutup</button>
-  </div>
-</div>
-
-<div id="gambar" hidden>
-  <div id="gambar-papan">
-    <video id="gambar-video" autoplay playsinline muted disablepictureinpicture></video>
-    <canvas id="gambar-kanvas"></canvas>
-  </div>
-  <div id="gambar-alat">
-    <div class="baris warna">
-      <button data-warna="#ff3b30" class="dipilih" style="background:#ff3b30" aria-label="Merah"></button>
-      <button data-warna="#ffd60a" style="background:#ffd60a" aria-label="Kuning"></button>
-      <button data-warna="#30d158" style="background:#30d158" aria-label="Hijau"></button>
-      <button data-warna="#0a84ff" style="background:#0a84ff" aria-label="Biru"></button>
-      <button data-warna="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
-      <button id="btn-tebal" class="teks">Tipis</button>
-    </div>
-    <div class="baris">
-      <button id="btn-undo">↶ Undo</button>
-      <button id="btn-hapus" class="bahaya">Hapus semua</button>
-    </div>
-    <div class="baris">
-      <button id="btn-gambar-mundur">◀</button>
-      <button id="btn-gambar-maju" class="utama">Next ▶</button>
-      <button id="btn-gambar-selesai">Selesai</button>
-    </div>
-    <label class="kecil"><input type="checkbox" id="cek-hapus-otomatis" checked> Hapus coretan otomatis saat ganti slide</label>
   </div>
 </div>
 
