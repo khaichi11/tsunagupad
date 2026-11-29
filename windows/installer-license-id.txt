@@ -1,0 +1,51 @@
+Tsunagu-Pad
+Copyright (c) 2026 Tsunagu-Pad contributors
+Dirilis dengan Lisensi MIT (teks lengkapnya di bawah).
+
+PERNYATAAN
+
+Ini proyek hobi eksperimental, gratis, dan tanpa jaminan apa pun. Pemasang ini
+mengubah pengaturan sistem: membuka Windows Firewall untuk tsunagupad.exe dan
+uxplay.exe (hanya dari subnet lokal dan Tailscale), dan bila dipilih:
+
+- memasang driver layar kedua milik Tsunagu-Pad. Driver ini berjalan di mode
+  pengguna, bukan di kernel. Tanda tangannya dibuat di komputer ini dengan
+  sertifikat sekali pakai yang kunci rahasianya langsung dihapus, dan
+  sertifikat itu ikut dihapus saat Tsunagu-Pad dihapus;
+- memasang sebuah layanan Windows;
+- menambahkan perintah tsunagupad ke PATH.
+
+Siapa pun yang memegang kode akses (QR) dapat melihat dan mengendalikan layar
+komputer ini, jadi jangan bagikan kode itu. Gunakan di jaringan milik Anda
+sendiri dengan kata sandi Wi-Fi yang kuat.
+
+KOMPONEN PIHAK KETIGA
+
+Pemasang ini membawa komponen pihak ketiga dengan lisensinya masing-masing:
+GStreamer dan pustaka pendukungnya (LGPL), x264 (GPL-2.0-or-later), FFmpeg
+(LGPL), dan UxPlay (GPL-3.0-or-later). Driver layar kedua dibuat dari contoh
+driver Microsoft dengan Microsoft Public License (MS-PL). Teks lisensinya dan
+alamat kode sumbernya ada di folder "licenses" di dalam folder pemasangan.
+Apple, iPad, Apple Pencil, dan AirPlay adalah merek dagang Apple Inc.;
+Tsunagu-Pad tidak berafiliasi dengan Apple.
+
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

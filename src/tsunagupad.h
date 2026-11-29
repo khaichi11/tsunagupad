@@ -17,6 +17,7 @@ typedef struct _Client Client;
 typedef struct _Portal Portal;
 typedef struct _Virtmon Virtmon;
 typedef struct _Pwcap Pwcap;
+typedef struct _Vdisp Vdisp;        /* Windows: layar kedua lewat driver layar virtual */
 
 /* Satu pembaruan dari aliran monitor virtual: bisa berisi gambar layar, data
  * kursor, atau keduanya. Penunjuk di dalamnya hanya berlaku selama callback. */
@@ -44,10 +45,18 @@ typedef struct {
     char *encoder;              /* auto | nvidia | intel | cpu */
     char *pen_mode;             /* auto | tablet | mouse */
     gboolean allow_input;
+    gboolean allow_public;      /* terima iPad dari alamat publik, bukan hanya jaringan lokal/Tailscale */
     gboolean pick_screen;       /* lupakan pilihan layar yang tersimpan, tanya lagi */
     gboolean test_source;
     char *web_dir;
     char *token;
+#ifdef G_OS_WIN32
+    char *monitor;              /* nama GDI monitor yang dibagikan, mis. \\.\DISPLAY1 */
+    Vdisp *vdisp;               /* layar kedua (monitor virtual); NULL bila membagikan monitor biasa */
+    gboolean hide_cursor;       /* --cursor lokal */
+    int crop_x, crop_y;         /* --region: potongan di dalam monitor */
+    gboolean crop;
+#endif
 
     /* hasil turunan dari opsi */
     int out_w, out_h, fps;
@@ -88,6 +97,7 @@ void idle_inhibit_set(gboolean on);
 
 /* encoder.c */
 const char *encoder_pick(const char *wanted);
+const char *encoder_try(const char *name);
 char *encoder_fragment(const char *name, int w, int h, int fps, int kbps, int max_kbps);
 gboolean encoder_can_retune(const char *name);
 int encoder_bitrate_unit(const char *name);

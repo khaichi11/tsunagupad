@@ -1,6 +1,7 @@
 /* Tsunagu-Pad, halaman untuk Safari di iPad.
- * Menampilkan layar Ubuntu lewat WebRTC dan mengirim sentuhan, Apple Pencil,
- * mouse/trackpad, dan keyboard kembali ke Ubuntu. Tanpa library, tanpa build step.
+ * Menampilkan layar komputer (Ubuntu atau Windows) lewat WebRTC dan mengirim
+ * sentuhan, Apple Pencil, mouse/trackpad, dan keyboard kembali ke komputer itu.
+ * Tanpa library, tanpa build step.
  * SPDX-License-Identifier: MIT
  */
 'use strict';
@@ -18,13 +19,20 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* mode privat */ } },
 };
 
+/* Kode akses dibawa QR di fragmen (#k=…), yang tidak pernah dikirim browser
+   ke server. Alamat lama dengan ?k=… tetap diterima, lalu kodenya dipindah ke
+   fragmen supaya muat ulang berikutnya tidak lagi mengirimnya lewat jaringan. */
 const query = new URLSearchParams(location.search);
-const token = query.get('k') || store.get('tsunagupad.token') || '';
-if (query.get('k')) store.set('tsunagupad.token', token);
+const fragment = new URLSearchParams(location.hash.slice(1));
+const token = fragment.get('k') || query.get('k') || store.get('tsunagupad.token') || '';
+if (fragment.get('k') || query.get('k')) store.set('tsunagupad.token', token);
+if (query.get('k')) {
+  try { history.replaceState(null, '', `${location.pathname}#k=${encodeURIComponent(token)}`); } catch { /* biarkan */ }
+}
 
 /* Mode presentasi: halaman terpisah tanpa video (presentasi.html). */
 function bukaPresentasi() {
-  location.href = token ? `presentasi.html?k=${encodeURIComponent(token)}` : 'presentasi.html';
+  location.href = token ? `presentasi.html#k=${encodeURIComponent(token)}` : 'presentasi.html';
 }
 document.getElementById('ke-presentasi').addEventListener('click', (e) => { e.preventDefault(); bukaPresentasi(); });
 document.getElementById('btn-presentasi').addEventListener('click', bukaPresentasi);
@@ -34,7 +42,7 @@ document.getElementById('btn-presentasi').addEventListener('click', bukaPresenta
 const STRINGS = {
   en: {
     menu: 'Open the Tsunagu-Pad menu',
-    typing: 'Type into Ubuntu',
+    typing: 'Type into {host}',
     keyboard: 'Keyboard',
     fullscreen: 'Full screen',
     info: 'Info',
@@ -45,21 +53,23 @@ const STRINGS = {
     touch_scroll: 'Touch: Scroll',
     touch_off: 'Touch: Off',
     hint: 'Tip: use Share, then Add to Home Screen, so Tsunagu-Pad opens full screen like an app.',
-    no_token: 'No access key yet. Scan the QR code from the Tsunagu-Pad panel on Ubuntu.',
-    connecting: 'Connecting to Ubuntu...',
+    no_token: 'No access key yet. Scan the QR code from the Tsunagu-Pad panel on {host}.',
+    connecting: 'Connecting to {host}...',
     bad_token: 'Wrong access key. Scan the QR code from the Tsunagu-Pad panel again.',
     taken: 'The screen is in use by another device.',
-    dropped: 'Disconnected from Ubuntu. Reconnecting...',
+    dropped: 'Disconnected from {host}. Reconnecting...',
     preparing: 'Preparing the video...',
-    ice_failed: 'The video could not connect. Make sure the iPad is on the same network as Ubuntu and that the firewall is open (install.sh).',
-    tap_to_play: 'Tap to show the Ubuntu screen.',
+    ice_failed: 'The video could not connect. Make sure the iPad is on the same network as {host} and that the firewall is open {fw}.',
+    tap_to_play: 'Tap to show the {host} screen.',
+    locked: 'Too many wrong access keys from this iPad. Wait a minute, then try again.',
+    forbidden: 'This address is not allowed to connect. Use the local network, the Tsunagu-Pad hotspot, or Tailscale.',
     retry: 'Try again',
     takeover: 'Take over',
     play: 'Start',
   },
   id: {
     menu: 'Buka menu Tsunagu-Pad',
-    typing: 'Ketik ke Ubuntu',
+    typing: 'Ketik ke {host}',
     keyboard: 'Keyboard',
     fullscreen: 'Layar penuh',
     info: 'Info',
@@ -70,14 +80,16 @@ const STRINGS = {
     touch_scroll: 'Sentuh: Gulir',
     touch_off: 'Sentuh: Mati',
     hint: 'Tips: ketuk Bagikan, lalu Tambahkan ke Layar Utama, supaya Tsunagu-Pad terbuka layar penuh seperti aplikasi.',
-    no_token: 'Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di Ubuntu.',
-    connecting: 'Menyambung ke Ubuntu...',
+    no_token: 'Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di {host}.',
+    connecting: 'Menyambung ke {host}...',
     bad_token: 'Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.',
     taken: 'Layar sedang dipakai perangkat lain.',
-    dropped: 'Terputus dari Ubuntu. Menyambung ulang...',
+    dropped: 'Terputus dari {host}. Menyambung ulang...',
     preparing: 'Menyiapkan video...',
-    ice_failed: 'Video tidak tersambung. Pastikan iPad satu jaringan dengan Ubuntu dan firewall sudah dibuka (install.sh).',
-    tap_to_play: 'Ketuk untuk menampilkan layar Ubuntu.',
+    ice_failed: 'Video tidak tersambung. Pastikan iPad satu jaringan dengan {host} dan firewall sudah dibuka {fw}.',
+    tap_to_play: 'Ketuk untuk menampilkan layar {host}.',
+    locked: 'Terlalu banyak kode akses yang salah dari iPad ini. Tunggu satu menit, lalu coba lagi.',
+    forbidden: 'Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.',
     retry: 'Coba lagi',
     takeover: 'Ambil alih',
     play: 'Mulai',
@@ -90,7 +102,19 @@ if (!LANGS.includes(lang)) {
   lang = (navigator.language || '').toLowerCase().startsWith('id') ? 'id' : 'en';
 }
 
-const t = (key) => STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
+/* Server menuliskan nama sistemnya di <html data-host>, jadi halaman yang sama
+   menyebut Ubuntu atau Windows sesuai komputer yang dibagikan. */
+const HOST = document.documentElement.dataset.host || 'Ubuntu';
+const FIREWALL_HINT = HOST === 'Windows'
+  ? '(Windows Firewall: install Tsunagu-Pad again or allow tsunagupad.exe)'
+  : '(install.sh)';
+const FIREWALL_HINT_ID = HOST === 'Windows'
+  ? '(Windows Firewall: pasang ulang Tsunagu-Pad atau izinkan tsunagupad.exe)'
+  : '(install.sh)';
+
+const t = (key) => (STRINGS[lang][key] ?? STRINGS.en[key] ?? key)
+  .replaceAll('{host}', HOST)
+  .replaceAll('{fw}', lang === 'id' ? FIREWALL_HINT_ID : FIREWALL_HINT);
 
 function applyLanguage() {
   document.documentElement.lang = lang;
@@ -104,6 +128,8 @@ function applyLanguage() {
 }
 
 let ws = null;
+let channel = null;   // kanal terenkripsi; ada setelah tantangan server dijawab
+let ready = false;    // server sudah menerima jawaban (pesan "welcome" datang)
 let pc = null;
 let info = null;
 let chain = Promise.resolve();
@@ -146,8 +172,9 @@ $('hint').hidden = standalone;
 
 /* ---------- sambungan ---------- */
 
+/* Semua pesan setelah login dienkripsi dan diautentikasi (web/secure.js). */
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN && channel && ready) ws.send(channel.seal(msg));
 }
 
 function connect() {
@@ -164,21 +191,54 @@ function connect() {
   showKey('connecting', { spinner: true });
 
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  sock.binaryType = 'arraybuffer';
   ws = sock;
-  sock.onopen = () => send({ type: 'hello', token });
+  channel = null;
+  ready = false;
+  let lastError = null;
   sock.onmessage = (ev) => {
-    let msg;
-    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (ws !== sock) return;
+    if (typeof ev.data === 'string') {
+      /* Sebelum login hanya ada dua pesan teks: tantangan dan pesan galat. */
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'challenge' && !channel) {
+        try {
+          channel = new TsunaguSecure.Channel(token, msg.nonce);
+        } catch {
+          sock.close();
+          return;
+        }
+        sock.send(JSON.stringify(channel.hello));
+      } else if (msg.type === 'error') {
+        lastError = msg.message;
+      }
+      return;
+    }
+    const msg = channel ? channel.open(ev.data) : null;
+    if (!msg) {
+      // Pesan yang tidak lolos verifikasi: sambungan ini tidak bisa dipercaya lagi.
+      sock.close(4002, 'integrity');
+      return;
+    }
+    if (msg.type === 'welcome') ready = true;
     chain = chain.then(() => onSignal(msg)).catch((err) => console.error(err));
   };
   sock.onclose = (ev) => {
     if (ws !== sock) return;
     ws = null;
+    channel = null;
+    ready = false;
     closePeer();
     if (ev.code === 4001) {
-      showKey('bad_token', { button: 'retry' });
+      if (lastError && !/kode akses|access key/i.test(lastError)) showText(lastError, { button: 'retry' });
+      else showKey('bad_token', { button: 'retry' });
     } else if (ev.code === 4000) {
       showKey('taken', { button: 'takeover' });
+    } else if (ev.code === 4003) {
+      showKey('forbidden', { button: 'retry' });
+    } else if (ev.code === 4004) {
+      showKey('locked', { button: 'retry' });
     } else {
       showKey('dropped', { spinner: true });
       reconnectTimer = setTimeout(connect, 1500);
@@ -321,7 +381,7 @@ function norm(clientX, clientY) {
   ];
 }
 
-const canControl = () => info?.input && ws && ws.readyState === WebSocket.OPEN;
+const canControl = () => info?.input && ready && ws && ws.readyState === WebSocket.OPEN;
 
 /* ---------- Apple Pencil ---------- */
 
