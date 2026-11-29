@@ -7,21 +7,45 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Presentasi">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0b0b0c">
 <link rel="stylesheet" href="presentasi.css">
 <title>Tsunagu-Pad Presentasi</title>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-kunci" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-buka" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7"/></symbol>
+    <symbol id="i-pena" viewBox="0 0 24 24"><path d="M4 20l1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20z"/><path d="M13.5 7.3l3.2 3.2"/></symbol>
+    <symbol id="i-penunjuk" viewBox="0 0 24 24"><path d="M5 3.5l13 6.2-5.6 1.9-2.2 5.9L5 3.5z"/><path d="M12.6 11.8l5 5"/></symbol>
+    <symbol id="i-titik3" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-kiri" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-kanan" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-panah" viewBox="0 0 24 24"><path d="M5 12h13.5M13 6.5l5.5 5.5-5.5 5.5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14.5L4.5 10 9 5.5"/><path d="M4.5 10h10a5 5 0 0 1 0 10H11"/></symbol>
+    <symbol id="i-hapus" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/></symbol>
+    <symbol id="i-tebal" viewBox="0 0 24 24"><path d="M4 6.5h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2.2"/><path d="M4 18h16" stroke-width="3.6"/></symbol>
+    <symbol id="i-ubah" viewBox="0 0 24 24"><path d="M13 5.5H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V11"/><path d="M17.3 4.2a1.6 1.6 0 0 1 2.3 2.3L12 14.1l-3 .8.8-3 7.5-7.7z"/></symbol>
+    <symbol id="i-tutup" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-daftar" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.8" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.8" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-main" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5-10-6.5z"/></symbol>
+    <symbol id="i-layar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></symbol>
+  </defs>
+</svg>
+
 <header id="atas">
-  <span id="titik" class="titik" title="Sambungan"></span>
-  <button id="btn-waktu" class="waktu">0:00</button>
-  <button id="posisi" class="posisi">–</button>
-  <span class="isi"></span>
-  <button id="btn-kunci" class="ikon" aria-label="Kunci layar">🔓</button>
-  <button id="btn-gambar" class="ikon" aria-label="Gambar di slide">✏️</button>
-  <button id="btn-kecil" class="ikon" aria-label="Huruf lebih kecil">A−</button>
-  <button id="btn-besar" class="ikon" aria-label="Huruf lebih besar">A+</button>
-  <button id="btn-menu" class="ikon" aria-label="Menu">☰</button>
+  <div class="kelompok">
+    <span id="titik" class="titik" title="Sambungan"></span>
+    <button id="btn-waktu" class="waktu" title="Ketuk: mulai/jeda. Tahan: ulang">0:00</button>
+  </div>
+  <button id="posisi" class="posisi" title="Lompat ke slide">–</button>
+  <div class="kelompok kanan">
+    <button id="btn-kunci" class="ikon" aria-label="Kunci layar"><svg class="i"><use href="#i-buka"/></svg></button>
+    <button id="btn-gambar" class="ikon" aria-label="Coret di slide"><svg class="i"><use href="#i-pena"/></svg></button>
+    <button id="btn-kecil" class="ikon huruf kecil-a" aria-label="Huruf lebih kecil">A</button>
+    <button id="btn-besar" class="ikon huruf besar-a" aria-label="Huruf lebih besar">A</button>
+    <button id="btn-menu" class="ikon" aria-label="Menu"><svg class="i"><use href="#i-titik3"/></svg></button>
+  </div>
 </header>
 
 <div id="tata">
@@ -31,87 +55,103 @@
         <video id="layar" autoplay playsinline muted disablepictureinpicture></video>
         <canvas id="gambar-kanvas"></canvas>
       </div>
-      <button id="btn-zoom-reset" class="zoom-reset" hidden>Zoom 1:1</button>
+      <button id="btn-zoom-reset" class="zoom-reset" hidden>1:1</button>
     </div>
     <div id="alat">
-      <div class="warna">
-        <button data-warna="#ff3b30" class="dipilih" style="background:#ff3b30" aria-label="Merah"></button>
-        <button data-warna="#ffd60a" style="background:#ffd60a" aria-label="Kuning"></button>
-        <button data-warna="#30d158" style="background:#30d158" aria-label="Hijau"></button>
-        <button data-warna="#0a84ff" style="background:#0a84ff" aria-label="Biru"></button>
-        <button data-warna="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
+      <div class="segmen" role="group" aria-label="Mode papan">
+        <button id="btn-mode-sentuh" class="aktif" aria-label="Sentuh"><svg class="i"><use href="#i-penunjuk"/></svg><span>Sentuh</span></button>
+        <button id="btn-mode-coret" aria-label="Coret"><svg class="i"><use href="#i-pena"/></svg><span>Coret</span></button>
       </div>
-      <button id="btn-mode-papan">👆 Sentuh</button>
-      <button id="btn-tebal">Tipis</button>
-      <button id="btn-undo">↶ Undo</button>
-      <button id="btn-hapus" class="bahaya">Hapus</button>
+      <div class="warna">
+        <button data-warna="#ff453a" class="dipilih" style="--w:#ff453a" aria-label="Merah"></button>
+        <button data-warna="#ffd60a" style="--w:#ffd60a" aria-label="Kuning"></button>
+        <button data-warna="#32d74b" style="--w:#32d74b" aria-label="Hijau"></button>
+        <button data-warna="#64d2ff" style="--w:#64d2ff" aria-label="Biru"></button>
+        <button data-warna="#f5f5f7" style="--w:#f5f5f7" aria-label="Putih"></button>
+      </div>
+      <button id="btn-tebal" class="ikon" aria-label="Ketebalan"><svg class="i"><use href="#i-tebal"/></svg></button>
+      <button id="btn-undo" class="ikon" aria-label="Urungkan"><svg class="i"><use href="#i-undo"/></svg></button>
+      <button id="btn-hapus" class="ikon" aria-label="Hapus semua coretan"><svg class="i"><use href="#i-hapus"/></svg></button>
       <span class="pemisah"></span>
-      <button id="btn-gambar-mundur" class="hp-saja">◀</button>
-      <button id="btn-gambar-maju" class="hp-saja utama">Next ▶</button>
-      <button id="btn-gambar-selesai" class="hp-saja">Selesai</button>
+      <button id="btn-gambar-mundur" class="ikon hp-saja" aria-label="Slide sebelumnya"><svg class="i"><use href="#i-kiri"/></svg></button>
+      <button id="btn-gambar-maju" class="hp-saja maju-kecil">Next<svg class="i"><use href="#i-panah"/></svg></button>
+      <button id="btn-gambar-selesai" class="ikon hp-saja" aria-label="Tutup papan"><svg class="i"><use href="#i-tutup"/></svg></button>
     </div>
   </section>
+
   <section id="kanan">
     <main id="contekan" tabindex="-1"></main>
     <div id="pesan" hidden></div>
     <footer id="bawah">
       <div class="baris-kecil">
-        <span class="label">Slide saja</span>
-        <button id="btn-slide-mundur" title="Pindah slide di laptop saja, contekan tetap">◀</button>
-        <button id="btn-slide-maju" title="Pindah slide di laptop saja, contekan tetap">▶</button>
-        <span class="label">Contekan saja</span>
-        <button id="btn-catatan-mundur" title="Pindah contekan saja, slide tidak berubah">◀</button>
-        <button id="btn-catatan-maju" title="Pindah contekan saja, slide tidak berubah">▶</button>
+        <div class="pasang" title="Pindah slide di laptop saja, contekan tetap">
+          <button id="btn-slide-mundur" aria-label="Slide saja mundur"><svg class="i"><use href="#i-kiri"/></svg></button>
+          <span>Slide</span>
+          <button id="btn-slide-maju" aria-label="Slide saja maju"><svg class="i"><use href="#i-kanan"/></svg></button>
+        </div>
+        <div class="pasang" title="Pindah contekan saja, slide tidak berubah">
+          <button id="btn-catatan-mundur" aria-label="Contekan saja mundur"><svg class="i"><use href="#i-kiri"/></svg></button>
+          <span>Contekan</span>
+          <button id="btn-catatan-maju" aria-label="Contekan saja maju"><svg class="i"><use href="#i-kanan"/></svg></button>
+        </div>
       </div>
       <div class="baris-besar">
-        <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya">◀</button>
-        <button id="btn-maju" class="maju" aria-label="Slide berikutnya">Next ▶</button>
+        <button id="btn-mundur" class="mundur" aria-label="Slide sebelumnya"><svg class="i"><use href="#i-kiri"/></svg></button>
+        <button id="btn-maju" class="maju" aria-label="Slide berikutnya"><span>Next</span><svg class="i"><use href="#i-panah"/></svg></button>
       </div>
     </footer>
   </section>
 </div>
 
 <div id="menu" class="lapis" hidden>
-  <div class="kartu">
-    <h2>Mode Presentasi</h2>
-    <button id="btn-edit">Isi / ubah contekan</button>
-    <button id="btn-pratinjau"></button>
-    <label class="kecil" for="sasaran">Tombol selalu ke jendela yang judulnya memuat (pisah koma; kosongkan = jendela aktif):</label>
-    <input id="sasaran" class="isian" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <label class="kecil"><input type="checkbox" id="cek-hapus-otomatis" checked> Hapus coretan otomatis saat ganti slide</label>
-    <p class="kecil">Next/◀ mengirim panah kanan/kiri ke jendela yang aktif di laptop. Aktifkan dulu jendela
-      presentasinya (klik bilah tab/judul, bukan slidenya), dan jangan pindah jendela selama presentasi.</p>
-    <button data-kunci="F5">Mulai slide (F5)</button>
-    <button data-kunci="ShiftF5">Mulai dari slide ini (Shift+F5)</button>
-    <button data-kunci="Escape">Keluar presentasi (Esc)</button>
-    <button data-kunci="b">Layar hitam / kembali (B)</button>
-    <button id="btn-ulang-posisi">Contekan kembali ke slide 1</button>
-    <a id="ke-layar" class="tombol" href="index.html">Pindah ke mode layar (mirror)</a>
-    <button id="btn-tutup" class="utama">Tutup</button>
+  <div class="lembar">
+    <div class="pegangan"></div>
+    <div class="grup">
+      <button id="btn-edit" class="baris-menu"><svg class="i"><use href="#i-ubah"/></svg><span>Isi atau ganti seluruh contekan</span></button>
+      <label class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Pratinjau layar laptop</span><input type="checkbox" id="cek-pratinjau" class="saklar"></label>
+      <label class="baris-menu"><svg class="i"><use href="#i-hapus"/></svg><span>Hapus coretan saat ganti slide</span><input type="checkbox" id="cek-hapus-otomatis" class="saklar" checked></label>
+    </div>
+    <div class="grup">
+      <p class="judul-grup">Presentasi</p>
+      <button data-kunci="F5" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai dari awal</span><kbd>F5</kbd></button>
+      <button data-kunci="ShiftF5" class="baris-menu"><svg class="i"><use href="#i-main"/></svg><span>Mulai dari slide ini</span><kbd>⇧F5</kbd></button>
+      <button data-kunci="Escape" class="baris-menu"><svg class="i"><use href="#i-tutup"/></svg><span>Keluar presentasi</span><kbd>Esc</kbd></button>
+      <button data-kunci="b" class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Layar hitam</span><kbd>B</kbd></button>
+      <button id="btn-ulang-posisi" class="baris-menu"><svg class="i"><use href="#i-daftar"/></svg><span>Contekan kembali ke slide pertama</span></button>
+    </div>
+    <div class="grup">
+      <p class="judul-grup">Jendela tujuan tombol</p>
+      <input id="sasaran" class="isian" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="kosong = jendela yang aktif">
+      <p class="kecil">Sebelum tombol dikirim, laptop mengaktifkan jendela yang judulnya memuat salah satu kata ini (pisah dengan koma).</p>
+    </div>
+    <div class="grup aksi">
+      <a id="ke-layar" class="tombol" href="index.html">Mode layar penuh (mirror)</a>
+      <button id="btn-tutup" class="tombol utama">Selesai</button>
+    </div>
   </div>
 </div>
 
 <div id="daftar" class="lapis" hidden>
-  <div class="kartu lebar">
-    <h2>Lompat ke slide</h2>
+  <div class="lembar tinggi">
+    <div class="pegangan"></div>
+    <p class="judul-lembar">Lompat ke slide</p>
     <div id="daftar-isi" class="daftar-isi"></div>
-    <button id="btn-daftar-tutup" class="utama">Tutup</button>
+    <button id="btn-daftar-tutup" class="tombol">Tutup</button>
   </div>
 </div>
 
 <div id="editor" class="lapis" hidden>
-  <div class="kartu lebar">
-    <h2 id="judul-editor">Contekan</h2>
-    <p class="kecil">Tempel teks di bawah. Slide dipisah dengan <code>\slide{Judul}</code>
-      (atau baris <code>Slide 1: Judul</code>). Lainnya: <code>\textbf{..}</code> kalimat utama,
-      <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code>, <code>\textit{..}</code>,
-      <code>% komentar</code>. Tersimpan di HP ini dan dicadangkan di laptop.</p>
+  <div class="lembar tinggi">
+    <p id="judul-editor" class="judul-lembar">Contekan</p>
+    <p class="kecil">Slide dipisah dengan <code>\slide{Judul}</code> atau baris <code>Slide 1: Judul</code>.
+      <code>\textbf{..}</code> kalimat utama, <code>\baca{..}</code> cara baca, <code>\ringkasan{..}</code> catatan,
+      <code>%</code> komentar. Tersimpan di perangkat ini dan dicadangkan di laptop.</p>
     <textarea id="teks" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
     <p id="hitung" class="kecil"></p>
     <div class="baris">
-      <button id="btn-contoh">Contoh format</button>
-      <button id="btn-batal">Batal</button>
-      <button id="btn-simpan" class="utama">Simpan</button>
+      <button id="btn-contoh" class="tombol">Contoh</button>
+      <button id="btn-batal" class="tombol">Batal</button>
+      <button id="btn-simpan" class="tombol utama">Simpan</button>
     </div>
   </div>
 </div>

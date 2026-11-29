@@ -27,7 +27,7 @@ struct _Client {
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-12"
+#define VERSI_WEB_PRESENTASI "presentasi-13"
 
 static char *contekan_path(const char *name)
 {
