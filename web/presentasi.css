@@ -173,3 +173,5 @@ video, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-call
 .lihat-gambar-papan { flex: 1; min-height: 0; overflow: hidden; touch-action: none; display: flex; align-items: center; justify-content: center; }
 .lihat-gambar-papan img { max-width: 100%; max-height: 100%; transform-origin: 0 0; background: #fff; }
 .lihat-gambar-alat { display: flex; gap: 10px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+.baris-menu .nilai { flex: none; color: var(--muted); font-size: 13px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daftar-isi .jumlah { margin-left: auto; font: 500 12px/1 var(--mono); color: var(--muted); }
