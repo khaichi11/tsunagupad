@@ -109,8 +109,9 @@
   <div class="lembar">
     <div class="pegangan"></div>
     <div class="grup">
+      <button id="btn-versi" class="baris-menu"><svg class="i"><use href="#i-daftar"/></svg><span>Versi contekan</span><span id="versi-nama" class="nilai"></span></button>
       <button id="btn-edit" class="baris-menu"><svg class="i"><use href="#i-ubah"/></svg><span>Isi atau ganti seluruh contekan</span></button>
-      <button id="btn-hapus-contekan" class="baris-menu bahaya-teks"><svg class="i"><use href="#i-hapus"/></svg><span>Hapus seluruh contekan</span></button>
+      <button id="btn-hapus-contekan" class="baris-menu bahaya-teks"><svg class="i"><use href="#i-hapus"/></svg><span>Kosongkan versi ini</span></button>
       <label class="baris-menu"><svg class="i"><use href="#i-layar"/></svg><span>Pratinjau layar laptop</span><input type="checkbox" id="cek-pratinjau" class="saklar"></label>
       <label class="baris-menu"><svg class="i"><use href="#i-hapus"/></svg><span>Hapus coretan saat ganti slide</span><input type="checkbox" id="cek-hapus-otomatis" class="saklar" checked></label>
     </div>
@@ -138,6 +139,24 @@
       <a id="ke-layar" class="tombol" href="index.html">Mode layar penuh (mirror)</a>
       <button id="btn-tutup" class="tombol utama">Selesai</button>
     </div>
+  </div>
+</div>
+
+<div id="versi" class="lapis" hidden>
+  <div class="lembar">
+    <div class="pegangan"></div>
+    <p class="judul-lembar">Versi contekan</p>
+    <p class="kecil">Ketuk untuk memakai versi itu. Semua versi tetap tersimpan di perangkat ini dan di laptop.</p>
+    <div id="versi-isi" class="daftar-isi"></div>
+    <div class="baris">
+      <button id="btn-versi-salin" class="tombol">Salin jadi versi baru</button>
+      <button id="btn-versi-kosong" class="tombol">Versi baru kosong</button>
+    </div>
+    <div class="baris">
+      <button id="btn-versi-nama" class="tombol">Ganti nama</button>
+      <button id="btn-versi-hapus" class="tombol bahaya-teks">Hapus versi ini</button>
+    </div>
+    <button id="btn-versi-tutup" class="tombol utama">Tutup</button>
   </div>
 </div>
 

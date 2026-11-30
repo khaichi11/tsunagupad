@@ -81,7 +81,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-20"
+#define VERSI_WEB_PRESENTASI "presentasi-21"
 
 static char *contekan_path(const char *name)
 {
@@ -546,8 +546,63 @@ static void save_gambar(JsonObject *o)
     g_free(raw);
 }
 
+/* Semua versi contekan disimpan sebagai satu JSON (contekan_versi.json); isinya
+ * tidak ditafsirkan di sini, hanya dicek ukurannya dan bahwa itu JSON objek. */
+#define VERSI_MAKS (240 * 1024)
+
+static gboolean send_contekan_versi(Client *c)
+{
+    char *pd = contekan_path("contekan_versi.json"), *pw = contekan_path("contekan_versi.waktu");
+    char *data = NULL, *waktu = NULL;
+    gboolean ada = g_file_get_contents(pd, &data, NULL, NULL) && g_utf8_validate(data, -1, NULL);
+    if (ada) {
+        g_file_get_contents(pw, &waktu, NULL, NULL);
+        JsonBuilder *b = json_builder_new();
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "type");
+        json_builder_add_string_value(b, "contekan_versi");
+        json_builder_set_member_name(b, "data");
+        json_builder_add_string_value(b, data);
+        json_builder_set_member_name(b, "t");
+        json_builder_add_double_value(b, waktu ? g_ascii_strtod(waktu, NULL) : 0);
+        json_builder_end_object(b);
+        send_builder(c, b);
+        g_object_unref(b);
+    }
+    g_free(data);
+    g_free(waktu);
+    g_free(pd);
+    g_free(pw);
+    return ada;
+}
+
+static void save_contekan_versi(JsonObject *o)
+{
+    const char *data = json_object_get_string_member_with_default(o, "data", NULL);
+    if (!data || strlen(data) > VERSI_MAKS || !g_utf8_validate(data, -1, NULL))
+        return;
+    JsonParser *cek = json_parser_new();
+    gboolean ok = json_parser_load_from_data(cek, data, -1, NULL) &&
+                  JSON_NODE_HOLDS_OBJECT(json_parser_get_root(cek));
+    g_object_unref(cek);
+    if (!ok)
+        return;
+    char *dir = g_build_filename(g_get_user_config_dir(), "tsunagupad", NULL);
+    g_mkdir_with_parents(dir, 0700);
+    char *pd = contekan_path("contekan_versi.json"), *pw = contekan_path("contekan_versi.waktu");
+    char waktu[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_dtostr(waktu, sizeof waktu, json_object_get_double_member_with_default(o, "t", 0));
+    g_file_set_contents_full(pd, data, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+    g_file_set_contents_full(pw, waktu, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+    g_free(pd);
+    g_free(pw);
+    g_free(dir);
+}
+
 static void send_contekan(Client *c)
 {
+    if (send_contekan_versi(c))
+        return;
     char *pt = contekan_path("contekan.txt"), *pw = contekan_path("contekan.waktu");
     char *text = NULL, *waktu = NULL;
     if (g_file_get_contents(pt, &text, NULL, NULL) && g_utf8_validate(text, -1, NULL)) {
@@ -1214,6 +1269,8 @@ static void handle_message(Client *c, JsonObject *o)
         handle_tombol(c, o);
     } else if (g_str_equal(type, "contekan")) {
         save_contekan(o);
+    } else if (g_str_equal(type, "contekan_versi")) {
+        save_contekan_versi(o);
     } else if (g_str_equal(type, "gambar_minta")) {
         send_gambar(c, o);
     } else if (g_str_equal(type, "gambar_simpan")) {

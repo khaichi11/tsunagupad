@@ -32,10 +32,20 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-20';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-21';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
-let teks = store.get(K_TEKS) || '';
+/* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
+ * tampil hanya versi aktif. Versi lama tidak pernah dihapus kecuali diminta. */
+const K_VERSI = 'tsunagupad.contekan.versi';
+let vs = null;   // { aktif, daftar: [{ id, nama, teks }] }
+try { vs = JSON.parse(store.get(K_VERSI) || 'null'); } catch { vs = null; }
+if (!vs || !Array.isArray(vs.daftar) || !vs.daftar.length) {
+  vs = { aktif: 'v1', daftar: [{ id: 'v1', nama: 'Utama', teks: store.get(K_TEKS) || '' }] };
+}
+if (!vs.daftar.some((v) => v.id === vs.aktif)) vs.aktif = vs.daftar[0].id;
+const versiAktif = () => vs.daftar.find((v) => v.id === vs.aktif);
+let teks = versiAktif().teks || '';
 let waktuTeks = Number(store.get(K_WAKTU) || 0);
 let slides = [];
 let posisi = Number(store.get(K_POSISI) || 0);
@@ -366,14 +376,45 @@ $('lihat-gambar-ganti').onclick = () => {
   gantiGambar(nama);
 };
 
-function pakaiTeks(t, waktu, cadangkan) {
-  teks = t;
+function simpanVersi(waktu, cadangkan) {
   waktuTeks = waktu;
+  store.set(K_VERSI, JSON.stringify(vs));
   store.set(K_TEKS, teks);
   store.set(K_WAKTU, String(waktuTeks));
+  if (cadangkan) kirimVersi();
+}
+function kirimVersi() {
+  send({ type: 'contekan_versi', data: JSON.stringify(vs), t: waktuTeks });
+}
+function pakaiTeks(t, waktu, cadangkan) {
+  teks = t;
+  versiAktif().teks = t;
+  simpanVersi(waktu, cadangkan);
   slides = urai(teks, true);
   tampil();
-  if (cadangkan) send({ type: 'contekan', text: teks, t: waktuTeks });
+  tampilVersi();
+}
+/* Ganti versi yang tampil (posisi slide tetap). */
+function pilihVersi(id, cadangkan = true) {
+  if (!vs.daftar.some((v) => v.id === id)) return;
+  vs.aktif = id;
+  teks = versiAktif().teks || '';
+  simpanVersi(Date.now(), cadangkan);
+  slides = urai(teks, true);
+  tampil();
+  tampilVersi();
+}
+function terimaVersi(data, waktu) {
+  let baru;
+  try { baru = JSON.parse(data); } catch { return; }
+  if (!baru || !Array.isArray(baru.daftar) || !baru.daftar.length) return;
+  vs = baru;
+  if (!vs.daftar.some((v) => v.id === vs.aktif)) vs.aktif = vs.daftar[0].id;
+  teks = versiAktif().teks || '';
+  simpanVersi(waktu, false);
+  slides = urai(teks, true);
+  tampil();
+  tampilVersi();
 }
 
 /* ---------- sambungan ke laptop ---------- */
@@ -447,7 +488,7 @@ function connect() {
       $('titik').classList.add('ok');
       pesan(msg.input ? '' : 'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.');
       /* Laptop belum punya cadangan: kirim punya HP. */
-      setTimeout(() => { if (!terimaCadangan && teks) send({ type: 'contekan', text: teks, t: waktuTeks }); }, 400);
+      setTimeout(() => { if (!terimaCadangan && teks) kirimVersi(); }, 400);
       terimaCadangan = false;
     } else if (msg.type === 'offer') {
       terimaOffer(msg.sdp).catch((e) => console.error(e));
@@ -463,9 +504,14 @@ function connect() {
       const lokal = gambar.get(msg.nama);
       if (msg.data && (!lokal || lokal.t <= msg.t)) { simpanGambar(msg.nama, msg.data, msg.t); tampil(); }
     } else if (msg.type === 'contekan') {
+      /* Cadangan lama (satu teks, sebelum ada versi): masuk ke versi aktif. */
       terimaCadangan = true;
       if (msg.t > waktuTeks) pakaiTeks(msg.text, msg.t, false);
-      else if (msg.t < waktuTeks && teks) send({ type: 'contekan', text: teks, t: waktuTeks });
+      else if (msg.t < waktuTeks && teks) kirimVersi();
+    } else if (msg.type === 'contekan_versi') {
+      terimaCadangan = true;
+      if (msg.t > waktuTeks) terimaVersi(msg.data, msg.t);
+      else if (msg.t < waktuTeks) kirimVersi();
     } else if (msg.type === 'error') {
       pesan(msg.message);
     }
@@ -774,7 +820,7 @@ $('btn-kosongkan').onclick = () => {
 
 /* Hapus seluruh contekan (di perangkat ini dan cadangan di laptop), lalu buka editor kosong. */
 $('btn-hapus-contekan').onclick = () => {
-  if (!confirm('Hapus seluruh contekan? Cadangan di laptop juga ikut kosong.')) return;
+  if (!confirm('Kosongkan isi versi contekan yang sedang dipakai? Versi lain tetap ada.')) return;
   posisi = 0;
   pakaiTeks('', Date.now(), true);
   $('menu').hidden = true;
@@ -1266,3 +1312,55 @@ aturKunci(store.get(K_KUNCI) === '1');
 /* ---------- jendela sasaran ---------- */
 $('sasaran').value = store.get(K_SASARAN) ?? 'canva, presentation, powerpoint, impress, slides';
 $('sasaran').addEventListener('change', () => store.set(K_SASARAN, $('sasaran').value.trim()));
+
+/* ---------- daftar versi contekan ---------- */
+function tampilVersi() {
+  const v = versiAktif();
+  if ($('versi-nama')) $('versi-nama').textContent = v ? v.nama : '';
+  const el = $('versi-isi');
+  if (!el) return;
+  el.innerHTML = '';
+  vs.daftar.forEach((x) => {
+    const b = document.createElement('button');
+    b.className = x.id === vs.aktif ? 'aktif' : '';
+    const jumlah = urai(x.teks || '', false).length;
+    b.innerHTML = `<span class="no">${x.id === vs.aktif ? '●' : ''}</span><span>${esc(x.nama)}</span><span class="jumlah">${jumlah} slide</span>`;
+    b.onclick = () => { pilihVersi(x.id); $('versi').hidden = true; };
+    el.appendChild(b);
+  });
+}
+function idBaru() { return `v${Date.now().toString(36)}`; }
+$('btn-versi').onclick = () => { $('menu').hidden = true; tampilVersi(); $('versi').hidden = false; };
+$('btn-versi-tutup').onclick = () => { $('versi').hidden = true; };
+$('btn-versi-salin').onclick = () => {
+  const nama = (prompt('Nama versi baru (salinan dari versi yang aktif):', `${versiAktif().nama} 2`) || '').trim();
+  if (!nama) return;
+  const id = idBaru();
+  vs.daftar.push({ id, nama: nama.slice(0, 40), teks });
+  pilihVersi(id);
+};
+$('btn-versi-kosong').onclick = () => {
+  const nama = (prompt('Nama versi baru (kosong, lalu tempel skripnya):', 'Versi baru') || '').trim();
+  if (!nama) return;
+  const id = idBaru();
+  vs.daftar.push({ id, nama: nama.slice(0, 40), teks: '' });
+  pilihVersi(id);
+  $('versi').hidden = true;
+  $('btn-edit').click();
+};
+$('btn-versi-nama').onclick = () => {
+  const v = versiAktif();
+  const nama = (prompt('Nama baru untuk versi ini:', v.nama) || '').trim();
+  if (!nama) return;
+  v.nama = nama.slice(0, 40);
+  simpanVersi(Date.now(), true);
+  tampilVersi();
+};
+$('btn-versi-hapus').onclick = () => {
+  if (vs.daftar.length < 2) { pesan('Ini satu-satunya versi; tidak bisa dihapus.'); return; }
+  const v = versiAktif();
+  if (!confirm(`Hapus versi "${v.nama}"? Versi lain tetap ada.`)) return;
+  vs.daftar = vs.daftar.filter((x) => x.id !== v.id);
+  pilihVersi(vs.daftar[0].id);
+};
+tampilVersi();
