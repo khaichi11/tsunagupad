@@ -17,7 +17,8 @@ group=$(id -gn "$user")
 packages=(
     build-essential pkg-config
     libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev libjson-glib-dev
-    libqrencode-dev libx11-dev libxtst-dev libpipewire-0.3-dev
+    libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev libpipewire-0.3-dev
+    libusb-1.0-0-dev libssl-dev
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
     gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-vaapi gstreamer1.0-libav gstreamer1.0-x
     gstreamer1.0-pipewire pipewire xdg-desktop-portal xdg-desktop-portal-gnome
@@ -50,6 +51,11 @@ if ! id -nG "$user" | tr ' ' '\n' | grep -qx input; then
     usermod -aG input "$user"
     warn "$user baru ditambahkan ke grup 'input'. Log out/login agar tekanan Apple Pencil aktif."
 fi
+
+say "Mengizinkan HP lewat kabel USB (tanpa USB debugging)"
+install -Dm644 system/70-tsunagupad-hp.rules /etc/udev/rules.d/70-tsunagupad-hp.rules
+udevadm control --reload-rules || true
+udevadm trigger --subsystem-match=usb --action=change || true
 
 say "Menyiapkan hotspot Tsunagu-Pad"
 hotspot_was_active=0
@@ -140,6 +146,8 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
         ufw allow from "$net" to any port 7000,7001,7100 proto tcp comment 'Tsunagu-Pad AirPlay' >/dev/null
         ufw allow from "$net" to any port 6000,6001,7011 proto udp comment 'Tsunagu-Pad AirPlay' >/dev/null
         ufw allow from "$net" to any port 5353 proto udp comment 'Tsunagu-Pad mDNS (AirPlay)' >/dev/null
+        ufw allow from "$net" to any port 53317 proto tcp comment 'Tsunagu-Pad kirim berkas (LocalSend)' >/dev/null
+        ufw allow from "$net" to any port 53317 proto udp comment 'Tsunagu-Pad kirim berkas (LocalSend)' >/dev/null
     done
 fi
 

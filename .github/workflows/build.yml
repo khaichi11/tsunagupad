@@ -13,20 +13,114 @@ permissions:
   contents: read
 
 jobs:
-  linux:
+  # Aplikasi HP. APK-nya ikut dibawa paket Ubuntu dan pemasang Windows, supaya HP
+  # mengunduhnya langsung dari laptop. Kuncinya dari secrets; tanpa itu dipakai kunci
+  # sekali pakai, yang hasilnya hanya untuk pengujian.
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Bangun APK
+        env:
+          KUNCI_B64: ${{ secrets.TSUNAGUPAD_KUNCI_B64 }}
+          TSUNAGUPAD_KUNCI_SANDI: ${{ secrets.TSUNAGUPAD_KUNCI_SANDI }}
+        run: |
+          if [ -n "$KUNCI_B64" ]; then
+            (umask 077; echo "$KUNCI_B64" | base64 -d > "$RUNNER_TEMP/kunci.p12")
+            export TSUNAGUPAD_KUNCI="$RUNNER_TEMP/kunci.p12"
+          else
+            echo "::notice::APK ditandatangani dengan kunci sekali pakai (hanya untuk pengujian)"
+          fi
+          android/bangun.sh dist/android
+          rm -f "$RUNNER_TEMP/kunci.p12"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tsunagupad-android
+          path: dist/android/*.apk
+
+  # Uji ujung ke ujung dengan Android sungguhan (emulator): dipasang, disambungkan,
+  # layarnya tampil, dikendalikan, dan berkasnya sampai di kedua arah.
+  emulator:
+    needs: android
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: tsunagupad-android
+          path: dist/android
+      - name: Emulator Android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          alat="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$alat/sdkmanager" --licenses > /dev/null || true
+          "$alat/sdkmanager" --install emulator platform-tools "system-images;android-35;google_apis;x86_64" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          echo no | "$alat/avdmanager" create avd -n uji -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+          # Hanya untuk emulator di runner; HP pengguna tidak pernah memakai adb.
+          nohup "$ANDROID_HOME/emulator/emulator" -avd uji -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 -port 5580 > emulator.log 2>&1 &
+      - name: Paket build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config \
+            libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
+            libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
+            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon \
+            libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-nice
+      - name: Build
+        run: |
+          make -j"$(nproc)"
+          cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
+      - name: Tunggu Android siap
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb -s emulator-5580"
+          for i in $(seq 1 150); do
+            [ "$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          [ "$($adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          $adb shell getprop ro.build.version.release
+      - name: Uji lewat Wi-Fi dengan APK sungguhan
+        env:
+          ADB: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5580
+        run: dbus-run-session -- node tool/uji_android.mjs "$PWD/build/tsunagupad" "$PWD/dist/android"
+      - name: Uji lewat kabel USB dengan sentuhan dan keyboard sungguhan
+        env:
+          ADB: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5580
+        run: dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
+
+  linux:
+    needs: android
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 untuk Jetson dan Raspberry Pi.
+        include:
+          - { runner: ubuntu-24.04, nama: tsunagupad-ubuntu }
+          - { runner: ubuntu-24.04-arm, nama: tsunagupad-ubuntu-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: tsunagupad-android
+          path: dist/android
       - name: Paket build
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
             libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
-            libpipewire-0.3-dev libusb-1.0-0-dev xvfb x11-xserver-utils \
+            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon xvfb x11-xserver-utils \
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice
       - name: Build
@@ -37,19 +131,35 @@ jobs:
           for i in $(seq 1 60); do grep -q '"ready"' share.log && break; sleep 0.5; done
           node tool/test_channel.mjs 18765 "$HOME/.config/tsunagupad/token"
           kill %1
+      # Uji di bawah ini memakai browser; di runner arm64 tidak ada Chrome.
       - name: Uji jalur kabel USB-C (pola uji dan layar X11 sungguhan)
+        if: runner.arch == 'X64'
         run: |
           node tool/uji_kabel.mjs "$PWD/build/tsunagupad"
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             node tool/uji_kabel.mjs "$PWD/build/tsunagupad" layar "--warna=#3366cc"
+      - name: Uji HP lewat Wi-Fi (gambar, kontrol, berkas, izin)
+        if: runner.arch == 'X64'
+        run: dbus-run-session -- node tool/uji_hp.mjs "$PWD/build/tsunagupad"
+      - name: Uji HP lewat kabel USB (libusb tiruan)
+        if: runner.arch == 'X64'
+        run: |
+          cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
+          dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
       - name: Paket .deb
         run: tool/build_deb.sh
+      - name: Paket .deb bisa dipasang dan dijalankan
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          tsunagupad --version
+          test -s /usr/share/tsunagupad/web/tsunagupad.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: tsunagupad-ubuntu
+          name: ${{ matrix.nama }}
           path: dist/*.deb
 
   windows:
+    needs: android
     runs-on: windows-2022
     defaults:
       run:
@@ -70,6 +180,10 @@ jobs:
             gcc:p pkgconf:p cmake:p ninja:p python:p ntldd:p nsis:p
             gstreamer:p gst-plugins-base:p gst-plugins-good:p gst-plugins-bad:p gst-plugins-ugly:p
             gst-libav:p libnice:p libsoup3:p json-glib:p qrencode:p libplist:p openssl:p glib-networking:p
+      - uses: actions/download-artifact@v8
+        with:
+          name: tsunagupad-android
+          path: dist/android
       - name: Driver layar kedua (Visual Studio + WDK)
         shell: pwsh
         run: |
@@ -167,6 +281,11 @@ jobs:
         run: |
           node tool/uji_kabel.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
+      - name: Uji HP lewat Wi-Fi pada program yang terpasang
+        shell: pwsh
+        run: |
+          node tool/uji_hp.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
       - name: Uji layar kedua (monitor virtual disambungkan lalu dilepas)
         shell: pwsh
         run: |
@@ -247,7 +366,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [android, emulator, linux, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -260,5 +379,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Tsunagu-Pad ${GITHUB_REF_NAME#v}" \
-            --notes "Ubuntu: tsunagupad_*.deb. Windows: Tsunagu-Pad-*-setup.exe (atau arsip .zip portabel)." \
-            out/tsunagupad-ubuntu/*.deb out/tsunagupad-windows/*.exe out/tsunagupad-windows/*.zip
+            --notes "Ubuntu: tsunagupad_*_amd64.deb. Jetson dan Raspberry Pi: tsunagupad_*_arm64.deb. Windows: Tsunagu-Pad-*-setup.exe (atau arsip .zip portabel). Android: tsunagupad.apk (sudah ikut di dalam paket laptop)." \
+            out/tsunagupad-ubuntu*/*.deb out/tsunagupad-windows/*.exe out/tsunagupad-windows/*.zip out/tsunagupad-android/*.apk

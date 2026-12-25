@@ -64,6 +64,12 @@ rm -rf "$stage"
 mkdir -p "$stage"/{bin,lib/gstreamer-1.0,lib/gio/modules,libexec/gstreamer-1.0,share/tsunagupad/web,drivers/display,licenses}
 cp build/tsunagupad.exe build/tsunagupad-tray.exe "$work/uxplay/build/uxplay.exe" "$stage/bin/"
 cp web/* "$stage/share/tsunagupad/web/"
+# Aplikasi Android (android/bangun.sh dist/android), diunduh HP langsung dari laptop.
+if compgen -G 'dist/android/*.apk' >/dev/null; then
+    cp dist/android/*.apk "$stage/share/tsunagupad/web/"
+else
+    echo "!! dist/android kosong; pemasang dibuat tanpa aplikasi Android"
+fi
 cp windows/hotspot.ps1 windows/display-install.ps1 "$stage/share/tsunagupad/"
 # Driver layar kedua: katalognya belum bertanda tangan; tanda tangannya dibuat
 # di komputer pengguna saat pemasangan (windows/display-install.ps1).

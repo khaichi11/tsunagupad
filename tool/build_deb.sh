@@ -33,6 +33,12 @@ say "Menyusun isi paket"
 install -Dm755 build/tsunagupad "$root/usr/bin/tsunagupad"
 install -d "$root/usr/share/tsunagupad/web"
 install -m644 web/* "$root/usr/share/tsunagupad/web/"
+# Aplikasi Android dari android/bangun.sh dist/android; tanpa itu paketnya tetap jadi.
+if compgen -G 'dist/android/*.apk' >/dev/null; then
+    install -m644 dist/android/*.apk "$root/usr/share/tsunagupad/web/"
+else
+    say "dist/android kosong: paket dibuat tanpa aplikasi Android"
+fi
 install -d "$root/usr/share/gnome-shell/extensions/tsunagu-pad@local"
 cp -r extension/tsunagu-pad@local/. "$root/usr/share/gnome-shell/extensions/tsunagu-pad@local/"
 
@@ -56,6 +62,7 @@ cat > "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules" <<'RULES'
 KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
 RULES
 chmod 644 "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules"
+install -Dm644 system/70-tsunagupad-hp.rules "$root/lib/udev/rules.d/70-tsunagupad-hp.rules"
 
 install -Dm644 README.md "$root/usr/share/doc/$pkg/README.md"
 install -Dm644 README.id.md "$root/usr/share/doc/$pkg/README.id.md"
@@ -73,6 +80,7 @@ Installed-Size: $size
 Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libgstreamer1.0-0,
  libgstreamer-plugins-base1.0-0, libgstreamer-plugins-bad1.0-0,
  libsoup-3.0-0, libjson-glib-1.0-0, libqrencode4, libx11-6, libxtst6, libxext6, libxfixes3,
+ libssl3t64 | libssl3, libusb-1.0-0,
  libpipewire-0.3-0t64 | libpipewire-0.3-0,
  gstreamer1.0-plugins-base, gstreamer1.0-plugins-good,
  gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-pipewire,
@@ -104,6 +112,7 @@ set -e
 if [ "$1" = configure ]; then
     udevadm control --reload-rules 2>/dev/null || true
     udevadm trigger --subsystem-match=misc --action=change 2>/dev/null || true
+    udevadm trigger --subsystem-match=usb --action=change 2>/dev/null || true
     [ -e /dev/uinput ] && { chgrp input /dev/uinput 2>/dev/null || true; \
         chmod 0660 /dev/uinput 2>/dev/null || true; }
     systemctl daemon-reload 2>/dev/null || true

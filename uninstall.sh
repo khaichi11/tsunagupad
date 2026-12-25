@@ -14,7 +14,8 @@ sudo rm -f /etc/systemd/system/tsunagupad-hotspot.service /etc/systemd/system/ts
     /etc/systemd/system/tsunagupad-ap0.service
 sudo rm -f /etc/polkit-1/rules.d/60-tsunagupad.rules /etc/polkit-1/rules.d/60-tsunagupad-hotspot.rules
 sudo rm -f /etc/NetworkManager/conf.d/90-tsunagupad-unmanaged.conf
-sudo rm -f /etc/udev/rules.d/60-tsunagupad-uinput.rules /etc/modules-load.d/tsunagupad-uinput.conf
+sudo rm -f /etc/udev/rules.d/60-tsunagupad-uinput.rules /etc/udev/rules.d/70-tsunagupad-hp.rules \
+    /etc/modules-load.d/tsunagupad-uinput.conf
 sudo rm -f /etc/X11/xorg.conf.d/20-tsunagupad-virtual-monitor.conf
 sudo rm -rf /usr/local/lib/tsunagupad /etc/tsunagupad
 sudo systemctl daemon-reload || true
@@ -35,10 +36,22 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
         sudo ufw delete allow from "$net" to any port 7000,7001,7100 proto tcp >/dev/null 2>&1 || true
         sudo ufw delete allow from "$net" to any port 6000,6001,7011 proto udp >/dev/null 2>&1 || true
         sudo ufw delete allow from "$net" to any port 5353 proto udp >/dev/null 2>&1 || true
+        sudo ufw delete allow from "$net" to any port 53317 proto tcp >/dev/null 2>&1 || true
+        sudo ufw delete allow from "$net" to any port 53317 proto udp >/dev/null 2>&1 || true
     done
 fi
 
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/tsunagupad"
+# Kunci penanda tangan aplikasi Android tidak ikut dihapus: tanpa kunci itu HP menolak
+# pembaruan aplikasinya.
+setelan="${XDG_CONFIG_HOME:-$HOME/.config}/tsunagupad"
+if [[ -d $setelan ]]; then
+    find "$setelan" -mindepth 1 -maxdepth 1 ! -name android -exec rm -rf {} +
+    if [[ -d $setelan/android ]]; then
+        echo "Kunci aplikasi Android dibiarkan di $setelan/android."
+    else
+        rmdir "$setelan"
+    fi
+fi
 
 # Sisa-sisa versi lama (IchiPad) yang sudah diganti nama menjadi Tsunagu-Pad.
 sudo rm -f /etc/X11/xorg.conf.d/20-ichipad-virtual-monitor.conf /etc/ichipad/virtual-monitor.edid \
