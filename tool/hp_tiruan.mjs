@@ -179,3 +179,13 @@ export async function kirimGambar(hp, dari = 0) {
     await tunggu(5);
   }
 }
+
+/* Sampai jendela j menampilkannya. HP sungguhan mengirim terus; cuplikan yang pendek ini
+ * diulang karena di komputer yang lambat sebagian sudah lewat sebelum halamannya siap. */
+export async function tampil(hp, j) {
+  for (let i = 0; i < 6; i++) {
+    await kirimGambar(hp);
+    if (await j.sampai('statistik.frame >= 10 && pesan.hidden', 2500)) return true;
+  }
+  return false;
+}

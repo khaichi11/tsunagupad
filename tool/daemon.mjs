@@ -10,14 +10,14 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { cariPeramban, tunggu } from './peramban.mjs';
+import { cariPeramban, portBebas, tunggu } from './peramban.mjs';
 
 export const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const windows = process.platform === 'win32';
 
 export const rumah = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-uji-hp-'));
-export const port = 8850 + Math.floor(Math.random() * 40);
-export const portJendela = port + 100;
+export const port = await portBebas();
+export const portJendela = await portBebas();
 const setelan = path.join(rumah, 'tsunagupad');
 fs.mkdirSync(setelan, { recursive: true });
 fs.mkdirSync(path.join(rumah, 'unduhan'));

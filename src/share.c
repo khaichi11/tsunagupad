@@ -362,7 +362,6 @@ static void on_ice_state(GObject *webrtc, GParamSpec *pspec, gpointer data)
     post(data, "ice-state", NULL, state);
 }
 
-#ifdef G_OS_WIN32
 /* Paling banyak tiga kali dalam setengah menit; lebih dari itu berarti
  * kesalahannya menetap dan iPad diberi tahu. */
 static gint64 retry_times[3];
@@ -402,7 +401,6 @@ static gboolean share_restart_later(gpointer data)
     }
     return G_SOURCE_REMOVE;
 }
-#endif
 
 static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
 {
@@ -421,21 +419,9 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
         g_error_free(err);
         g_free(debug);
 
-        JsonBuilder *b = json_builder_new();
-        json_builder_begin_object(b);
-        json_builder_set_member_name(b, "type");
-        json_builder_add_string_value(b, "error");
-        json_builder_set_member_name(b, "message");
-        json_builder_add_string_value(b, text);
-        json_builder_end_object(b);
-#ifndef G_OS_WIN32
-        server_send(s->app, b);
-        g_object_unref(b);
-#endif
-#ifdef G_OS_WIN32
-        /* Di Windows tangkapan layar bisa putus karena hal yang wajar: tata
-         * letak monitor berubah, layar dikunci, atau pindah ke layar login.
-         * Alirannya dinyalakan lagi sendiri beberapa kali; halaman iPad
+        /* Tangkapan layar atau encoder bisa putus karena hal yang wajar: tata
+         * letak monitor berubah, driver GPU dimuat ulang, atau (di Windows) layar
+         * dikunci. Alirannya dinyalakan lagi sendiri beberapa kali; halaman iPad
          * menerima offer baru tanpa perlu disentuh. */
         App *app = s->app;
         share_stop(app);
@@ -443,19 +429,19 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
             tsunagu_event("warning", "message", text, NULL);
             g_timeout_add_seconds(1, share_restart_later, app);
         } else {
+            JsonBuilder *b = json_builder_new();
+            json_builder_begin_object(b);
+            json_builder_set_member_name(b, "type");
+            json_builder_add_string_value(b, "error");
+            json_builder_set_member_name(b, "message");
+            json_builder_add_string_value(b, text);
+            json_builder_end_object(b);
             server_send(app, b);
+            g_object_unref(b);
             tsunagu_event("error", "message", text, NULL);
         }
-        g_object_unref(b);
         g_free(text);
         return G_SOURCE_REMOVE;
-#else
-        tsunagu_event("error", "message", text, NULL);
-        g_free(text);
-
-        share_stop(s->app);
-        return G_SOURCE_REMOVE;
-#endif
     }
     return G_SOURCE_CONTINUE;
 }

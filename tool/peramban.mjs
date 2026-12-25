@@ -4,10 +4,16 @@
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
 export const tunggu = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+/* Port bebas dari sistem, supaya beberapa uji bisa jalan bersamaan. */
+export const portBebas = () => new Promise((ok) => {
+  const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => ok(p)); });
+});
 
 export function cariPeramban() {
   const calon = process.env.PERAMBAN ? [process.env.PERAMBAN] : process.platform === 'win32' ? [

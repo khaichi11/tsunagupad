@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
+import { bukaPeramban, harap, lulus, portBebas, tunggu } from './peramban.mjs';
 
 const sini = path.dirname(fileURLToPath(import.meta.url));
 const [, , program, ...sisa] = process.argv;
@@ -52,7 +52,7 @@ const minta = (port, headers) => new Promise((ok) => {
   }).on('error', () => ok({ kode: 0, isi: '' }));
 });
 
-const port = 8700 + Math.floor(Math.random() * 50);
+const port = await portBebas();
 const d = jalankan(port);
 const peramban = await bukaPeramban();
 try {

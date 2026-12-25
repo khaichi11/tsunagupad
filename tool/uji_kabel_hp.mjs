@@ -15,7 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bersihkan, izinkan, jalankan, portJendela, rumah } from './daemon.mjs';
-import { hex, hpJaringan, hpKabel, kirimBerkas, kirimGambar, rahasia, sidik, terimaBerkas } from './hp_tiruan.mjs';
+import { hex, hpJaringan, hpKabel, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
 import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const [, , program, pustaka] = process.argv;
@@ -49,8 +49,7 @@ async function buka(info = {}) {
   await kirimGambar(hp);
   j = await halamanTerbuka(portJendela, '/hp.html');
   await j.sampai('ws && ws.readyState === 1 && keadaan.layar');
-  await kirimGambar(hp);
-  await j.sampai('statistik.frame > 5');
+  await tampil(hp, j);
 }
 
 try {

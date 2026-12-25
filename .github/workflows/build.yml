@@ -60,6 +60,9 @@ jobs:
           alat="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$alat/sdkmanager" --licenses > /dev/null || true
           "$alat/sdkmanager" --install emulator platform-tools "system-images;android-35;google_apis;x86_64" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          # avdmanager dan emulator memakai folder bawaan yang berbeda bila XDG_CONFIG_HOME diatur.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$alat/avdmanager" create avd -n uji -k "system-images;android-35;google_apis;x86_64" -d pixel_6
           # Hanya untuk emulator di runner; HP pengguna tidak pernah memakai adb.
           nohup "$ANDROID_HOME/emulator/emulator" -avd uji -no-window -no-audio -no-boot-anim -no-snapshot \

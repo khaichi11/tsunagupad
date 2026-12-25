@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bersihkan, izinkan, jalankan, kode, port, portJendela, rumah, web } from './daemon.mjs';
-import { hex, hpJaringan, kirimBerkas, kirimGambar, rahasia, sidik, terimaBerkas } from './hp_tiruan.mjs';
+import { hex, hpJaringan, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
 import { bukaPeramban, halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const program = process.argv[2];
@@ -47,8 +47,7 @@ try {
   const j = await halamanTerbuka(portJendela, '/hp.html');
   harap('jendela HP terbuka sendiri', j);
   harap('halaman meminta gambar utuh', await hp.sampai((m) => m.jenis === 'R'));
-  await kirimGambar(hp);
-  harap('gambar tampil', await j.sampai('statistik.frame >= 10 && pesan.hidden'), await j.nilai('JSON.stringify([statistik, pesan.textContent])'));
+  harap('gambar tampil', await tampil(hp, j), await j.nilai('JSON.stringify([statistik, pesan.textContent])'));
   const warna = JSON.parse(await j.nilai('JSON.stringify([...kanvas.getContext("2d").getImageData(136, 300, 1, 1).data])'));
   harap('warna gambar benar', [0x33, 0x66, 0xcc].every((v, i) => Math.abs(v - warna[i]) <= 14), warna);
   harap('judul jendela nama HP', await j.nilai('document.title') === 'HP Uji');
@@ -112,8 +111,7 @@ try {
   await tunggu(500);
   hp.pesan.length = 0;
   await hp.sampai((m) => m.jenis === 'R');
-  await kirimGambar(hp);
-  harap('gambar kembali sesudah halaman dimuat ulang', await j.sampai('statistik.frame >= 10 && pesan.hidden'));
+  harap('gambar kembali sesudah halaman dimuat ulang', await tampil(hp, j));
   harap('tidak ada galat di jendela HP', j.catatan.length === 0, j.catatan);
   hp.info(false);
   let hidup = true;

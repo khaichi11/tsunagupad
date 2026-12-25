@@ -254,14 +254,31 @@ static gboolean match_share(char **argv, int argc, gpointer data)
     return argc >= 2 && is_program(argv[0], "tsunagupad") && g_str_equal(argv[1], "share");
 }
 
-static gboolean match_receiver(char **argv, int argc, gpointer name)
+/* share dan receive memakai port yang sama, jadi yang baru menggantikan yang lama apa
+ * pun modenya. Proses dengan --port lain dibiarkan. */
+typedef struct {
+    int port;
+    const char *airplay;        /* UxPlay dengan nama ini ikut dihentikan */
+} Lama;
+
+static gboolean match_lama(char **argv, int argc, gpointer data)
 {
-    if (argc >= 2 && is_program(argv[0], "tsunagupad") && g_str_equal(argv[1], "receive"))
-        return TRUE;
-    if (argc < 1 || !is_program(argv[0], "uxplay"))
+    const Lama *l = data;
+    if (argc >= 2 && is_program(argv[0], "tsunagupad") &&
+        (g_str_equal(argv[1], "share") || g_str_equal(argv[1], "receive"))) {
+        int port = 8765;
+        for (int i = 2; i < argc; i++) {
+            if (g_str_has_prefix(argv[i], "--port="))
+                port = atoi(argv[i] + 7);
+            else if ((g_str_equal(argv[i], "--port") || g_str_equal(argv[i], "-p")) && i + 1 < argc)
+                port = atoi(argv[++i]);
+        }
+        return port == l->port;
+    }
+    if (!l->airplay || argc < 1 || !is_program(argv[0], "uxplay"))
         return FALSE;
     for (int i = 1; i + 1 < argc; i++)
-        if (g_str_equal(argv[i], "-n") && g_str_equal(argv[i + 1], name))
+        if (g_str_equal(argv[i], "-n") && g_str_equal(argv[i + 1], l->airplay))
             return TRUE;
     return FALSE;
 }
@@ -680,7 +697,7 @@ static int cmd_share(int argc, char **argv)
                     "untuk membagikan layar yang ada.");
 
     /* Encoder dicek dulu supaya jendela izin GNOME tidak muncul bila ternyata tidak bisa jalan. */
-    stop_stale(match_share, NULL);
+    stop_stale(match_lama, &(Lama) { .port = app.port });
     app.enc_name = encoder_pick(app.encoder);
     if (!app.enc_name)
         return fail("Tidak ada encoder H.264 yang jalan. Jalankan install.sh untuk memasang plugin GStreamer.");
@@ -882,8 +899,9 @@ static int cmd_receive(int argc, char **argv)
 
 #ifdef G_OS_WIN32
     win_stop_stale_receive();
+    win_stop_stale_share(port);
 #else
-    stop_stale(match_receiver, (gpointer) airplay.nama);
+    stop_stale(match_lama, &(Lama) { .port = port, .airplay = airplay.nama });
 #endif
 
     app.port = port;
@@ -1231,15 +1249,85 @@ static int cmd_hotspot(const char *what)
     return ok ? 0 : 1;
 }
 
-/* Dititipkan ke Tsunagu-Pad yang sedang jalan (mode apa pun) lewat D-Bus. */
+/* Jendela pemilih berkas bawaan desktop. */
+typedef struct {
+    GMainLoop *loop;
+    char **uri;
+} Pilihan;
+
+static void pilihan_dijawab(GDBusConnection *bus, const char *pengirim, const char *jalur, const char *iface,
+                            const char *sinyal, GVariant *isi, gpointer data)
+{
+    Pilihan *p = data;
+    guint32 jawab;
+    GVariant *hasil;
+    g_variant_get(isi, "(u@a{sv})", &jawab, &hasil);
+    if (jawab == 0)
+        g_variant_lookup(hasil, "uris", "^as", &p->uri);
+    g_variant_unref(hasil);
+    g_main_loop_quit(p->loop);
+}
+
+/* NULL tanpa galat = dibatalkan. */
+static char **pilih_berkas(GDBusConnection *bus, GError **error)
+{
+    char *nama = g_strdelimit(g_strdup(g_dbus_connection_get_unique_name(bus) + 1), ".", '_');
+    char *token = g_strdup_printf("tsunagu%u", g_random_int());
+    char *jalur = g_strdup_printf("/org/freedesktop/portal/desktop/request/%s/%s", nama, token);
+    Pilihan p = { .loop = g_main_loop_new(NULL, FALSE) };
+    guint sub = g_dbus_connection_signal_subscribe(bus, "org.freedesktop.portal.Desktop",
+                                                   "org.freedesktop.portal.Request", "Response", jalur, NULL,
+                                                   G_DBUS_SIGNAL_FLAGS_NONE, pilihan_dijawab, &p, NULL);
+    GVariantBuilder o;
+    g_variant_builder_init(&o, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&o, "{sv}", "handle_token", g_variant_new_string(token));
+    g_variant_builder_add(&o, "{sv}", "multiple", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&o, "{sv}", "accept_label", g_variant_new_string("Kirim"));
+    GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                                              "org.freedesktop.portal.FileChooser", "OpenFile",
+                                              g_variant_new("(ssa{sv})", "", "Kirim berkas ke iPad atau HP", &o),
+                                              G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, error);
+    if (r) {
+        g_variant_unref(r);
+        g_main_loop_run(p.loop);
+    }
+    g_dbus_connection_signal_unsubscribe(bus, sub);
+    g_main_loop_unref(p.loop);
+    g_free(jalur);
+    g_free(token);
+    g_free(nama);
+    return p.uri;
+}
+
+/* Dititipkan ke Tsunagu-Pad yang sedang jalan (mode apa pun) lewat D-Bus. Tanpa nama
+ * berkas, pengguna memilihnya di jendela. */
 static int cmd_send(int argc, char **argv)
 {
-    if (argc < 2)
-        return fail("Pemakaian: tsunagupad send BERKAS...");
+    if (argc > 1 && (g_str_equal(argv[1], "-h") || g_str_equal(argv[1], "--help"))) {
+        g_print("Pemakaian: tsunagupad send [BERKAS...]\n");
+        return 0;
+    }
     adopt_session_env();
+    GError *e = NULL;
+    char **pilihan = NULL;
+    GVariant *r = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e);
+    if (bus)
+        r = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                        "NameHasOwner", g_variant_new("(s)", "io.github.khaichi11.Tsunagupad"),
+                                        G_VARIANT_TYPE("(b)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, &e);
+    gboolean jalan = FALSE;
+    if (r)
+        g_variant_get(r, "(b)", &jalan);
+    g_clear_pointer(&r, g_variant_unref);
+    if (!e && !jalan)
+        g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Tsunagu-Pad belum menyala. Nyalakan dari panel dulu.");
+    if (!e && argc < 2)
+        pilihan = pilih_berkas(bus, &e);
+
     GStrvBuilder *b = g_strv_builder_new();
-    for (int i = 1; i < argc; i++) {
-        GFile *f = g_file_new_for_commandline_arg(argv[i]);
+    for (char **p = pilihan ? pilihan : argv + 1; !e && p && *p; p++) {
+        GFile *f = g_file_new_for_commandline_arg(*p);
         char *path = g_file_get_path(f);
         if (path)
             g_strv_builder_add(b, path);
@@ -1248,24 +1336,21 @@ static int cmd_send(int argc, char **argv)
     }
     char **daftar = g_strv_builder_end(b);
     g_strv_builder_unref(b);
-    GError *e = NULL;
-    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e);
-    GVariant *r = bus ? g_dbus_connection_call_sync(bus, "io.github.khaichi11.Tsunagupad", "/io/github/khaichi11/Tsunagupad",
-                                                    "io.github.khaichi11.Tsunagupad.Perangkat", "KirimBerkas",
-                                                    g_variant_new("(^as)", daftar), NULL,
-                                                    G_DBUS_CALL_FLAGS_NO_AUTO_START, 10000, NULL, &e) : NULL;
+    if (!e && *daftar)
+        r = g_dbus_connection_call_sync(bus, "io.github.khaichi11.Tsunagupad", "/io/github/khaichi11/Tsunagupad",
+                                        "io.github.khaichi11.Tsunagupad.Perangkat", "KirimBerkas",
+                                        g_variant_new("(^as)", daftar), NULL,
+                                        G_DBUS_CALL_FLAGS_NO_AUTO_START, 10000, NULL, &e);
     g_strfreev(daftar);
+    g_strfreev(pilihan);
     g_clear_object(&bus);
-    if (!r) {
-        gboolean mati = g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
-                        g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER);
-        g_dbus_error_strip_remote_error(e);
-        int kode = fail(mati ? "Tsunagu-Pad belum menyala. Nyalakan dari panel dulu." : e->message);
-        g_error_free(e);
-        return kode;
-    }
-    g_variant_unref(r);
-    return 0;
+    g_clear_pointer(&r, g_variant_unref);
+    if (!e)
+        return 0;
+    g_dbus_error_strip_remote_error(e);
+    g_printerr("%s\n", e->message);
+    g_error_free(e);
+    return 1;
 }
 
 #endif /* !G_OS_WIN32 */
@@ -1273,7 +1358,7 @@ static int cmd_send(int argc, char **argv)
 static void usage(void)
 {
 #ifdef G_OS_WIN32
-    g_print("Tsunagu-Pad %s, satukan layar Windows dan iPad\n\n"
+    g_print("Tsunagu-Pad %s, satukan layar Windows, iPad, dan HP\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--monitor M] [--second WxH] [--quality Q] [--encoder E] ...\n"
             "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
@@ -1287,12 +1372,12 @@ static void usage(void)
             "  tsunagupad qr TEKS\n\n"
             "Tambahkan --help setelah perintah untuk semua opsi.\n", TSUNAGUPAD_VERSION);
 #else
-    g_print("Tsunagu-Pad %s, satukan layar Ubuntu dan iPad\n\n"
+    g_print("Tsunagu-Pad %s, satukan layar Ubuntu, iPad, dan HP\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--region X,Y,W,H] [--quality Q] [--encoder E] ...\n"
             "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
             "  tsunagupad on | off | status\n"
-            "  tsunagupad send BERKAS...\n"
+            "  tsunagupad send [BERKAS...]\n"
             "  tsunagupad hotspot on|off\n"
             "  tsunagupad probe\n"
             "  tsunagupad capabilities\n"
