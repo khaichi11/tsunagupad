@@ -39,7 +39,7 @@ struct _Hp {
     Client *jaringan;
     gboolean kenal;             /* sudah menerima I pada sambungan ini */
     char *nama;
-    int w, h, putar;
+    int w, h, putar, sdk;       /* sdk: versi Android, 0 bila belum diketahui */
     gboolean layar, kontrol;
     GBytes *info, *konfig;      /* pesan I dan K terakhir, untuk penonton yang baru datang */
     Berkas *berkas;
@@ -50,6 +50,11 @@ struct _Hp {
     gboolean pakai_jendela;
     Jendela *jendela;
     guint sepi_timer, tempel_timer;
+#ifndef G_OS_WIN32
+    gboolean alt;               /* Alt sedang ditahan untuk daftar aplikasi Android 13 */
+    guint alt_timer;
+    int ketuk_x, ketuk_y;
+#endif
 };
 
 static gboolean lewat_hid(Hp *hp)
@@ -260,15 +265,63 @@ static void sentuh_hid(Hp *hp, const guint8 *d)
     aoa_sentuh(hp->aoa, d[1], d[0] <= 1, x / 2, y / 2);
 }
 
+static gboolean alt_lepas(gpointer data)
+{
+    Hp *hp = data;
+    if (hp->alt_timer)
+        g_source_remove(hp->alt_timer);
+    hp->alt_timer = 0;
+    if (hp->alt)
+        aoa_papan(hp->aoa, 0xE2, FALSE);
+    hp->alt = FALSE;
+    return G_SOURCE_REMOVE;
+}
+
+/* Daftar aplikasi terkini. Tombolnya berganti menurut versi Android (Generic.kl): sampai 12
+ * "AL Task" (0x1A2), yang sejak 13 berarti laci aplikasi; sejak 14 "AC Show All Windows"
+ * (0x29F). Android 13 hanya punya Alt+Tab, dan daftarnya tampil selama Alt ditahan. */
+static void terkini(Hp *hp)
+{
+    if (hp->sdk == 33) {
+        aoa_papan(hp->aoa, 0xE2, TRUE);
+        ketuk(hp, 0, 0x2B);
+        hp->alt = TRUE;
+    } else {
+        aoa_media(hp->aoa, hp->sdk > 33 ? 0x29F : 0x1A2);
+    }
+}
+
+/* Alt dilepas sesudah satu aplikasi diketuk, bukan sesudah daftarnya digeser. */
+static void alt_ikuti(Hp *hp, const guint8 *d)
+{
+    int x = d[2] | d[3] << 8, y = d[4] | d[5] << 8;
+    if (d[0] == 0) {
+        hp->ketuk_x = x;
+        hp->ketuk_y = y;
+    } else if (d[0] == 2 && !hp->alt_timer && ABS(x - hp->ketuk_x) < 1500 && ABS(y - hp->ketuk_y) < 1500) {
+        hp->alt_timer = g_timeout_add(800, alt_lepas, hp);
+    }
+}
+
 static gboolean kendali_hid(Hp *hp, guint8 jenis, const guint8 *d, gsize n)
 {
     static const struct { guint8 aksi; guint16 usage; } media[] = {
-        { 1, 0x224 }, { 2, 0x223 }, { 3, 0x1A2 }, { 10, 0xE9 }, { 11, 0xEA }, { 12, 0x30 },
+        { 1, 0x224 }, { 2, 0x223 }, { 10, 0xE9 }, { 11, 0xEA }, { 12, 0x30 },
     };
     if (!lewat_hid(hp))
         return FALSE;
+    gboolean ditahan = hp->alt;
+    if (ditahan && jenis != 'T')
+        alt_lepas(hp);
     if (jenis == 'T' && n >= 6) {
         sentuh_hid(hp, d);
+        if (ditahan)
+            alt_ikuti(hp, d);
+    } else if (jenis == 'G' && n >= 1 && d[0] == 3) {
+        if (hp->kontrol)            /* layanan kontrol di HP bisa membukanya di semua versi */
+            return FALSE;
+        if (!ditahan)
+            terkini(hp);
     } else if (jenis == 'G' && n >= 1) {
         for (guint i = 0; i < G_N_ELEMENTS(media); i++)
             if (media[i].aksi == d[0])
@@ -319,6 +372,7 @@ static void on_penonton_tutup(SoupWebsocketConnection *conn, gpointer data)
     }
     g_ptr_array_remove(hp->penonton, w);
 #ifndef G_OS_WIN32
+    alt_lepas(hp);
     if (hp->tancap && hp->hid)
         aoa_lepas_semua(hp->aoa);
 #endif
@@ -424,6 +478,7 @@ static void info_hp(Hp *hp, GBytes *isi)
     hp->w = (int) json_object_get_int_member_with_default(o, "w", 0);
     hp->h = (int) json_object_get_int_member_with_default(o, "h", 0);
     hp->putar = (int) json_object_get_int_member_with_default(o, "rot", 0) & 3;
+    hp->sdk = (int) json_object_get_int_member_with_default(o, "sdk", 0);
     hp->kontrol = json_object_get_boolean_member_with_default(o, "kontrol", FALSE);
     gboolean layar = json_object_get_boolean_member_with_default(o, "layar", FALSE);
     g_object_unref(p);
@@ -464,6 +519,9 @@ static void lepas_hp(Hp *hp, const char *keadaan)
         g_source_remove(hp->tempel_timer);
         hp->tempel_timer = 0;
     }
+#ifndef G_OS_WIN32
+    alt_lepas(hp);
+#endif
     kirim_keadaan(hp, NULL);
     jendela_lepas(hp);
 }

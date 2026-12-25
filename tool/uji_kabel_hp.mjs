@@ -114,6 +114,38 @@ try {
   await tempel('日本 é');
   harap('huruf lain lewat papan klip HP', (await hp.sampai((m) => m.jenis === 'C'))?.isi.toString() === '日本 é');
 
+  /* ---------- tombol yang berbeda di tiap versi Android ---------- */
+  await tunggu(600);        // Ctrl+V dari baris di atas
+  const terkini = async (sdk, kontrol = false) => {
+    hp.info(true, { sdk, kontrol });
+    await tunggu(150);
+    hp.hid.length = hp.pesan.length = 0;
+    await j.nilai('$("terkini").click()');
+    await tunggu(300);
+    return laporan();
+  };
+  /* m = tombol media, p = papan ketik: pengubah.tombol */
+  const laporan = () => hp.hid.filter((h) => h.minta === 57 && h.nilai !== 1)
+    .map((h) => (h.nilai === 3 ? `m${h.isi.readUInt16LE(0).toString(16)}` : `p${h.isi[0]}.${h.isi[2]}`)).join(' ');
+  for (const [sdk, benar] of [[28, 'm1a2 m0'], [32, 'm1a2 m0'], [34, 'm29f m0'], [36, 'm29f m0'], [33, 'p4.0 p4.43 p4.0']]) {
+    const l = await terkini(sdk);
+    harap(`Aplikasi terkini di Android dengan SDK ${sdk}`, l === benar, l);
+  }
+  await klik(0.5, 0.5);
+  harap('Alt dilepas sesudah aplikasinya diketuk', await tungguSampai(() => laporan().endsWith('p0.0')), laporan());
+  await terkini(33);
+  await j.nilai('location.reload()').catch(() => {});
+  harap('Alt juga dilepas bila halamannya ditutup', await tungguSampai(() => laporan().endsWith('p0.0')), laporan());
+  await j.sampai('document.readyState === "complete" && !$("terkini").disabled');
+  await tunggu(500);
+  const lagi = await terkini(33);
+  harap('sesudah itu tombolnya langsung bekerja lagi', lagi === 'p4.0 p4.43 p4.0', lagi);
+  await klik(0.5, 0.5);
+  await tungguSampai(() => laporan().endsWith('p0.0'));
+  const lewatLayanan = await terkini(33, true);
+  harap('lewat layanan kontrol HP bila ada', lewatLayanan === '' && await hp.sampai((m) => m.jenis === 'G' && m.isi[0] === 3, 2000), lewatLayanan);
+  hp.info(true);
+
   /* ---------- berkas ---------- */
   const isi = randomBytes(20 * 1024 * 1024 + 511);
   let t = Date.now();
@@ -176,6 +208,7 @@ process.exit(lulus() ? 0 : 1);
 
 async function diAndroid() {
   const [lebar, tinggi] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+  const info = { sdk: Number(sh('getprop ro.build.version.sdk')), kontrol: false };
   const hid = spawn(ADB, [...ARG_ADB, 'shell', 'hid', '-'], { stdio: ['pipe', 'inherit', 'inherit'] });
   const perintah = (o) => hid.stdin.write(`${JSON.stringify(o)}\n`);
   const deskriptor = new Map();
@@ -194,7 +227,7 @@ async function diAndroid() {
   for (const [nama, rot] of [['tegak', 0], ['rebah', 1], ['rebah terbalik', 3]]) {
     await putar(rot);
     bukaSetelan();
-    hp.info(true, rot & 1 ? { rot, w: tinggi, h: lebar } : { rot, w: lebar, h: tinggi });
+    hp.info(true, rot & 1 ? { ...info, rot, w: tinggi, h: lebar } : { ...info, rot, w: lebar, h: tinggi });
     await tunggu(1500);
     const awal = fokus();
     const menu = await sampai(() => unsur(MENU));
@@ -206,21 +239,16 @@ async function diAndroid() {
   }
   await putar(0);
   bukaKolom();
-  hp.info(true, { w: lebar, h: tinggi });
+  hp.info(true, { ...info, w: lebar, h: tinggi });
   await tunggu(1500);
   const kolom = await sampai(() => unsur(KOLOM));
   await klik(kolom.x, kolom.y);
   await sampai(() => /focused="true"/.test(unsur(KOLOM)?.simpul));
   await tempel('Wi-Fi 5');
   harap('Android: ketikan keyboard USB masuk', await sampai(() => unsur(KOLOM)?.simpul.includes('text="Wi-Fi 5"')), unsur(KOLOM)?.simpul);
-  /* Yang membuka daftarnya launcher, dan di emulator yang lambat ia tidak selalu sempat; di
-   * Android yang bisa diperiksa, cukup terbukti tombolnya dibaca sebagai Aplikasi terkini. */
-  const dibaca = () => sh('dumpsys input').match(/.*APP_SWITCH.*/g) || [];
   const depan = () => `${fokus()} ${sh('dumpsys window').match(/mCurrentFocus=Window.*/g)}`;
-  const tadi = dibaca().length;
   await j.nilai('$("terkini").click()');
-  harap('Android: tombol Aplikasi terkini', await sampai(() => /launcher|recents|taskbar/i.test(depan()) || dibaca().length > tadi, 10000),
-    `${depan()} ${dibaca().at(-1)?.trim()}`);
+  harap('Android: tombol Aplikasi terkini', await sampai(() => /launcher|recents|taskbar/i.test(depan()), 15000), depan());
   await j.nilai('$("beranda").click()');
   harap('Android: tombol Beranda', await sampai(() => /launcher/i.test(fokus()), 10000), fokus());
   hp.pantau = null;

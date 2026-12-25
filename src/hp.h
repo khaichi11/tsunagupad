@@ -4,7 +4,7 @@
  * lalu isinya; angka little-endian.
  *
  *   HP -> laptop
- *     I  JSON keadaan: nama, w, h, rot (0..3), layar, kontrol, bisa_kontrol
+ *     I  JSON keadaan: nama, w, h, rot (0..3), layar, kontrol, bisa_kontrol, sdk
  *     K  lebar, tinggi (2+2 byte), lalu SPS dan PPS H.264
  *     V  tanda (1 = gambar utuh), waktu ms (4 byte), lalu H.264 Annex B
  *     Q  aplikasi di HP berhenti
