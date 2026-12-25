@@ -57,6 +57,8 @@ async function putar(n) {
     return n % 2 ? w > h : w < h;
   }, 5000);
 }
+/* Kolom ketik: kelasnya berbeda menurut versi aplikasi Setelan. */
+const KOLOM = /class="android\.widget\.(EditText|AutoCompleteTextView)"/;
 const fokus = () => (coba('dumpsys activity activities').match(/topResumedActivity=.*?([\w.]+\/[\w.]+)/) || ['', ''])[1];
 
 /* Klik di jendela laptop pada titik 0..1 layar HP. */
@@ -185,11 +187,12 @@ try {
   await tunggu(1000);
   const cari = await sampai(() => unsur(/(text|content-desc)="Search[^"]*"/i));
   await klik(cari.x, cari.y);
-  await sampai(() => unsur(/class="android.widget.EditText"/));
+  await sampai(() => unsur(KOLOM));
   await tunggu(800);
   await j.nilai('bidang.focus()');
   for (const h of 'wifi') await j.kirim('Input.dispatchKeyEvent', { type: 'keyDown', key: h, code: `Key${h.toUpperCase()}`, text: h });
-  harap('ketikan laptop masuk ke kolom di HP', await sampai(() => unsur(/class="android.widget.EditText"/)?.simpul.includes('text="wifi"')), unsur(/EditText/)?.simpul);
+  harap('ketikan laptop masuk ke kolom di HP', await sampai(() => unsur(KOLOM)?.simpul.includes('text="wifi"')),
+    [unsur(KOLOM)?.simpul, fokus(), coba('cat /sdcard/uji.xml').match(/class="[^"]*"|text="[^"]+"/g)?.join(' ')]);
   await j.nilai('$("beranda").click()');
   harap('tombol Beranda', await sampai(() => /launcher/i.test(fokus()) || null, 8000), fokus());
 
