@@ -65,10 +65,13 @@ export async function hpJaringan() {
       ws.send(JSON.stringify({ ...kanal.hello, mode: 'hp', nama: 'HP Uji', pid: sidik, pproof: kanal.buktiPerangkat(rahasia) }));
       return;
     }
-    hp.masuk(Buffer.from(kanal.openBytes(e.data)));
+    const isi = Buffer.from(kanal.openBytes(e.data));
+    hp.masuk(isi);
+    if (isi[0] === 123 && JSON.parse(isi).type === 'menunggu_izin')
+      hp.kirim('', JSON.stringify({ type: 'daftar', secret: Buffer.from(rahasia).toString('base64') }));
   };
   ws.onclose = (e) => { hp.kodeTutup = e.code; };
-  await hp.sampai((m) => m.jenis === '{' && m.isi.type === 'welcome', 5000);
+  await hp.sampai((m) => m.jenis === '{' && ['welcome', 'menunggu_izin'].includes(m.isi.type), 5000);
   return hp;
 }
 

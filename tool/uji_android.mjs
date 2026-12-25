@@ -41,7 +41,7 @@ function unsur(cocok) {
   for (const m of xml.matchAll(/<node [^>]*>/g)) {
     if (!cocok.test(m[0])) continue;
     const [, a, b, c, e] = m[0].match(/bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/).map(Number);
-    return { x: (a + c) / 2 / lebar, y: (b + e) / 2 / tinggi, simpul: m[0] };
+    return { x: (a + c) / 2 / lebar, y: (b + e) / 2 / tinggi, tengah: `${(a + c) >> 1} ${(b + e) >> 1}`, simpul: m[0] };
   }
   return null;
 }
@@ -69,9 +69,23 @@ async function beda() {
     return Math.round(n / (a.length * 3 / 4) * 10) / 10; })()`);
 }
 
-async function pasang(apk) {
-  adb('install', '-r', '-g', path.join(folder, apk));
-  sh(`appops set ${PAKET} PROJECT_MEDIA allow`);
+const pasang = (apk) => adb('install', '-r', '-g', path.join(folder, apk));
+
+/* Menekan persetujuan Android sebelum layarnya dibagikan, seperti yang dilakukan pengguna,
+ * sampai layarnya tampil di laptop. */
+async function setujui() {
+  let ditekan = '';
+  const tampil = () => d.kejadian.some((k) => k.event === 'hp' && k.state === 'tampil');
+  await sampai(async () => {
+    if (tampil()) return true;
+    const b = unsur(/resource-id="android:id\/button1"[^>]*package="com\.android\.systemui"/);
+    if (b) {
+      ditekan += `${b.simpul.match(/text="([^"]*)"/)[1]} `;
+      sh(`input tap ${b.tengah}`);
+    }
+    return tampil();
+  }, 60000);
+  return tampil() ? ditekan.trim() || 'tanpa jendela' : null;
 }
 const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.2&p=${port}&n=Laptop&k=${kode()}'`);
 
@@ -88,7 +102,8 @@ try {
   const izin = await d.sampai((k) => k.event === 'izin' && k.state !== 'selesai', 30000);
   harap('perangkat baru ditanyakan di laptop', izin, coba('logcat -d -t 40 *:E'));
   d.panel('Jawab', izin.sidik ?? izin.id, true);
-  harap('HP tersambung dan layarnya tampil', await d.sampai((k) => k.event === 'hp' && k.state === 'tampil', 30000), d.kejadian.slice(-4));
+  const setuju = await setujui();
+  harap('HP tersambung dan layarnya tampil sesudah disetujui', setuju, setuju ?? coba('uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml').match(/text="[^"]+"/g));
   j = await halamanTerbuka(portJendela, '/hp.html');
   harap('jendela terbuka', j);
   harap('gambar datang', await j.sampai('statistik.frame > 0 && pesan.hidden', 20000), await j.nilai('JSON.stringify([statistik, setelan, pesan.textContent])'));
@@ -132,7 +147,7 @@ try {
   sh(`settings put secure enabled_accessibility_services ${PAKET}/.Kontrol; settings put secure accessibility_enabled 1`);
   d.kejadian.length = 0;
   sambungkan();
-  const tampil = await d.sampai((k) => k.event === 'hp' && k.state === 'tampil', 30000);
+  const tampil = await setujui() && d.kejadian.find((k) => k.event === 'hp' && k.state === 'tampil');
   harap('perangkat yang pernah diizinkan langsung masuk', tampil && !d.kejadian.some((k) => k.event === 'izin'), d.kejadian);
   j = await halamanTerbuka(portJendela, '/hp.html');
   await j.sampai('statistik.frame > 0 && keadaan.kontrol', 20000);

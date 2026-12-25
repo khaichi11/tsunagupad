@@ -149,6 +149,12 @@ jobs:
         run: |
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
           dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
+      - name: Uji panel di GNOME Shell tanpa layar
+        if: runner.arch == 'X64'
+        run: |
+          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin
+          gnome-shell --version
+          dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
       - name: Paket .deb
         run: tool/build_deb.sh
       - name: Paket .deb bisa dipasang dan dijalankan
