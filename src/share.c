@@ -3,6 +3,8 @@
  */
 #include <string.h>
 
+#include <gst/base/gstbasesrc.h>
+
 #include "kabel.h"
 #include "tsunagupad.h"
 #include "webrtc-lite.h"
@@ -594,26 +596,73 @@ static void meter_attach(GstElement *pipeline, const char *name, Meter *m)
 }
 
 #ifndef G_OS_WIN32
-/* videorate di GStreamer 1.24 (Ubuntu 24.04) menghentikan seluruh program bila menerima
- * frame tanpa durasi, dan frame dari GNOME memang tidak membawanya. */
-static GstPadProbeReturn beri_durasi(GstPad *pad, GstPadProbeInfo *info, gpointer fps)
+/* Lajunya dibatasi GNOME sendiri (laju_tangkap), yang selalu mengirim keadaan terakhir.
+ * videorate tidak dipakai: ia menahan tiap frame sampai frame berikutnya datang, jadi satu
+ * klik di layar yang diam baru terlihat hampir setengah detik kemudian. Yang dibuang di sini
+ * hanya frame kosong, dan kelebihan dari sumber yang mengabaikan batas itu. */
+typedef struct {
+    gint64 lalu, jarak;
+} BatasLaju;
+
+static GstPadProbeReturn batas_laju(GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
+    BatasLaju *d = data;
     GstBuffer *b = GST_PAD_PROBE_INFO_BUFFER(info);
-    if (b && (!GST_BUFFER_DURATION_IS_VALID(b) || GST_BUFFER_DURATION(b) == 0)) {
-        b = gst_buffer_make_writable(b);
-        GST_BUFFER_DURATION(b) = GST_SECOND / (guint) MAX(1, GPOINTER_TO_INT(fps));
-        GST_PAD_PROBE_INFO_DATA(info) = b;
-    }
+    gint64 kini = g_get_monotonic_time();
+    if (!b || !gst_buffer_get_size(b) || kini - d->lalu < d->jarak)
+        return GST_PAD_PROBE_DROP;
+    d->lalu = kini;
     return GST_PAD_PROBE_OK;
 }
 
-static void durasi_attach(GstElement *pipeline, int fps)
+/* Frame dari GNOME datang tanpa laju, dan untuk itu x264 menahan satu frame demi mengukur
+ * jaraknya. Lajunya disebutkan, jadi tiap frame langsung keluar. */
+static GstPadProbeReturn sebut_laju(GstPad *pad, GstPadProbeInfo *info, gpointer fps)
 {
-    GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "laju");
+    GstEvent *e = GST_PAD_PROBE_INFO_EVENT(info);
+    GstCaps *caps = NULL;
+    int n = 0, d = 1;
+    if (GST_EVENT_TYPE(e) != GST_EVENT_CAPS)
+        return GST_PAD_PROBE_OK;
+    gst_event_parse_caps(e, &caps);
+    if (gst_structure_get_fraction(gst_caps_get_structure(caps, 0), "framerate", &n, &d) && n > 0)
+        return GST_PAD_PROBE_OK;
+    caps = gst_caps_copy(caps);
+    gst_caps_set_simple(caps, "framerate", GST_TYPE_FRACTION, GPOINTER_TO_INT(fps), 1, NULL);
+    GST_PAD_PROBE_INFO_DATA(info) = gst_event_new_caps(caps);
+    gst_caps_unref(caps);
+    gst_event_unref(e);
+    return GST_PAD_PROBE_OK;
+}
+
+/* pipewiresrc menahan setiap frame selama frame pertamanya dulu terlambat: sekali awalnya
+ * tersendat 200 ms, seluruh sesi ikut tertunda 200 ms. Di sini frame diberi waktu tibanya
+ * dan langsung diteruskan. */
+static void tanpa_tunda(GstBaseSrc *src, GstBuffer *b, GstClockTime *mulai, GstClockTime *akhir)
+{
+    GST_BUFFER_PTS(b) = GST_BUFFER_DTS(b) = GST_CLOCK_TIME_NONE;
+    *mulai = *akhir = GST_CLOCK_TIME_NONE;
+}
+
+static void atur_sumber(GstElement *pipeline, int fps, gboolean kabel)
+{
+    GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "layar");
     if (!el)
         return;
-    GstPad *pad = gst_element_get_static_pad(el, "sink");
-    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, beri_durasi, GINT_TO_POINTER(fps), NULL);
+    GST_BASE_SRC_GET_CLASS(el)->get_times = tanpa_tunda;
+    /* Pencampur VA mengambil frame terbaru sendiri; untuknya hanya frame kosong yang dibuang. */
+    GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
+    BatasLaju *d = g_new0(BatasLaju, 1);
+    d->jarak = mix || kabel ? 0 : G_USEC_PER_SEC * 9 / 20 / MAX(1, fps);
+    g_clear_object(&mix);
+    GstPad *pad = gst_element_get_static_pad(el, "src");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, batas_laju, d, g_free);
+    gst_object_unref(pad);
+    gst_object_unref(el);
+    if (!(el = gst_bin_get_by_name(GST_BIN(pipeline), "enc")))
+        return;
+    pad = gst_element_get_static_pad(el, "sink");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, sebut_laju, GINT_TO_POINTER(MAX(1, fps)), NULL);
     gst_object_unref(pad);
     gst_object_unref(el);
 }
@@ -691,7 +740,9 @@ static void idle_skip_attach(GstElement *pipeline)
  * sini, kursor sungguhan ditempel di atas salinannya, lalu hasilnya didorong ke
  * pipeline lewat appsrc. Dari sisi iPad, kursornya terlihat seperti di monitor
  * biasa: selalu ada dan ikut bergerak meski layarnya diam. */
-#define FEED_GAP_US 12000       /* jarak minimal antar frame yang didorong */
+/* Jarak minimal antar frame yang didorong. Pencampur VA berdetak sendiri pada laju tetap,
+ * jadi untuknya cukup rapat; encoder lain menerima persis lajunya. */
+#define FEED_GAP_US 12000
 
 static struct {
     GstElement *src;            /* appsrc */
@@ -709,6 +760,7 @@ static struct {
     guint keepalive;            /* denyut agar aliran tidak pernah kosong */
     GstBuffer *last;            /* frame terakhir yang sudah jadi, siap diulang */
     int fps;
+    gint64 jarak;
 } feed;
 
 /* Dipanggil dengan feed.lock dipegang. */
@@ -814,7 +866,7 @@ static gboolean feed_push_later(gpointer data)
 static void feed_request(void)
 {
     g_mutex_lock(&feed.lock);
-    gint64 wait = FEED_GAP_US - (g_get_monotonic_time() - feed.last_push);
+    gint64 wait = feed.jarak - (g_get_monotonic_time() - feed.last_push);
     gboolean now = wait <= 0;
     if (!now && !feed.pending)
         feed.pending = g_timeout_add((guint) (wait / 1000) + 1, feed_push_later, NULL);
@@ -1014,12 +1066,9 @@ gboolean share_start(App *app, GError **error)
                 "video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1",
                 app->rw, app->rh, app->fps);
         else
-            src = g_strdup_printf(
-                "appsrc name=feed is-live=true format=time block=false "
-                "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream ! "
-                "identity name=raw silent=true ! "
-                "videorate max-rate=%d ! video/x-raw(ANY)",
-                app->fps);
+            src = g_strdup("appsrc name=feed is-live=true format=time block=false "
+                           "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream ! "
+                           "identity name=raw silent=true");
     } else if (app->test_source)
         src = g_strdup_printf("videotestsrc is-live=true pattern=ball ! "
                               "video/x-raw,format=BGRx,width=%d,height=%d,framerate=%d/1",
@@ -1027,7 +1076,7 @@ gboolean share_start(App *app, GError **error)
     else if (app->portal && kabel) {
         /* Mutter mengirim frame hanya saat layar berubah, dan itu yang dicari. */
         char *sumber = portal_sumber(app->portal), *laju = laju_tangkap(app, 60, FALSE);
-        src = g_strdup_printf("pipewiresrc %s do-timestamp=true always-copy=true ! video/x-raw%s", sumber, laju);
+        src = g_strdup_printf("pipewiresrc name=layar %s do-timestamp=true always-copy=true ! video/x-raw%s", sumber, laju);
         g_free(sumber);
         g_free(laju);
     } else if (app->portal) {
@@ -1061,7 +1110,7 @@ gboolean share_start(App *app, GError **error)
                 ? ""
                 : " ! vapostproc ! video/x-raw,format=NV12";
             src = g_strdup_printf(
-                "pipewiresrc %s do-timestamp=true keepalive-time=500 ! "
+                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=500 ! "
                 "capsfilter caps=\"%s\" ! queue max-size-buffers=1 leaky=downstream ! "
                 "vapostproc ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! "
                 "mix.sink_0 vacompositor name=mix force-live=true latency=0 ! "
@@ -1070,10 +1119,8 @@ gboolean share_start(App *app, GError **error)
                 app->out_w, app->out_h, app->out_w, app->out_h, app->fps, tail);
         } else {
             src = g_strdup_printf(
-                "pipewiresrc %s do-timestamp=true keepalive-time=500 ! "
-                "capsfilter caps=\"%s\" ! videorate name=laju drop-only=true max-rate=%d ! "
-                "video/x-raw(ANY)",
-                sumber, caps, app->fps);
+                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=500 ! capsfilter caps=\"%s\"",
+                sumber, caps);
         }
         g_free(caps);
         g_free(sumber);
@@ -1124,7 +1171,7 @@ gboolean share_start(App *app, GError **error)
     app->offer_sent = FALSE;
 #ifndef G_OS_WIN32
     tunggu_gambar_pertama(pipeline);
-    durasi_attach(pipeline, app->fps);
+    atur_sumber(pipeline, app->fps, kabel);
     if (app->virtmon) {
         GstElement *feedsrc = gst_bin_get_by_name(GST_BIN(pipeline), "feed");
         if (feedsrc) {
@@ -1144,6 +1191,8 @@ gboolean share_start(App *app, GError **error)
         feed.height = app->rh;
         feed.stride = app->rw * 4;
         feed.fps = app->fps;
+        feed.jarak = kabel || g_str_has_prefix(app->enc_name, "intel")
+            ? FEED_GAP_US : G_USEC_PER_SEC / MAX(app->fps, 1) - 1500;
         g_mutex_unlock(&feed.lock);
 
     }

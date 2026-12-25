@@ -84,6 +84,18 @@ const PASANG_KOTAK = `const {St} = imports.gi; global.kotak?.destroy(); global.d
 const WARNA = (x, y) => `(() => { const v = window.kabel?.kanvas ?? (kabel ? kabel.kanvas : video), w = kabel?.lebar || video.videoWidth, t = kabel?.tinggi || video.videoHeight;
   const c = new OffscreenCanvas(1, 1), g = c.getContext('2d'); g.drawImage(v, ${x} * w, ${y} * t, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`;
 const hijau = (c) => c && c[1] > 140 && c[0] < 110 && c[2] < 150;
+/* Tiap perubahan harus sampai, bukan hanya gambar pertamanya. */
+async function berubah(h, nama) {
+  const lama = [];
+  for (let i = 0; i < 8; i++) {
+    const mulai = Date.now();
+    gnome.js(`global.kotak.style = 'background-color: ${i % 2 ? '#20c060' : '#2040e0'}'; return 1;`);
+    const ok = await h.sampai(`(([r, g, b]) => ${i % 2 ? 'g > 140 && b < 150' : 'b > 150 && g < 120'})(${WARNA(.5, .5)})`, 3000);
+    lama.push(ok ? Date.now() - mulai : -1);
+    await tunggu(120);
+  }
+  harap(nama, lama.every((x) => x >= 0 && x < 1000) && persen(lama, .5) < 300, lama);
+}
 /* Titik di gambar (0..1) menjadi titik di halaman, seperti jari yang menyentuhnya. */
 const DI_HALAMAN = (x, y) => `(() => { const k = (kabel ? kabel.kanvas : video).getBoundingClientRect(), vw = kabel?.lebar || video.videoWidth, vh = kabel?.tinggi || video.videoHeight;
   const s = Math.min(k.width / vw, k.height / vh); return [k.left + (k.width - vw * s) / 2 + ${x} * vw * s, k.top + (k.height - vh * s) / 2 + ${y} * vh * s]; })()`;
@@ -112,6 +124,7 @@ const TITIK = [[.1, .2], [.5, .5], [.9, .85]];
 const SKALA = (s) => `const {Gio, GLib} = imports.gi; const D = 'org.gnome.Mutter.DisplayConfig', J = '/org/gnome/Mutter/DisplayConfig';
   Gio.DBus.session.call(D, J, D, 'GetCurrentState', null, null, 0, -1, null, (b, r) => { const st = b.call_finish(r).recursiveUnpack();
     const [[konektor], mode] = st[1][0], m = mode.find((x) => x[6]['is-current']), dekat = m[5].reduce((a, x) => Math.abs(x - ${s}) < Math.abs(a - ${s}) ? x : a);
+    global.skalaUji = dekat;
     b.call(D, J, D, 'ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [st[0], 1, [[0, 0, dekat, 0, true, [[konektor, m[0], {}]]]], {}]), null, 0, -1, null, null); }); return true;`;
 /* Tanpa logind GNOME tidak punya layar kunci, dan tanpa layar ia tidak menutup berbagi
  * layarnya. Keduanya ditirukan: sesinya ditutup dan yang baru ditolak, dan GNOME menjawab
@@ -120,7 +133,8 @@ const PASANG_KUNCI = `const {Gio} = imports.gi; const o = global.kunci = Gio.DBu
   '<node><interface name="org.gnome.ScreenSaver"><method name="GetActive"><arg type="b" direction="out"/></method></interface></node>',
   {GetActive: () => Main.sessionMode.currentMode === 'unlock-dialog'});
   o.export(Gio.DBus.session, '/org/gnome/ScreenSaver'); Gio.DBus.session.own_name('org.gnome.ScreenSaver', 0, null, null); return true;`;
-const lebarnya = (p) => `Math.abs(global.stage.width - ${p}) < 4`;
+/* Pilihan skala berbeda antarversi GNOME: 1,25 di GNOME 46, 1,3333 sejak GNOME 47. */
+const pecahan = (w) => `global.skalaUji % 1 > .2 && Math.abs(global.stage.width - ${w} / global.skalaUji) < 4`;
 const cpu = () => ['cpu', 'cpu-sw', 'vic-x264'].includes(d.kejadian.find((k) => k.event === 'ready')?.encoder);
 
 let d = null;
@@ -159,7 +173,7 @@ try {
     /* ---------- layar yang diskala, seperti layar laptop ---------- */
     const [W] = ukuran.split('x').map(Number);
     gnome.js(SKALA(1.3333));
-    harap('layar diskala 133%', await gnome.sampai(lebarnya(W / 1.3333)), gnome.js('return [global.stage.width, global.stage.height];'));
+    harap('layar diskala pecahan', await gnome.sampai(pecahan(W)), gnome.js('return [global.skalaUji, global.stage.width, global.stage.height];'));
     await tunggu(800);
     gnome.js(PASANG_KOTAK);
     const daftar = JSON.parse(spawnSync(program, ['monitors'], { env: gnome.env, encoding: 'utf8' }).stdout || '{}').monitors;
@@ -173,6 +187,7 @@ try {
       [lewat, await h.nilai(`[$('jalur').className, $('jalur').innerText]`)]);
     harap('ukurannya sejernih layarnya', await h.nilai('video.videoWidth') === (cpu() ? 1920 : W), await h.nilai('[video.videoWidth, video.videoHeight]'));
     harap('isinya layar yang benar', await h.sampai(`(([r, g, b]) => g > 140 && r < 110 && b < 150)(${WARNA(.5, .5)})`, 5000) && !hijau(await h.nilai(WARNA(.2, .2))), [await h.nilai(WARNA(.5, .5)), await h.nilai(WARNA(.2, .2))]);
+    await berubah(h, 'tiap perubahan di layar sampai');
     await mendarat(h, 'sentuhan mendarat di titik yang sama', TITIK, UTAMA);
     harap('kliknya diterima', gnome.js('return global.diklik;') === 1, gnome.js('return global.diklik;'));
     gnome.js('Main.overview.show(); return 1;');
@@ -218,12 +233,14 @@ try {
     /* ---------- kabel USB-C ---------- */
     lingkungan.TSUNAGUPAD_UJI_KABEL = '127.0.0.1';
     gnome.js(SKALA(1.3333));
-    await gnome.sampai(lebarnya(W / 1.3333));
+    await gnome.sampai(pecahan(W));
     await tunggu(800);
+    gnome.js(PASANG_KOTAK);
     h = await mulai('kabel', ['--quality', 'tajam'], { di: '127.0.0.1' });
     harap('penandanya kabel USB-C', d.kejadian.find((k) => k.event === 'client' && k.state === 'connected')?.lewat === 'usb'
       && await h.nilai(`$('jalur').className === 'ada kabel sebentar' && /USB-C/.test($('jalur').textContent)`), await h.nilai(`[$('jalur').className, $('jalur').innerText]`));
     harap('lewat kabel ukurannya utuh', await h.nilai('kabel.lebar') === W, await h.nilai('[kabel.lebar, kabel.tinggi]'));
+    await berubah(h, 'tiap perubahan sampai lewat kabel');
     await mendarat(h, 'sentuhan lewat kabel', TITIK, UTAMA);
     await h.tutup();
     delete lingkungan.TSUNAGUPAD_UJI_KABEL;

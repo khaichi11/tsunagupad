@@ -34,9 +34,45 @@ struct _Pwcap {
     guint8 *cur;            /* gambar kursor yang sudah diseragamkan jadi BGRA */
     gsize cur_cap;
     int hot_x, hot_y;       /* titik tumpu gambar kursor yang berlaku sekarang */
+    struct spa_source *jam;
+    gboolean terisi, jeda;  /* gambar pertama sudah masuk; aliran sedang dijeda */
+    int ulang;
     PwcapCb cb;
     gpointer user;
 };
+
+/* Mutter menggambar monitor barunya sekali, begitu alirannya jalan. Bila frame itu lewat
+ * sebelum sisi ini siap, monitor yang isinya diam tidak pernah digambar lagi dan iPad terus
+ * menunggu. Aliran yang dijeda sebentar lalu dijalankan lagi membuat Mutter menggambar ulang. */
+static void atur_jam(Pwcap *p, int ms)
+{
+    struct timespec t = { ms / 1000, ms % 1000 * 1000000L };
+    if (p->jam)
+        pw_loop_update_timer(pw_thread_loop_get_loop(p->loop), p->jam, &t, NULL, false);
+}
+
+static void on_jam(void *data, uint64_t kali)
+{
+    Pwcap *p = data;
+    if (!p->jeda && (p->terisi || p->ulang >= 10))
+        return;
+    p->jeda = !p->jeda;
+    pw_stream_set_active(p->stream, !p->jeda);
+    if (p->jeda) {
+        p->ulang++;
+        atur_jam(p, 60);
+        if (g_getenv("TSUNAGUPAD_DEBUG"))
+            g_printerr("pwcap: gambar pertama belum masuk, diminta lagi\n");
+    }
+}
+
+static void on_state_changed(void *data, enum pw_stream_state lama, enum pw_stream_state kini,
+                             const char *galat)
+{
+    Pwcap *p = data;
+    if (kini == PW_STREAM_STATE_STREAMING && !p->terisi)
+        atur_jam(p, 400);
+}
 
 static void on_param_changed(void *data, uint32_t id, const struct spa_pod *param)
 {
@@ -165,6 +201,7 @@ static void on_process(void *data)
         u.stride = buf->datas[0].chunk->stride;
         if (u.stride <= 0)
             u.stride = u.width * 4;
+        p->terisi = TRUE;
     }
 
     struct spa_meta_cursor *mc = spa_buffer_find_meta_data(buf, SPA_META_Cursor, sizeof *mc);
@@ -211,6 +248,7 @@ static void on_process(void *data)
 
 static const struct pw_stream_events stream_events = {
     .version = PW_VERSION_STREAM_EVENTS,
+    .state_changed = on_state_changed,
     .param_changed = on_param_changed,
     .process = on_process,
 };
@@ -252,6 +290,7 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
                                                 PW_KEY_MEDIA_CATEGORY, "Capture",
                                                 PW_KEY_MEDIA_ROLE, "Screen", NULL));
     pw_stream_add_listener(p->stream, &p->listener, &stream_events, p);
+    p->jam = pw_loop_add_timer(pw_thread_loop_get_loop(p->loop), on_jam, p);
 
     /* Ukuran diminta pasti: ukuran monitor virtual mengikuti permintaan ini. */
     uint8_t buf[1024];
@@ -295,6 +334,10 @@ void pwcap_close(Pwcap *p)
     if (p->stream) {
         pw_stream_destroy(p->stream);
         p->stream = NULL;
+    }
+    if (p->jam) {
+        pw_loop_destroy_source(pw_thread_loop_get_loop(p->loop), p->jam);
+        p->jam = NULL;
     }
     if (p->core) {
         pw_core_disconnect(p->core);
