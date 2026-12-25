@@ -199,3 +199,14 @@ export async function tampil(hp, j) {
   }
   return false;
 }
+
+/* ---------- berkas contoh ---------- */
+
+export const u32 = (n, besar = false) => { const b = Buffer.alloc(4); if (besar) b.writeUInt32BE(n >>> 0); else b.writeUInt32LE(n >>> 0); return b; };
+export const crc = (b) => { let c = -1; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c; };
+export function png(w, h, warna) {
+  const potong = (jenis, isi) => Buffer.concat([u32(isi.length, true), Buffer.from(jenis), isi, u32(crc(Buffer.concat([Buffer.from(jenis), isi])), true)]);
+  const baris = Buffer.concat([Buffer.from([0]), ...Array(w).fill(Buffer.from(warna))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), potong('IHDR', Buffer.concat([u32(w, true), u32(h, true), Buffer.from([8, 2, 0, 0, 0])])),
+    potong('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(baris)))), potong('IEND', Buffer.alloc(0))]);
+}

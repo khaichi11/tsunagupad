@@ -272,12 +272,24 @@ emulator, not yet with a real phone.
 - **From the laptop:** **Kirim berkas…** (send files) in the panel, or
   `tsunagupad send FILE…`.
 
-The first transfer from a device is always asked about. Files are saved in
-`Downloads/Tsunagu-Pad`. If Wi-Fi drops briefly during a transfer, the
-Tsunagu-Pad app and pages send the unfinished file again; a transfer from the
-laptop is reported as failed and has to be sent again. AirDrop and Quick Share
-themselves cannot be used: Apple and Google offer no official way on Linux or,
-for AirDrop, on Windows.
+**Reviewed before sending.** On the iPad, the phone, and other computers, what you
+picked is shown first with a small picture, its name, and its size, and is sent
+only after you press **Send**.
+
+**Reviewed before saving.** A file that reaches the laptop does not go straight to
+the Downloads folder. It is held in a separate place, and the panel tells you how
+many are waiting. Click the notification, look at the contents, then choose
+**Save** or **Discard**. Programs, files whose contents do not match their name,
+and documents that carry macros are marked. Saved files go to
+`Downloads/Tsunagu-Pad`. If you do not need this, turn off **Tinjau berkas sebelum
+disimpan** (review files before saving) under **Lainnya** (more). How the files are
+isolated is described in [Security](#security).
+
+The first transfer from a device is always asked about. If Wi-Fi drops briefly
+during a transfer, the Tsunagu-Pad app and pages send the unfinished file again;
+a transfer from the laptop is reported as failed and has to be sent again. AirDrop
+and Quick Share themselves cannot be used: Apple and Google offer no official way
+on Linux or, for AirDrop, on Windows.
 
 ### A Jetson over USB-C
 
@@ -619,9 +631,15 @@ The same protections apply on Ubuntu and on Windows.
 - **You see who connects.** The panel (GNOME and Windows) shows a notification
   with the address of every new device that takes control, and **Buat kode
   akses baru** revokes the old key at once.
-- **Incoming files are only stored**, never opened, and their names cannot lead
-  out of the download folder. LocalSend transfers from a new device wait for your
-  approval.
+- **Incoming files are held first.** In the holding folder a file has a random name
+  without an extension and can only be read by the account's owner, so nothing in it
+  runs on a double click. Its contents are shown in a separate browser window, inside
+  that browser's sandbox, and the window can only reach Tsunagu-Pad. If ClamAV is
+  installed on Ubuntu, the files are scanned as well; on Windows the installed
+  antivirus checks them when they are saved. This narrows the way in for malware but
+  is no guarantee: do not save files from people you do not know.
+- **Saved files are never opened by the program**, and their names cannot lead out of
+  the download folder. LocalSend transfers from a new device wait for your approval.
 - **The phone and its window.** The phone's picture is only seen by the window
   this program opened on this computer, using a one time ticket. A phone looking
   for the laptop is only answered if it proves the access key.

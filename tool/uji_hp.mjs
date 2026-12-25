@@ -13,11 +13,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bersihkan, jalankan, kode, port, portJendela, rumah, web } from './daemon.mjs';
-import { hpJaringan, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
-import { bukaPeramban, halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
+import { hpJaringan, kirimBerkas, kirimGambar, png, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
+import { bukaPeramban, halamanTerbuka, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
 const program = process.argv[2];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+const FOTO = png(64, 48, [32, 192, 96]);
 
 /* Blob yang ditawarkan untuk disimpan dicatat supaya isinya bisa diperiksa. */
 const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}');
@@ -101,7 +102,16 @@ try {
   /* ---------- berkas lewat jendela HP ---------- */
   const isi = randomBytes(3 * 1024 * 1024 + 123);
   const terima = terimaBerkas(hp);
-  await j.nilai(`berkas.tambah([new File([Uint8Array.from(atob('${isi.toString('base64')}'), (c) => c.charCodeAt(0))], 'dari laptop.bin')])`);
+  /* Diseret ke jendelanya: ditinjau dulu, yang salah pilih dikeluarkan, sisanya dikirim. */
+  await j.nilai(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob('${isi.toString('base64')}'), (c) => c.charCodeAt(0))], 'dari laptop.bin'));
+    dt.items.add(new File(['x'], 'salah pilih.txt')); dispatchEvent(new DragEvent('drop', { dataTransfer: dt, cancelable: true })); })()`);
+  harap('berkas yang diseret ditinjau dulu', await j.sampai('document.querySelectorAll("dialog.kirim-dulu li").length === 2') && await j.nilai('document.querySelector("dialog h2").textContent') === 'Send 2 files?',
+    await j.nilai('document.querySelector("dialog")?.innerText'));
+  await j.nilai(`document.querySelectorAll('dialog li button')[1].click(); true`);
+  harap('yang salah pilih bisa dikeluarkan', await j.nilai('document.querySelector("dialog h2").textContent') === 'Send 1 file?');
+  await tunggu(300);
+  harap('belum ada yang terkirim', !hp.pesan.some((m) => m.jenis === 'F'));
+  await setujuiKirim(j);
   const sampai = await Promise.race([terima, tunggu(15000)]);
   harap('berkas dari jendela sampai utuh di HP', sampai?.nama === 'dari laptop.bin' && sha(sampai.isi) === sha(isi), sampai?.isi.length);
   harap('halaman menandai selesai', await j.sampai('document.querySelector("#daftar li")?.dataset.keadaan === "selesai"'));
@@ -138,11 +148,11 @@ try {
   const besar = randomBytes(24 * 1024 * 1024);
   fs.writeFileSync(path.join(web, '..', 'build', 'uji.bin'), besar);
   d.kejadian.length = 0;
+  harap('yang dipilih ditinjau dulu', await pilihBerkas(p, '#pilih', [path.join(web, '..', 'build', 'uji.bin'), kecil]));
+  await tunggu(300);
+  harap('belum terkirim sebelum disetujui', !d.kejadian.some((k) => k.event === 'berkas'), d.kejadian);
   const t0 = Date.now();
-  await p.kirim('DOM.enable');
-  const { result: akar } = await p.kirim('DOM.getDocument');
-  const { result: pilih } = await p.kirim('DOM.querySelector', { nodeId: akar.root.nodeId, selector: '#pilih' });
-  await p.kirim('DOM.setFileInputFiles', { nodeId: pilih.nodeId, files: [path.join(web, '..', 'build', 'uji.bin'), kecil] });
+  await setujuiKirim(p);
   const satu = await d.sampai((k) => k.event === 'berkas' && k.state === 'diterima' && k.nama === 'uji.bin', 30000);
   const ms = Date.now() - t0;
   harap('24 MB dari halaman sampai utuh', satu && sha(fs.readFileSync(satu.path)) === sha(besar), `${(besar.length / 1e6 / (ms / 1000)).toFixed(0)} MB/s`);
@@ -160,12 +170,32 @@ try {
   await d.sampai((k) => k.event === 'ready');
   const i = await peramban.halaman(`http://127.0.0.1:${port}/#k=${kode()}`, AWAL);
   harap('halaman iPad tersambung', await i.sampai('ready && overlay.hidden', 20000), await i.nilai('$("status").textContent'));
-  await i.nilai(`berkas.tambah([new File([new Uint8Array(700000).fill(7)], 'coretan.png')])`);
+  const foto = path.join(rumah, 'coretan.png');
+  fs.writeFileSync(foto, FOTO);
+  harap('foto yang dipilih di iPad ditinjau dulu', await pilihBerkas(i, '#pilih-berkas', [foto]));
+  harap('dengan gambar kecilnya', await i.sampai(`!!document.querySelector('dialog .berkas-kecil canvas')`, 5000)
+    && await i.nilai(`[...document.querySelector('dialog canvas').getContext('2d').getImageData(44, 44, 1, 1).data].join()`) === '32,192,96,255',
+    await i.nilai(`document.querySelector('dialog')?.innerHTML`));
+  await i.nilai(`document.querySelector('dialog .berkas-tombol button').click(); true`);
+  await tunggu(400);
+  harap('batal berarti tidak dikirim', !d.kejadian.some((k) => k.event === 'berkas') && await i.nilai('!document.querySelector("dialog") && !berkas.antre.length'));
+  await pilihBerkas(i, '#pilih-berkas', [foto]);
+  await setujuiKirim(i);
   const c = await d.sampai((k) => k.event === 'berkas' && k.state === 'diterima');
-  harap('berkas dari iPad tersimpan', c && fs.readFileSync(c.path).equals(Buffer.alloc(700000, 7)), c?.nama);
+  harap('berkas dari iPad tersimpan', c && fs.readFileSync(c.path).equals(FOTO), c?.nama);
   d.panel('KirimBerkas', kecil);
   harap('berkas dari laptop sampai di iPad', await i.sampai('document.querySelector("#kiriman a")?.download.startsWith("catatan")'));
   harap('isinya juga utuh di iPad', await i.nilai(SIDIK_BLOB) === sha(Buffer.from('halo HP')));
+  await i.nilai(`document.querySelector('#kiriman .berkas-ket button').click(); true`);
+  harap('bisa dibaca dulu sebelum disimpan', await i.sampai(`document.querySelector('dialog.berkas-lihat pre')?.textContent === 'halo HP'`, 5000));
+  await i.nilai(`document.querySelector('dialog .berkas-tombol button').click(); true`);
+  harap('lalu dibuang', await i.sampai(`!document.querySelector('dialog') && !document.querySelector('#kiriman a')`, 5000));
+  d.panel('KirimBerkas', foto);
+  await i.sampai('document.querySelector("#kiriman a")?.download === "coretan.png"');
+  await i.nilai(`document.querySelector('#kiriman .berkas-ket button').click(); true`);
+  harap('fotonya tampil sebelum disimpan', await i.sampai(`document.querySelector('dialog.berkas-lihat img')?.naturalWidth === 64`, 5000), await i.nilai(`document.querySelector('dialog')?.innerText`));
+  harap('tombol simpannya menunjuk berkas itu', await i.nilai(`document.querySelector('dialog a.utama').download`) === 'coretan.png');
+  await i.nilai(`document.querySelector('dialog .tutup').click(); true`);
   harap('tidak ada galat di halaman iPad', i.catatan.length === 0, i.catatan);
   await i.tutup();
   harap('share berhenti rapi', await d.berhenti() === 0, d.p.exitCode);

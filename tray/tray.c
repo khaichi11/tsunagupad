@@ -38,13 +38,13 @@ enum {
     ID_TOGGLE = 100, ID_MODE_SHARE, ID_MODE_RECEIVE, ID_SECOND, ID_FULLSCREEN, ID_SHOW_PANEL,
     ID_COPY, ID_RESET_TOKEN, ID_LUPAKAN, ID_HOTSPOT, ID_HOTSPOT_CONFIG, ID_BOOT, ID_AUTOSTART, ID_EXIT,
     ID_SETTINGS, ID_KIRIM, ID_JENDELA, ID_QR_LAIN, ID_AUTO_TERIMA, ID_LANGKAH_WIFI, ID_LANGKAH_BUKA,
-    ID_BUKA_LAYAR, ID_BUKA_KUALITAS, ID_BUKA_TULISAN, ID_BUKA_LAIN,
+    ID_BUKA_LAYAR, ID_BUKA_KUALITAS, ID_BUKA_TULISAN, ID_BUKA_LAIN, ID_TINJAU, ID_TINJAU_DULU,
     ID_MONITOR_PRIMARY = 300, ID_MONITOR_BASE = 301,
     ID_SIZE_BASE = 400, ID_SCALE_BASE = 420, ID_QUALITY_BASE = 440,
     ID_HOTSPOT_SAVE = 500, ID_HOTSPOT_CANCEL,
 };
 
-enum { TIMER_POLL = 1, TIMER_ULANG, TIMER_COPY, TIMER_DISPLAY, TIMER_PROMOTE, TIMER_BERKAS };
+enum { TIMER_POLL = 1, TIMER_ULANG, TIMER_COPY, TIMER_DISPLAY, TIMER_PROMOTE, TIMER_BERKAS, TIMER_DEPAN };
 #define HOTKEY_PANEL 1
 
 /* Setiap pilihan ditulis dengan akibatnya, bukan hanya namanya; sama dengan panel GNOME. */
@@ -73,6 +73,7 @@ typedef struct {
     char *quality;
     gboolean fullscreen;
     gboolean auto_receive;  /* siap menerima HP dan Jetson sejak masuk Windows */
+    gboolean tinjau;        /* berkas yang masuk ditahan sampai ditinjau */
 } Config;
 
 typedef struct {
@@ -114,6 +115,7 @@ static char *ipad_lewat;
 static int ipad_fps;
 static char *last_client;
 static gboolean panel_wanted;
+static int menunggu;            /* berkas masuk yang belum ditinjau */
 
 /* kemampuan */
 static gboolean caps_second, caps_service, caps_known;
@@ -176,6 +178,7 @@ static void config_load(void)
     config.second = FALSE;
     config.fullscreen = FALSE;
     config.auto_receive = FALSE;
+    config.tinjau = TRUE;
 
     char *path = config_path();
     JsonParser *p = json_parser_new();
@@ -196,6 +199,7 @@ static void config_load(void)
         config.second = json_object_get_boolean_member_with_default(o, "second", FALSE);
         config.fullscreen = json_object_get_boolean_member_with_default(o, "fullscreen", FALSE);
         config.auto_receive = json_object_get_boolean_member_with_default(o, "autoReceive", FALSE);
+        config.tinjau = json_object_get_boolean_member_with_default(o, "tinjau", TRUE);
     }
     g_object_unref(p);
     g_free(path);
@@ -224,6 +228,8 @@ static void config_save(void)
     json_builder_add_boolean_value(b, config.fullscreen);
     json_builder_set_member_name(b, "autoReceive");
     json_builder_add_boolean_value(b, config.auto_receive);
+    json_builder_set_member_name(b, "tinjau");
+    json_builder_add_boolean_value(b, config.tinjau);
     json_builder_set_member_name(b, "tuning");
     json_builder_add_int_value(b, 2);
     json_builder_end_object(b);
@@ -452,7 +458,9 @@ static void task_run(TaskKind kind, const char *arg, const char *arg2, const cha
 
 /* ---------- notifikasi dan ikon ---------- */
 
-static char *kabar_path;    /* berkas yang dibuka bila pemberitahuan terakhir diklik */
+/* Yang dibuka bila pemberitahuan terakhir diklik: folder berkas itu, peninjau, atau panel. */
+static char *kabar_path;
+static gboolean kabar_tinjau;
 
 static void isi_teks(wchar_t *ke, gsize n, const char *teks)
 {
@@ -470,6 +478,7 @@ static void isi_teks(wchar_t *ke, gsize n, const char *teks)
 static void kabari(const char *judul, const char *isi, const char *path)
 {
     set_str(&kabar_path, path);
+    kabar_tinjau = FALSE;
     NOTIFYICONDATAW n = nid;
     n.uFlags = NIF_INFO;
     n.dwInfoFlags = NIIF_INFO;
@@ -492,22 +501,18 @@ static void notify(const char *message)
 }
 
 /* Kiriman beruntun (puluhan foto) cukup satu pemberitahuan. */
-static struct {
+typedef struct {
     guint jumlah;
     char *nama, *path, *dari;
-} masuk, keluar;
+} Kumpulan;
+static Kumpulan masuk, keluar, ditahan;
 
-static void berkas_catat(gboolean diterima, const char *nama, const char *path, const char *dari)
+static void berkas_catat(Kumpulan *k, const char *nama, const char *path, const char *dari)
 {
-    if (diterima) {
-        masuk.jumlah++;
-        set_str(&masuk.nama, nama);
-        set_str(&masuk.path, path);
-        set_str(&masuk.dari, dari);
-    } else {
-        keluar.jumlah++;
-        set_str(&keluar.nama, nama);
-    }
+    k->jumlah++;
+    set_str(&k->nama, nama);
+    set_str(&k->path, path);
+    set_str(&k->dari, dari);
     SetTimer(main_hwnd, TIMER_BERKAS, 900, NULL);
 }
 
@@ -534,6 +539,28 @@ static void berkas_kabari(void)
         g_free(isi);
         masuk.jumlah = 0;
     }
+    if (ditahan.jumlah) {
+        char *judul = ditahan.jumlah == 1 ? g_strdup("Berkas menunggu ditinjau")
+                                          : g_strdup_printf("%u berkas menunggu ditinjau", ditahan.jumlah);
+        char *asal = *ditahan.dari ? g_strdup_printf("Dari %s: ", ditahan.dari) : g_strdup("");
+        char *lain = ditahan.jumlah == 1 ? g_strdup("") : g_strdup_printf(" dan %u lainnya", ditahan.jumlah - 1);
+        char *isi = g_strdup_printf("%s%s%s\nKlik untuk meninjaunya.", asal, ditahan.nama, lain);
+        kabari(judul, isi, NULL);
+        kabar_tinjau = TRUE;
+        g_free(judul);
+        g_free(asal);
+        g_free(lain);
+        g_free(isi);
+        ditahan.jumlah = 0;
+    }
+}
+
+/* Semua yang masuk sudah ditinjau: ajakan meninjaunya tidak berlaku lagi. */
+static void berkas_beres(void)
+{
+    ditahan.jumlah = 0;
+    if (kabar_tinjau)
+        kabari("", "", NULL);
 }
 
 /* Membuka folder di File Explorer dengan berkasnya terpilih. */
@@ -813,6 +840,45 @@ static void kirim_ke_anak(const char *line)
     WriteFile(child_in, line, (DWORD) strlen(line), &n, NULL);
 }
 
+/* Jendela yang dibuka program dari belakang hanya berkedip di taskbar. Yang diminta pengguna
+ * dari sini dibawa ke depan begitu ada. */
+static char **depan_judul;
+static int depan_sisa;
+
+static void ke_depan(const char *judul, const char *atau)
+{
+    const char *cari[] = { judul && *judul ? judul : atau, atau, NULL };
+    g_strfreev(depan_judul);
+    depan_judul = g_strdupv((char **) cari);
+    depan_sisa = 50;
+    AllowSetForegroundWindow(ASFW_ANY);
+    SetTimer(main_hwnd, TIMER_DEPAN, 150, NULL);
+}
+
+static void depan_cari(void)
+{
+    HWND h = NULL;
+    for (char **j = depan_judul; *j && !h; j++) {
+        wchar_t *w = W(*j);
+        h = FindWindowW(NULL, w);
+        g_free(w);
+    }
+    if (!h && --depan_sisa > 0)
+        return;
+    KillTimer(main_hwnd, TIMER_DEPAN);
+    if (!h)
+        return;
+    if (IsIconic(h))
+        ShowWindow(h, SW_RESTORE);
+    SetForegroundWindow(h);
+}
+
+static void tinjau(void)
+{
+    kirim_ke_anak("tinjau\n");
+    ke_depan("Tinjau berkas", "Review files");
+}
+
 typedef struct {
     char *perintah, *judul, *teks;
 } Tanya;
@@ -1042,6 +1108,8 @@ static void sumber_lupa(void)
     set_str(&airplay_lewat, NULL);
     set_str(&ipad_lewat, NULL);
     ipad_fps = 0;
+    menunggu = 0;
+    berkas_beres();
     tanya_kosongkan();
 }
 
@@ -1296,6 +1364,8 @@ static void start(void)
         if (config.fullscreen)
             g_ptr_array_add(args, "--fullscreen");
     }
+    if (config.tinjau)
+        g_ptr_array_add(args, "--review");
     g_strfreev(urls);
     urls = NULL;
     g_clear_pointer(&urls_jalur, g_strfreev);
@@ -1378,11 +1448,19 @@ static void on_child_line(const char *line)
         } else if (g_str_equal(ev, "jetson")) {
             set_str(&jetson_state, g_str_equal(state, "dicabut") ? NULL : state);
         } else if (g_str_equal(ev, "berkas")) {
-            if (g_str_equal(state, "diterima"))
-                berkas_catat(TRUE, nama, json_object_get_string_member_with_default(o, "path", ""),
-                             json_object_get_string_member_with_default(o, "dari", ""));
+            const char *dari = json_object_get_string_member_with_default(o, "dari", "");
+            const char *jumlah = json_object_get_string_member_with_default(o, "jumlah", NULL);
+            if (jumlah) {
+                menunggu = atoi(jumlah);
+                if (!menunggu)
+                    berkas_beres();
+            }
+            if (g_str_equal(state, "ditahan"))
+                berkas_catat(&ditahan, nama, NULL, dari);
+            else if (g_str_equal(state, "diterima"))
+                berkas_catat(&masuk, nama, json_object_get_string_member_with_default(o, "path", ""), dari);
             else if (g_str_equal(state, "terkirim"))
-                berkas_catat(FALSE, nama, NULL, NULL);
+                berkas_catat(&keluar, nama, NULL, NULL);
             else if (g_str_equal(state, "gagal"))
                 notify(*message ? message : "Berkas gagal dikirim.");
             else if (g_str_equal(state, "menawarkan")) {
@@ -2005,6 +2083,12 @@ static void build_rows(void)
         }
     }
 
+    if (child && menunggu) {
+        char *t = g_strdup_printf("Tinjau %d berkas yang masuk…", menunggu);
+        add_row(ROW_ACTION, ID_TINJAU, t, NULL, FALSE, TRUE);
+        g_free(t);
+    }
+
     /* Cara menyambung: satu kode QR dan petunjuknya, untuk kedua arah. */
     gboolean siap = child_kind && qr_rows && *qr_rows;
     gboolean wifi = hotspot_active && !hotspot_busy && hotspot_qr && *hotspot_qr;
@@ -2097,6 +2181,8 @@ static void build_rows(void)
         if (!share)
             add_row(ROW_TOGGLE, ID_AUTO_TERIMA, "Siap sejak masuk Windows", "Perangkat yang tersambung langsung tampil",
                     config.auto_receive, TRUE);
+        add_row(ROW_TOGGLE, ID_TINJAU_DULU, "Tinjau berkas sebelum disimpan", "Yang masuk diisolasi sampai Anda memilihnya",
+                config.tinjau, TRUE);
         if (caps_service)
             add_row(ROW_TOGGLE, ID_BOOT, "iPad aktif di sesi berikutnya", "Termasuk layar login Windows",
                     service_enabled, TRUE);
@@ -3048,6 +3134,15 @@ static void on_command(UINT id)
         kirim_pilih();
     } else if (id == ID_JENDELA) {
         kirim_ke_anak("jendela\n");
+        ke_depan(hp_nama, "Jetson");
+    } else if (id == ID_TINJAU || (id == ID_TINJAU_DULU && config.tinjau && menunggu)) {
+        /* Dimatikan selagi masih ada yang ditahan: yang itu ditinjau dulu. */
+        tinjau();
+    } else if (id == ID_TINJAU_DULU) {
+        config.tinjau = !config.tinjau;
+        config_save();
+        if (child)
+            restart();
     } else if (id == ID_QR_LAIN) {
         alamat_berikutnya();
     } else if (id == ID_COPY) {
@@ -3104,7 +3199,9 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             else
                 show_panel();
         } else if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
-            if (kabar_path)
+            if (kabar_tinjau)
+                tinjau();
+            else if (kabar_path)
                 berkas_tampilkan(kabar_path);
             else
                 show_panel();
@@ -3162,6 +3259,8 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         } else if (wp == TIMER_BERKAS) {
             KillTimer(h, TIMER_BERKAS);
             berkas_kabari();
+        } else if (wp == TIMER_DEPAN) {
+            depan_cari();
         } else if (wp == TIMER_COPY) {
             KillTimer(h, TIMER_COPY);
             copied = FALSE;

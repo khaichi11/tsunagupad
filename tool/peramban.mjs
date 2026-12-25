@@ -88,6 +88,16 @@ export async function halamanTerbuka(port, teks, ms = 20000) {
   return null;
 }
 
+/* Seperti pengguna yang memilih berkas: tinjauannya muncul dulu, dan baru dikirim sesudah disetujui. */
+export async function pilihBerkas(h, pemilih, files) {
+  await h.kirim('DOM.enable');
+  const { result: akar } = await h.kirim('DOM.getDocument');
+  const { result: e } = await h.kirim('DOM.querySelector', { nodeId: akar.root.nodeId, selector: pemilih });
+  await h.kirim('DOM.setFileInputFiles', { nodeId: e.nodeId, files });
+  return await h.sampai('!!document.querySelector("dialog.kirim-dulu[open]")', 5000);
+}
+export const setujuiKirim = (h) => h.nilai(`document.querySelector('dialog.kirim-dulu .utama').click(); true`);
+
 export async function bukaPeramban(argumen = []) {
   const profil = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-uji-'));
   const proses = spawn(cariPeramban(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`,

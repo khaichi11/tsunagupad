@@ -273,12 +273,23 @@ dengan HP sungguhan.
   sedang tersambung lewat aplikasi Tsunagu-Pad, pilih saja **Kirim ke laptop**.
 - **Dari laptop:** **Kirim berkas…** di panel, atau `tsunagupad send BERKAS…`.
 
-Kiriman pertama dari sebuah perangkat selalu ditanyakan dulu. Berkasnya disimpan
-di `Unduhan/Tsunagu-Pad`. Bila Wi-Fi hilang sebentar di tengah kiriman, aplikasi
-dan halaman Tsunagu-Pad mengirim lagi berkas yang belum selesai; kiriman dari
-laptop dilaporkan gagal dan perlu dikirim lagi. AirDrop dan Quick Share sendiri
-tidak bisa dipakai: Apple dan Google tidak menyediakan cara resmi untuk Linux
-maupun, bagi AirDrop, Windows.
+**Ditinjau sebelum dikirim.** Di iPad, HP, dan komputer lain, yang Anda pilih
+ditunjukkan dulu dengan gambar kecil, nama, dan ukurannya, lalu baru dikirim
+sesudah **Kirim** ditekan.
+
+**Ditinjau sebelum disimpan.** Berkas yang sampai di laptop tidak langsung masuk
+ke folder Unduhan. Ia ditahan dulu di tempat terpisah, dan panel memberi tahu
+berapa yang menunggu. Klik pemberitahuannya, lihat isinya, lalu pilih **Simpan**
+atau **Buang**. Program, berkas yang isinya tidak sesuai namanya, dan dokumen
+yang membawa makro ditandai. Yang disimpan masuk ke `Unduhan/Tsunagu-Pad`. Kalau
+tidak perlu, matikan **Tinjau berkas sebelum disimpan** di bagian **Lainnya**.
+Cara isolasinya ada di [Keamanan](#keamanan).
+
+Kiriman pertama dari sebuah perangkat selalu ditanyakan dulu. Bila Wi-Fi hilang
+sebentar di tengah kiriman, aplikasi dan halaman Tsunagu-Pad mengirim lagi berkas
+yang belum selesai; kiriman dari laptop dilaporkan gagal dan perlu dikirim lagi.
+AirDrop dan Quick Share sendiri tidak bisa dipakai: Apple dan Google tidak
+menyediakan cara resmi untuk Linux maupun, bagi AirDrop, Windows.
 
 ### Jetson lewat kabel USB-C
 
@@ -654,9 +665,17 @@ Perlindungan yang sama berlaku di Ubuntu dan Windows.
 - **Anda melihat siapa yang menyambung.** Panel (GNOME maupun Windows) memberi
   notifikasi berisi alamat setiap perangkat baru yang memegang kendali, dan
   **Buat kode akses baru** langsung mencabut kode lama.
-- **Berkas yang datang hanya disimpan**, tidak pernah dibuka, dan nama berkasnya
-  tidak bisa keluar dari folder unduhan. Kiriman LocalSend dari perangkat baru
-  menunggu persetujuan Anda.
+- **Berkas yang datang ditahan dulu.** Di folder penahanan namanya diacak,
+  akhirannya dibuang, dan hanya pemilik akun yang bisa membacanya, jadi tidak ada
+  yang bisa dijalankan dengan klik ganda. Isinya ditampilkan di jendela browser
+  tersendiri, di dalam kurungan (*sandbox*) browser itu, dan jendelanya hanya bisa
+  menghubungi Tsunagu-Pad. Bila ClamAV terpasang di Ubuntu, berkasnya sekalian
+  dipindai; di Windows antivirus yang terpasang memeriksanya saat disimpan. Ini
+  mempersempit jalan masuk malware, tetapi bukan jaminan: jangan simpan berkas dari
+  orang yang tidak Anda kenal.
+- **Yang disimpan tidak pernah dibuka sendiri**, dan nama berkasnya tidak bisa
+  keluar dari folder unduhan. Kiriman LocalSend dari perangkat baru menunggu
+  persetujuan Anda.
 - **HP dan jendelanya.** Gambar HP hanya dilihat jendela yang dibuka program ini
   di komputer ini sendiri, dengan karcis sekali pakai. HP yang mencari laptop
   hanya dijawab bila bisa membuktikan kode aksesnya.

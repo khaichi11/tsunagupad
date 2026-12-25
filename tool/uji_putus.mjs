@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bersihkan, izinkan, jalankan, kode, perantara, rumah } from './daemon.mjs';
 import { hex, hpJaringan, kirimSebagian, rahasia, sidik } from './hp_tiruan.mjs';
-import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
+import { bukaPeramban, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
 const program = process.argv[2];
 const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
@@ -55,10 +55,8 @@ try {
       lewat.bekukan(true);
       setTimeout(() => lewat.pulih(), 12000);
     });
-    await p.kirim('DOM.enable');
-    const { result: akar } = await p.kirim('DOM.getDocument');
-    const { result: pilih } = await p.kirim('DOM.querySelector', { nodeId: akar.root.nodeId, selector: '#pilih' });
-    await p.kirim('DOM.setFileInputFiles', { nodeId: pilih.nodeId, files: [asal] });
+    await pilihBerkas(p, '#pilih', [asal]);
+    await setujuiKirim(p);
     const masuk = await d.sampai((k) => k.event === 'berkas' && k.state === 'diterima', 40000);
     harap('unggahan yang terputus dilanjutkan sendiri dan sampai utuh', beku && masuk && sha(fs.readFileSync(masuk.path)) === sha(isi),
       `${Date.now() - beku} ms, ${await p.nilai('$("status").textContent')}`);

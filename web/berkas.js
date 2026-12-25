@@ -20,9 +20,23 @@ const TsunaguBerkas = (() => {
     mp4: 'video/mp4', mov: 'video/quicktime', pdf: 'application/pdf', txt: 'text/plain',
   };
 
+  const KATA = {
+    en: {
+      simpan: 'Save', antre: 'Waiting', gagal: 'Failed', ditinjau: 'Sent, waiting for review', lihat: 'Preview',
+      satu: 'Send 1 file?', banyak: 'Send {n} files?', kirim: 'Send', batal: 'Cancel', jangan: 'Do not send {nama}',
+      buang: 'Discard', tutup: 'Close', polos: 'No preview for this kind of file.',
+    },
+    id: {
+      simpan: 'Simpan', antre: 'Menunggu', gagal: 'Gagal', ditinjau: 'Terkirim, menunggu ditinjau', lihat: 'Lihat',
+      satu: 'Kirim 1 berkas?', banyak: 'Kirim {n} berkas?', kirim: 'Kirim', batal: 'Batal', jangan: 'Jangan kirim {nama}',
+      buang: 'Buang', tutup: 'Tutup', polos: 'Jenis berkas ini tidak bisa dilihat di sini.',
+    },
+  };
+  const kata = () => KATA[document.documentElement.lang] ?? KATA.en;
+
   class Berkas {
     /* kirim(Uint8Array): pesan lengkap diawali 'F'. berubah(item): tampilannya perlu digambar ulang.
-     * item = { nama, ukuran, jalan, masuk, keadaan: antre|jalan|selesai|gagal, sebab, url } */
+     * item = { nama, ukuran, jalan, masuk, keadaan: antre|jalan|selesai|gagal, sebab, isi, ditinjau } */
     constructor(kirim, berubah) {
       this.kirim = kirim;
       this.berubah = berubah;
@@ -77,6 +91,8 @@ const TsunaguBerkas = (() => {
           this.berubah(it);
         } else {
           it.akhir = op === SELESAI ? '' : dec.decode(isi) || 'Ditolak';
+          /* Di sana berkasnya ditahan dulu sampai pemiliknya memilih menyimpan. */
+          if (op === SELESAI) try { it.ditinjau = JSON.parse(dec.decode(isi)).ditinjau === true; } catch { /* versi lama */ }
         }
         it.bangun?.();
         return;
@@ -112,8 +128,7 @@ const TsunaguBerkas = (() => {
         this.#akhiri(it, 'gagal', '');
         return;
       }
-      const akhiran = it.nama.split('.').pop().toLowerCase();
-      it.url = URL.createObjectURL(new Blob(it.bagian, { type: JENIS[akhiran] || 'application/octet-stream' }));
+      it.isi = new Blob(it.bagian, { type: jenis(it.nama) || 'application/octet-stream' });
       it.bagian = null;
       this.#json(SELESAI, id, { nama: it.nama });
       this.#akhiri(it, 'selesai', '');
@@ -206,6 +221,14 @@ const TsunaguBerkas = (() => {
     }
   }
 
+  const jenis = (nama) => JENIS[nama.split('.').pop().toLowerCase()] || '';
+
+  function elemen(nama, sifat = {}, ...isi) {
+    const e = Object.assign(document.createElement(nama), sifat);
+    e.append(...isi);
+    return e;
+  }
+
   function ukuran(n) {
     const s = ['B', 'KB', 'MB', 'GB'];
     let i = 0;
@@ -213,24 +236,104 @@ const TsunaguBerkas = (() => {
     return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${s[i]}`;
   }
 
-  /* Daftar kiriman di dalam elemen <ul>; kata() = { simpan, antre, gagal }. */
-  function daftar(wadah, kata) {
+  /* Gambar kecil di depan nama; yang bukan gambar cukup jenisnya. Diperkecil satu per satu:
+   * puluhan foto yang dibuka utuh sekaligus menghabiskan memori iPad. */
+  let giliran = Promise.resolve();
+  function kecil(isi, nama) {
+    const k = elemen('canvas', { width: 88, height: 88 });
+    const e = elemen('span', { className: 'berkas-kecil', textContent: nama.includes('.') ? nama.split('.').pop().slice(0, 4).toUpperCase() : '' });
+    if (jenis(nama).startsWith('image/')) giliran = giliran.then(async () => {
+      const g = await createImageBitmap(isi, { resizeHeight: 176, resizeQuality: 'medium' }).catch(() => createImageBitmap(isi));
+      const s = Math.min(g.width, g.height);
+      k.getContext('2d').drawImage(g, (g.width - s) / 2, (g.height - s) / 2, s, s, 0, 0, 88, 88);
+      g.close();
+      e.replaceChildren(k);
+    }).catch(() => { /* bukan gambar yang bisa dibuka peramban ini */ });
+    return e;
+  }
+
+  const dialogAda = typeof HTMLDialogElement !== 'undefined';
+  function dialog(kelas, ...isi) {
+    const d = elemen('dialog', { className: `berkas-dialog ${kelas}` }, ...isi);
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });      // di luar kotaknya
+    d.addEventListener('close', () => d.remove(), { once: true });
+    /* Halaman di belakangnya mengirim ketikan dan sentuhan ke laptop. */
+    for (const n of ['keydown', 'keyup', 'keypress', 'pointerdown', 'pointermove', 'pointerup', 'wheel', 'touchstart', 'touchmove', 'touchend'])
+      d.addEventListener(n, (e) => e.stopPropagation());
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+
+  /* Yang dipilih ditunjukkan dulu dan bisa dikurangi; hasilnya yang jadi dikirim. */
+  function pilihDulu(files) {
+    let sisa = [...files];
+    if (!sisa.length || !dialogAda) return Promise.resolve(sisa);
+    const k = kata();
+    return new Promise((ok) => {
+      const judul = elemen('h2'), jumlah = elemen('p'), ul = elemen('ul');
+      const batal = elemen('button', { type: 'button', textContent: k.batal }), kirim = elemen('button', { type: 'button', className: 'utama', textContent: k.kirim });
+      const d = dialog('kirim-dulu', judul, ul, jumlah, elemen('div', { className: 'berkas-tombol' }, batal, kirim));
+      const hitung = () => {
+        judul.textContent = sisa.length === 1 ? k.satu : k.banyak.replace('{n}', sisa.length);
+        jumlah.textContent = ukuran(sisa.reduce((a, f) => a + f.size, 0));
+        if (!sisa.length) d.close();
+      };
+      for (const f of sisa) {
+        const buang = elemen('button', { type: 'button', textContent: '✕', ariaLabel: k.jangan.replace('{nama}', f.name) });
+        const li = elemen('li', {}, kecil(f, f.name), elemen('span', { className: 'berkas-nama', textContent: f.name }),
+          elemen('span', { className: 'berkas-ket', textContent: ukuran(f.size) }), buang);
+        buang.addEventListener('click', () => { sisa = sisa.filter((x) => x !== f); li.remove(); hitung(); });
+        ul.append(li);
+      }
+      let jadi = false;
+      batal.addEventListener('click', () => d.close());
+      kirim.addEventListener('click', () => { jadi = true; d.close(); });
+      d.addEventListener('close', () => ok(jadi ? sisa : []), { once: true });
+      hitung();
+      kirim.focus();
+    });
+  }
+
+  /* Berkas yang datang dilihat dulu sebelum disimpan; isinya tidak pernah dijalankan. */
+  async function lihat(it, simpan, buang) {
+    const k = kata(), macam = jenis(it.nama), url = URL.createObjectURL(it.isi);
+    const polos = () => elemen('p', { textContent: k.polos });
+    const isi = elemen('div', { className: 'berkas-isi' });
+    const tampil = macam.startsWith('image/') ? elemen('img', { alt: it.nama, src: url }) : macam.startsWith('video/')
+      ? elemen('video', { controls: true, playsInline: true, src: url }) : macam.startsWith('text/')
+        ? elemen('pre', { textContent: await it.isi.slice(0, 64 * 1024).text() }) : polos();
+    tampil.addEventListener('error', () => isi.replaceChildren(polos()));
+    isi.append(tampil);
+    const b = elemen('button', { type: 'button', textContent: k.buang }), s = simpan(k.simpan), t = elemen('button', { type: 'button', textContent: '✕', className: 'tutup', ariaLabel: k.tutup });
+    s.classList.add('utama');
+    const d = dialog('berkas-lihat', elemen('h2', { textContent: it.nama }), t, isi, elemen('div', { className: 'berkas-tombol' }, b, s));
+    for (const x of [b, s, t]) x.addEventListener('click', () => d.close());
+    b.addEventListener('click', buang);
+    d.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
+  }
+
+  /* Daftar kiriman di dalam elemen <ul>. */
+  function daftar(wadah) {
     const baris = new Map();
-    const buang = (it, ms) => setTimeout(() => {
+    const hapus = (it) => {
       baris.get(it)?.li.remove();
       baris.delete(it);
       if (it.url) URL.revokeObjectURL(it.url);
-    }, ms);
+    };
+    const nanti = (it, ms) => setTimeout(hapus, ms, it);
+    const simpan = (it) => (teks) => {
+      it.url ??= URL.createObjectURL(it.isi);
+      const a = elemen('a', { href: it.url, download: it.nama, textContent: teks });
+      a.addEventListener('click', () => nanti(it, 60000), { once: true });
+      return a;
+    };
     return (it) => {
       let b = baris.get(it);
       if (!b) {
-        b = { li: document.createElement('li'), nama: document.createElement('span'), ket: document.createElement('span'),
-          garis: document.createElement('progress') };
-        b.nama.className = 'berkas-nama';
-        b.ket.className = 'berkas-ket';
-        b.garis.max = 1;
-        b.nama.textContent = it.nama;
-        b.li.append(b.nama, b.ket, b.garis);
+        b = { nama: elemen('span', { className: 'berkas-nama', textContent: it.nama }), ket: elemen('span', { className: 'berkas-ket' }),
+          garis: elemen('progress', { max: 1 }) };
+        b.li = elemen('li', {}, b.nama, b.ket, b.garis);
         wadah.prepend(b.li);
         baris.set(it, b);
       }
@@ -238,21 +341,18 @@ const TsunaguBerkas = (() => {
       b.garis.hidden = it.keadaan !== 'jalan';
       b.garis.value = it.ukuran ? it.jalan / it.ukuran : 0;
       b.li.dataset.keadaan = it.keadaan;
-      if (it.keadaan === 'selesai' && it.url) {
-        const a = document.createElement('a');
-        a.href = it.url;
-        a.download = it.nama;
-        a.textContent = k.simpan;
-        a.addEventListener('click', () => buang(it, 60000), { once: true });
-        b.ket.replaceChildren(a);
+      if (it.keadaan === 'selesai' && it.isi) {
+        const l = elemen('button', { type: 'button', textContent: k.lihat });
+        l.addEventListener('click', () => lihat(it, simpan(it), () => hapus(it)));
+        b.ket.replaceChildren(...(dialogAda ? [l] : []), simpan(it)(k.simpan));
         return;
       }
-      b.ket.textContent = it.keadaan === 'selesai' ? '✓' : it.keadaan === 'gagal' ? it.sebab || k.gagal
+      b.ket.textContent = it.keadaan === 'selesai' ? it.ditinjau ? k.ditinjau : '✓' : it.keadaan === 'gagal' ? it.sebab || k.gagal
         : it.keadaan === 'antre' ? k.antre : `${ukuran(it.jalan)} / ${ukuran(it.ukuran)}`;
-      if (it.keadaan === 'selesai') buang(it, 5000);
-      else if (it.keadaan === 'gagal') buang(it, 20000);
+      if (it.keadaan === 'selesai') nanti(it, it.ditinjau ? 8000 : 5000);
+      else if (it.keadaan === 'gagal') nanti(it, 20000);
     };
   }
 
-  return { Berkas, daftar, ukuran };
+  return { Berkas, daftar, pilihDulu, ukuran };
 })();

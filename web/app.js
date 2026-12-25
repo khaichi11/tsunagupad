@@ -49,9 +49,6 @@ const STRINGS = {
     reconnect: 'Reconnect',
     shortcuts: 'Shortcuts',
     files: 'Send files',
-    file_save: 'Save',
-    file_wait: 'Waiting',
-    file_failed: 'Failed',
     tagline: 'REMOTE DISPLAY',
     touch_mouse: 'Touch: Mouse',
     touch_scroll: 'Touch: Scroll',
@@ -87,9 +84,6 @@ const STRINGS = {
     reconnect: 'Sambung ulang',
     shortcuts: 'Pintasan',
     files: 'Kirim berkas',
-    file_save: 'Simpan',
-    file_wait: 'Menunggu',
-    file_failed: 'Gagal',
     tagline: 'LAYAR JARAK JAUH',
     touch_mouse: 'Sentuh: Mouse',
     touch_scroll: 'Sentuh: Gulir',
@@ -220,7 +214,7 @@ function send(msg) {
 
 /* Foto dan berkas lewat sambungan yang sama; isinya di web/berkas.js. */
 const berkas = new TsunaguBerkas.Berkas((p) => { if (ready && ws?.readyState === WebSocket.OPEN) ws.send(channel.sealBytes(p)); },
-  TsunaguBerkas.daftar($('kiriman'), () => ({ simpan: t('file_save'), antre: t('file_wait'), gagal: t('file_failed') })));
+  TsunaguBerkas.daftar($('kiriman')));
 
 /* Lewat kabel USB-C, komputernya sendiri yang memberi kode akses: tidak perlu QR. */
 async function kodeDariKabel() {
@@ -900,7 +894,11 @@ $('btn-berkas').addEventListener('click', () => {
   collapseToolbar();
   $('pilih-berkas').click();
 });
-$('pilih-berkas').addEventListener('change', (e) => { berkas.tambah(e.target.files); e.target.value = ''; });
+$('pilih-berkas').addEventListener('change', async (e) => {
+  const dipilih = TsunaguBerkas.pilihDulu(e.target.files);
+  e.target.value = '';
+  berkas.tambah(await dipilih);
+});
 
 $('btn-reconnect').addEventListener('click', () => {
   collapseToolbar();

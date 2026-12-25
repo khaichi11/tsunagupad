@@ -15,14 +15,14 @@ const KATA = ID ? {
   tua: 'Peramban ini belum bisa menampilkan videonya. Pasang Google Chrome atau Edge.',
   usb: 'Tancapkan kabel USB untuk mengendalikan HP dari sini.', kembali: 'Kembali (klik kanan)',
   beranda: 'Beranda (klik tengah)', terkini: 'Aplikasi terkini', kirim: 'Kirim berkas ke HP (atau seret ke sini)',
-  penuh: 'Layar penuh (F11)', simpan: 'Simpan', antre: 'Menunggu', gagal: 'Gagal',
+  penuh: 'Layar penuh (F11)',
   lewat: { usb: 'Kabel USB-C', wifi: 'Wi-Fi', hotspot: 'Hotspot laptop', tailscale: 'Tailscale', komputer: 'Komputer ini' },
 } : {
   sambung: 'Connecting to the phone…', izin: 'Tap "Start" in the permission window on the phone.', putus: 'The phone disconnected.',
   tua: 'This browser cannot show the video yet. Install Google Chrome or Edge.',
   usb: 'Plug in the USB cable to control the phone from here.', kembali: 'Back (right click)',
   beranda: 'Home (middle click)', terkini: 'Recent apps', kirim: 'Send files to the phone (or drop them here)',
-  penuh: 'Full screen (F11)', simpan: 'Save', antre: 'Waiting', gagal: 'Failed',
+  penuh: 'Full screen (F11)',
   lewat: { usb: 'USB-C cable', wifi: 'Wi-Fi', hotspot: 'Laptop hotspot', tailscale: 'Tailscale', komputer: 'This computer' },
 };
 document.documentElement.lang = ID ? 'id' : 'en';
@@ -342,7 +342,7 @@ function lepasSemua() {
 addEventListener('blur', lepasSemua);
 document.addEventListener('paste', (e) => {
   const t = e.clipboardData?.getData('text');
-  if (e.clipboardData?.files.length) berkas.tambah(e.clipboardData.files);
+  if (e.clipboardData?.files.length) kirimBerkas(e.clipboardData.files);
   else if (t) kirim(keadaan.kontrol ? 'X' : 'C', enc.encode(t));
   e.preventDefault();
 });
@@ -359,15 +359,20 @@ $('penuh').addEventListener('click', () => {
 /* ---------- berkas ---------- */
 
 const berkas = new TsunaguBerkas.Berkas((p) => { if (ws?.readyState === WebSocket.OPEN) ws.send(p); },
-  TsunaguBerkas.daftar($('daftar'), () => KATA));
+  TsunaguBerkas.daftar($('daftar')));
+async function kirimBerkas(files) {
+  lepasSemua();
+  berkas.tambah(await TsunaguBerkas.pilihDulu(files));
+  bidang.focus();
+}
 $('kirim').addEventListener('click', () => $('pilih').click());
-$('pilih').addEventListener('change', (e) => { berkas.tambah(e.target.files); e.target.value = ''; bidang.focus(); });
+$('pilih').addEventListener('change', (e) => { kirimBerkas(e.target.files); e.target.value = ''; });
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('tarik'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('tarik'); });
 addEventListener('drop', (e) => {
   e.preventDefault();
   document.body.classList.remove('tarik');
-  berkas.tambah(e.dataTransfer.files);
+  kirimBerkas(e.dataTransfer.files);
 });
 
 sambung();

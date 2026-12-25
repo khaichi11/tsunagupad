@@ -114,19 +114,26 @@ try {
   const id = (coba("content query --uri content://media/external/downloads --projection _id:_display_name").match(/_id=(\d+), _display_name=dari laptop/) || [])[1];
   d.kejadian.length = 0;
   const diterima = () => d.kejadian.filter((k) => k.event === 'berkas' && k.state === 'diterima');
-  const bagikan = () => coba(`am start -W -n ${PAKET}/.Kirim -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/${id} --grant-read-uri-permission`);
-  bagikan();
+  /* Yang dibagikan ditunjukkan dulu dan baru dikirim sesudah tombolnya ditekan. */
+  const KIRIM = /text="(Send|Kirim)"[^>]*package="io\.github\.khaichi11\.tsunagupad"/i;
+  const bagikan = async (siap = () => {}) => {
+    coba(`am start -W -n ${PAKET}/.Kirim -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/${id} --grant-read-uri-permission`);
+    const b = await sampai(() => unsur(KIRIM), 30000);
+    if (!b) return harap('tombol Kirim tampil di HP', false, [fokus(), diterima()]);
+    siap(b);
+    sh(`input tap ${b.tengah}`);
+    return b;
+  };
+  await bagikan(() => harap('yang dibagikan ditunjukkan dulu di HP, belum dikirim', unsur(/text="dari laptop [^"]*\.bin"/) && unsur(/text="5[.,]2[^"]*MB"/) && !d.kejadian.some((k) => k.event === 'berkas'), d.kejadian));
   const balik = await sampai(() => diterima()[0]);
   harap('berkas dari menu Bagikan sampai utuh di laptop', balik && sha(fs.readFileSync(balik.path)) === sha(isi),
     balik ?? [id, tersimpan, coba(`logcat -d -t 2000 | grep -E 'tsunagupad|AndroidRuntime' | tail -25`)]);
-  /* Selagi jendela "Terkirim" yang pertama masih tampak. */
-  bagikan();
+  await bagikan();
   harap('dibagikan lagi langsung: sampai juga', await sampai(() => diterima().length === 2, 10000), diterima());
   for (const [nama, putuskan] of [['terputus', () => jalan.putuskan()], ['hilang tanpa kabar', () => jalan.bekukan()]]) {
     let putus = false;
     d.kejadian.length = 0;
-    jalan.sesudah(2 * 1024 * 1024, () => { putus = true; putuskan(); });
-    bagikan();
+    await bagikan(() => jalan.sesudah(2 * 1024 * 1024, () => { putus = true; putuskan(); }));
     const lanjut = await sampai(() => diterima()[0], 60000);
     harap(`sambungan ${nama} di tengah kiriman: berkasnya tetap sampai utuh`, putus && lanjut && sha(fs.readFileSync(lanjut.path)) === sha(isi), [putus, d.kejadian]);
     harap(`sambungan ${nama}: layarnya kembali tanpa ditanya lagi`, await d.sampai((k) => k.event === 'hp' && k.state === 'tampil', 30000) &&
@@ -201,7 +208,7 @@ try {
   /* ---------- kiriman pertama dari HP yang belum diizinkan, tanpa menampilkan layar ---------- */
   d.panel('LupakanSemua');
   d.kejadian.length = 0;
-  bagikan();
+  await bagikan();
   const tanya = await d.sampai((k) => k.event === 'izin' && k.state !== 'selesai' && k.state !== 'forgotten', 20000);
   harap('kiriman dari HP yang belum dikenal ditanyakan dulu', tanya && !diterima().length, d.kejadian);
   if (tanya) d.panel('Jawab', tanya.sidik ?? tanya.id, true);

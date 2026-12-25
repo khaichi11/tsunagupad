@@ -12,10 +12,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { bersihkan, izinkan, jalankan, port, portJendela, rumah } from './daemon.mjs';
-import { hex, hpJaringan, kirimBerkas, rahasia, sidik } from './hp_tiruan.mjs';
-import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
+import { bersihkan, izinkan, jalankan, kode, port, portJendela, rumah } from './daemon.mjs';
+import { crc, hex, hpJaringan, kirimBerkas, png, rahasia, sidik, u32 } from './hp_tiruan.mjs';
+import { bukaPeramban, halamanTerbuka, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
 const program = process.argv[2], linux = process.platform === 'linux';
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -26,14 +25,6 @@ const alamat = Object.values(os.networkInterfaces()).flat().find((a) => a.family
 /* ---------- berkas contoh ---------- */
 
 const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
-const u32 = (n, besar = false) => { const b = Buffer.alloc(4); if (besar) b.writeUInt32BE(n >>> 0); else b.writeUInt32LE(n >>> 0); return b; };
-const crc = (b) => { let c = -1; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c; };
-function png(w, h, warna) {
-  const potong = (jenis, isi) => Buffer.concat([u32(isi.length, true), Buffer.from(jenis), isi, u32(crc(Buffer.concat([Buffer.from(jenis), isi])), true)]);
-  const baris = Buffer.concat([Buffer.from([0]), ...Array(w).fill(Buffer.from(warna))]);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), potong('IHDR', Buffer.concat([u32(w, true), u32(h, true), Buffer.from([8, 2, 0, 0, 0])])),
-    potong('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(baris)))), potong('IEND', Buffer.alloc(0))]);
-}
 function zip(isi, sandi = false) {
   const badan = [], pusat = [];
   let letak = 0;
@@ -90,7 +81,7 @@ exit $ada
 `, { mode: 0o755 });
 }
 
-let d = null, h = null;
+let d = null, h = null, peramban = null;
 try {
   izinkan(sidik, hex(rahasia));
   const nyala = async (tambahan = {}) => {
@@ -241,10 +232,21 @@ try {
     h = await halamanTerbuka(portJendela, '/tinjau.html');
     harap('jendelanya bisa dibuka lagi', await h?.sampai(`berkas.length === 1 && berkas[0].nama === 'lagi.txt'`));
   }
+
+  /* ---------- pengirim tanpa aplikasi ---------- */
+  peramban = await bukaPeramban();
+  const p = await peramban.halaman(`http://127.0.0.1:${port}/#k=${kode()}`, `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`);
+  await p.sampai('siap');
+  const titipan = path.join(rumah, 'titipan.txt');
+  fs.writeFileSync(titipan, 'titip');
+  await pilihBerkas(p, '#pilih', [titipan]);
+  await setujuiKirim(p);
+  harap('pengirimnya membaca bahwa berkasnya menunggu ditinjau', await p.sampai(`document.querySelector('#daftar .berkas-ket')?.textContent === 'Sent, waiting for review'`, 8000), await p.nilai(`$('daftar').innerText`));
   harap('berhenti rapi lagi', await d.berhenti() === 0, d.p.exitCode);
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
+  await peramban?.tutup();
   await d?.berhenti();
   await bersihkan();
 }

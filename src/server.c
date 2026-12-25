@@ -264,8 +264,8 @@ static void auth_succeeded(const char *addr)
 
 /* ---------- HTTP ---------- */
 
-/* blob = TRUE: halaman ini menampilkan berkas yang sudah ia ambil sendiri (web/tinjau.js). */
-static void security_headers(SoupServerMessage *msg, gboolean blob)
+/* bingkai = TRUE: halaman ini menampilkan PDF yang sudah ia ambil sendiri (web/tinjau.js). */
+static void security_headers(SoupServerMessage *msg, gboolean bingkai)
 {
     SoupMessageHeaders *h = soup_server_message_get_response_headers(msg);
     const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
@@ -274,10 +274,10 @@ static void security_headers(SoupServerMessage *msg, gboolean blob)
     for (const char *p = host; host_ok && *p; p++)
         host_ok = g_ascii_isalnum(*p) || strchr(".-:[]", *p);
     char *csp = g_strdup_printf(
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:%s; "
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
         "media-src 'self' blob:; frame-src %s; connect-src 'self'%s%s; frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'; object-src 'none'",
-        blob ? " blob:" : "", blob ? "blob:" : "'none'", host_ok ? " ws://" : "", host_ok ? host : "");
+        bingkai ? "blob:" : "'none'", host_ok ? " ws://" : "", host_ok ? host : "");
     soup_message_headers_replace(h, "Content-Security-Policy", csp);
     soup_message_headers_replace(h, "X-Content-Type-Options", "nosniff");
     soup_message_headers_replace(h, "X-Frame-Options", "DENY");

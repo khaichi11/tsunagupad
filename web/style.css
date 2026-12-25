@@ -63,7 +63,6 @@ button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
 /* Kiriman foto dan berkas */
 .daftar-berkas { margin: 0; padding: 0; list-style: none; text-align: left; font-size: 14px; }
 .daftar-berkas li { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin-top: 8px; padding: 10px 14px; border-radius: 14px; background: var(--fill); }
-.daftar-berkas a { color: #64b5ff; font-weight: 600; text-decoration: none; }
 .daftar-berkas progress { grid-column: 1 / -1; width: 100%; height: 4px; accent-color: var(--accent); }
 .berkas-nama { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .berkas-ket { color: var(--muted); font-variant-numeric: tabular-nums; }

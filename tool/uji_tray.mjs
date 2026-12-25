@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Uji panel Windows (ikon di samping jam) pada program yang terpasang, dengan setelan di
  * folder sementara: siap sejak masuk Windows, izin HP baru lewat kotak pesan, "Kirim ke"
- * dari File Explorer, berkas masuk, pulih sesudah programnya mati mendadak, dan keluar.
+ * dari File Explorer, berkas masuk yang ditinjau dulu, pulih sesudah programnya mati mendadak, dan keluar.
  *
  *   node tool/uji_tray.mjs "C:\Program Files\Tsunagu-Pad\bin"
  * SPDX-License-Identifier: MIT
@@ -14,13 +14,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TSUNAGUPAD_UJI_PORT = '8765';       // panel memakai port bawaan
-const { bersihkan, kode, lingkungan, rumah } = await import('./daemon.mjs');
+const { bersihkan, kode, lingkungan, portJendela, rumah } = await import('./daemon.mjs');
 const { hpJaringan, kirimBerkas, terimaBerkas } = await import('./hp_tiruan.mjs');
-const { harap, lulus, tunggu } = await import('./peramban.mjs');
+const { halamanTerbuka, harap, lulus, tunggu } = await import('./peramban.mjs');
 
 const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
-const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
+const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, TINJAU: 125, TINJAU_DULU: 126, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
 
 /* Judul kosong ditulis [NullString]::Value: PowerShell mengubah $null menjadi teks kosong. */
 function powershell(isi) {
@@ -30,6 +30,8 @@ Add-Type -Namespace Uji -Name W -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kelas, string judul);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder t, int n);
 '@
 ${isi}`, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 });
   if (r.stderr.trim()) console.error(r.stderr.slice(0, 600));
@@ -60,7 +62,9 @@ const setelan = path.join(rumah, 'tsunagupad');
 fs.writeFileSync(path.join(setelan, 'panel.json'), JSON.stringify({ mode: 'receive', autoReceive: true }));
 for (const tanda of ['autostart-asked', 'tray-promoted']) fs.writeFileSync(path.join(setelan, tanda), '');
 
-const p = spawn(tray, ['--autostart'], { env: lingkungan, stdio: 'ignore' });
+/* Jendela peninjau dibuka sungguhan, bukan headless. */
+const env = { ...lingkungan, TSUNAGUPAD_BROWSER_ARGS: lingkungan.TSUNAGUPAD_BROWSER_ARGS.replace('--headless=new ', '') };
+const p = spawn(tray, ['--autostart'], { env, stdio: 'ignore' });
 let hp = null;
 try {
   harap('siap menerima sejak masuk Windows', await sampai(terbuka, 40000));
@@ -104,10 +108,30 @@ try {
   spawnSync(tray, ['--kirim', asal], { env: lingkungan });
   const f = await Promise.race([datang, tunggu(15000)]);
   harap('"Kirim ke" sampai utuh di HP', f && f.isi.equals(isi) && f.nama === path.basename(asal), f?.nama);
-  const nama = `uji tray ${Date.now()}.bin`;
+  const nama = `uji tray ${Date.now()}.bin`, simpanan = path.join(os.homedir(), 'Downloads', 'Tsunagu-Pad', nama);
+  const tersimpan = () => fs.existsSync(simpanan) && fs.readFileSync(simpanan).equals(isi);
   await kirimBerkas(hp, 3, nama, isi);
-  const simpanan = path.join(os.homedir(), 'Downloads', 'Tsunagu-Pad', nama);
-  harap('berkas dari HP tersimpan di Unduhan', await sampai(() => fs.existsSync(simpanan) && fs.readFileSync(simpanan).equals(isi)), simpanan);
+  await tunggu(1500);     // pemberitahuannya sempat tampil
+  harap('berkas dari HP ditahan dulu', !fs.existsSync(simpanan) && p.exitCode === null, p.exitCode);
+  perintah('TINJAU');
+  const tinjau = await halamanTerbuka(portJendela, '/tinjau.html', 30000);
+  harap('panel membuka peninjaunya', !!tinjau && await tinjau.sampai('berkas.length === 1 && !!berkas[0].hasil', 20000));
+  console.log('di depan:', powershell(`$t = New-Object System.Text.StringBuilder 200; [void][Uji.W]::GetWindowTextW([Uji.W]::GetForegroundWindow(), $t, 200); $t.ToString()`));
+  harap('jendelanya berjudul', powershell(`(@('Tinjau berkas', 'Review files') | Where-Object { [Uji.W]::FindWindowW([NullString]::Value, $_) -ne [IntPtr]::Zero }).Count`) === '1');
+  await tinjau.nilai(`$('simpan-semua').click(); true`);
+  harap('sesudah disimpan ada di Unduhan', await sampai(tersimpan), simpanan);
+  try { fs.unlinkSync(simpanan); } catch { /* tidak ada */ }
+  await tinjau.tutup();
+  hp.tutup();
+  const sebelum = pidProgram();
+  perintah('TINJAU_DULU');
+  harap('peninjauan bisa dimatikan', await sampai(async () => JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8')).tinjau === false
+    && await terbuka() && pidProgram() !== sebelum, 25000));
+  hp = await hpJaringan();
+  harap('HP tersambung lagi', await hp.sampai((m) => m.isi.type === 'welcome', 8000), hp.kodeTutup);
+  hp.info(false);
+  await kirimBerkas(hp, 3, nama, isi);
+  harap('tanpa ditinjau langsung tersimpan di Unduhan', await sampai(tersimpan), simpanan);
   await tunggu(1500);     // pemberitahuannya sempat tampil
   harap('panel tetap berjalan', p.exitCode === null);
   try { fs.unlinkSync(simpanan); } catch { /* tidak ada */ }

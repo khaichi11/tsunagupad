@@ -1,0 +1,28 @@
+/* Tsunagu-Pad, tinjauan berkas sebelum dikirim dan sebelum disimpan (web/berkas.js); dipakai halaman
+   iPad, halaman pemasangan, dan jendela layar HP. SPDX-License-Identifier: MIT */
+.berkas-dialog { width: min(440px, calc(100vw - 32px)); max-width: none; max-height: min(660px, calc(100vh - 40px)); padding: 20px; border: 0; border-radius: 24px; overflow: hidden; background: #1c1c1e; color: #fff; font-size: 15px; line-height: 1.35; text-align: left; -webkit-user-select: none; user-select: none; }
+.berkas-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
+.berkas-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.berkas-dialog h2 { flex: none; margin: 0; overflow: hidden; font-size: 19px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.berkas-dialog p { flex: none; margin: 0; color: rgba(235, 235, 245, .6); }
+.berkas-dialog button, .berkas-dialog a { color: inherit; font: inherit; }
+.berkas-dialog ul { flex: 1 1 auto; min-height: 60px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.berkas-dialog li { display: grid; grid-template: "k n b" auto "k u b" auto / 44px 1fr 44px; column-gap: 12px; align-items: center; padding: 8px 0; }
+.berkas-dialog li + li { border-top: 1px solid rgba(255, 255, 255, .1); }
+.berkas-dialog li .berkas-nama { grid-area: n; align-self: end; }
+.berkas-dialog li .berkas-ket { grid-area: u; align-self: start; font-size: 13px; }
+.berkas-dialog li button { grid-area: b; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: rgba(235, 235, 245, .6); cursor: pointer; }
+.berkas-kecil { grid-area: k; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: rgba(118, 118, 128, .24); color: rgba(235, 235, 245, .6); font-size: 11px; font-weight: 600; }
+.berkas-kecil canvas { width: 100%; height: 100%; }
+.berkas-tombol { flex: none; display: flex; gap: 10px; }
+.berkas-tombol > * { flex: 1; padding: 13px 12px; border: 0; border-radius: 14px; background: rgba(118, 118, 128, .4); font-weight: 600 !important; text-align: center; text-decoration: none; cursor: pointer; }
+.berkas-tombol .utama { background: #0a84ff; }
+.berkas-tombol > :active, .berkas-dialog li button:active { filter: brightness(.8); }
+.berkas-lihat { width: min(760px, calc(100vw - 32px)); }
+.berkas-lihat h2 { padding-right: 40px; }
+.berkas-lihat .tutup { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border: 0; background: none; color: rgba(235, 235, 245, .6); cursor: pointer; }
+.berkas-isi { flex: 1 1 auto; min-height: 120px; display: grid; place-items: center; overflow: auto; border-radius: 14px; background: #000; }
+.berkas-isi img, .berkas-isi video { display: block; max-width: 100%; max-height: calc(100vh - 230px); }
+.berkas-isi pre { width: 100%; margin: 0; padding: 14px; align-self: start; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.berkas-ket button { margin: -6px 10px -6px 0; padding: 6px; border: 0; background: none; font: inherit; }
+.berkas-ket button, .berkas-ket a { color: #64b5ff; font-weight: 600; text-decoration: none; cursor: pointer; }

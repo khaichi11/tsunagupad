@@ -28,7 +28,6 @@ const STRINGS = {
     alamat: 'This address is not allowed to connect. Use the local network, the Tsunagu-Pad hotspot, or Tailscale.',
     android: 'Install Tsunagu-Pad on this phone once, and its screen appears on {laptop}.',
     cermin: 'To show the iPad screen on {laptop}: open Control Center, tap Screen Mirroring, then choose “{airplay}”.',
-    simpan: 'Save', antre: 'Waiting', gagal: 'Failed',
   },
   id: {
     unduh: 'Unduh aplikasi', buka: 'Sudah terpasang: sambungkan',
@@ -42,7 +41,6 @@ const STRINGS = {
     alamat: 'Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.',
     android: 'Pasang Tsunagu-Pad di HP ini sekali saja, lalu layarnya tampil di {laptop}.',
     cermin: 'Untuk menampilkan layar iPad di {laptop}: buka Pusat Kontrol, ketuk Screen Mirroring, lalu pilih “{airplay}”.',
-    simpan: 'Simpan', antre: 'Menunggu', gagal: 'Gagal',
   },
 };
 const LANGS = ['en', 'id'];
@@ -91,7 +89,7 @@ $('cermin').hidden = !APPLE;
 /* ---------- berkas ---------- */
 
 let ws = null, kanal = null, siap = false, ulang = 0;
-const gambarKiriman = TsunaguBerkas.daftar($('daftar'), () => STRINGS[lang]);
+const gambarKiriman = TsunaguBerkas.daftar($('daftar'));
 const berkas = new TsunaguBerkas.Berkas((p) => { if (siap) ws.send(kanal.sealBytes(p)); }, (it) => {
   gambarKiriman(it);
   /* Layar yang mati menghentikan halaman, dan kirimannya mulai dari awal lagi. */
@@ -149,10 +147,11 @@ function sambung() {
   };
 }
 
+const kirim = async (files) => { sambung(); berkas.tambah(await TsunaguBerkas.pilihDulu(files)); };
 $('kirim').addEventListener('click', () => { sambung(); $('pilih').click(); });
-$('pilih').addEventListener('change', (e) => { berkas.tambah(e.target.files); e.target.value = ''; });
+$('pilih').addEventListener('change', (e) => { kirim(e.target.files); e.target.value = ''; });
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); sambung(); berkas.tambah(e.dataTransfer.files); });
+addEventListener('drop', (e) => { e.preventDefault(); kirim(e.dataTransfer.files); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ulang) sambung(); });
 
 gambar();

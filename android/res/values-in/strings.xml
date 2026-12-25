@@ -27,6 +27,13 @@
     <string name="kirim_belum">Belum tersambung ke laptop. Colokkan kabel USB atau buka Tsunagu-Pad dulu.</string>
     <string name="kirim_jalan">Mengirim %1$s (%2$d dari %3$d)…</string>
     <string name="kirim_selesai">Terkirim. Berkasnya ada di folder Unduhan laptop.</string>
+    <string name="kirim_ditinjau">Terkirim. Tinjau berkasnya di laptop untuk menyimpannya.</string>
+    <plurals name="kirim_tanya">
+        <item quantity="other">Kirim %d berkas ke laptop?</item>
+    </plurals>
+    <string name="dan_lainnya">dan %d lainnya</string>
+    <string name="kirim">Kirim</string>
+    <string name="batal">Batal</string>
     <string name="kirim_gagal">%s tidak bisa dikirim.</string>
     <string name="klip_terkirim">Teks disalin ke papan klip laptop.</string>
     <string name="tutup">Tutup</string>

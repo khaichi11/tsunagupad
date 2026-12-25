@@ -1,5 +1,5 @@
-/* Menu Bagikan -> Tsunagu-Pad: foto, video, dan berkas apa pun dikirim ke folder
- * Unduhan laptop, lewat sambungan yang sedang aktif atau langsung ke laptop yang
+/* Menu Bagikan -> Tsunagu-Pad: foto, video, dan berkas apa pun ditunjukkan dulu, lalu
+ * dikirim ke laptop lewat sambungan yang sedang aktif atau langsung ke laptop yang
  * pernah disambung.
  * SPDX-License-Identifier: MIT
  */
@@ -9,14 +9,24 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.FileNotFoundException;
@@ -24,13 +34,25 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class Kirim extends Activity implements Tautan.Pendengar {
     /** Selama ini kiriman yang terputus di tengah masih dicoba lagi. */
     private static final long BATAS_ULANG = 30_000;
+    /** Yang ditunjukkan satu per satu sebelum dikirim; sisanya cukup jumlahnya. */
+    private static final int CONTOH = 4;
 
+    private static final class Info {
+        String nama = "berkas";
+        long ukuran = -1;
+    }
+
+    private float d;
     private TextView teks;
+    private LinearLayout rinci;
+    private View gulung;
     private ProgressBar bilah;
+    private Button tutup, setuju;
     private final List<Uri> daftar = new ArrayList<>();
     private String tulisan;
     private volatile Tautan sendiri;    // sambungan yang dibuka khusus untuk kiriman ini
@@ -65,7 +87,58 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             finish();
             return;
         }
-        mulai();
+        if (tulisan != null || Layanan.berkasAktif() == null && Laptop.muat(this) == null)
+            mulai();
+        else
+            tinjau();
+    }
+
+    /** Yang akan dikirim ditunjukkan dulu, dan baru jalan sesudah disetujui. */
+    private void tinjau() {
+        int n = daftar.size();
+        teks.setText(getResources().getQuantityString(R.plurals.kirim_tanya, n, n));
+        bilah.setVisibility(View.GONE);
+        setuju.setVisibility(View.VISIBLE);
+        tutup.setText(R.string.batal);
+        setuju.setOnClickListener(v -> {
+            gulung.setVisibility(View.GONE);
+            setuju.setVisibility(View.GONE);
+            tutup.setText(R.string.tutup);
+            bilah.setVisibility(View.VISIBLE);
+            mulai();
+        });
+        new Thread(() -> {
+            for (Uri u : daftar.subList(0, Math.min(n, CONTOH))) {
+                Info i = info(u);
+                Bitmap g = kecil(u);
+                String ket = i.ukuran < 0 ? "" : Formatter.formatShortFileSize(this, i.ukuran);
+                runOnUiThread(() -> rinci.addView(baris(i.nama, ket, g)));
+            }
+            if (n > CONTOH)
+                runOnUiThread(() -> rinci.addView(tulisan(getString(R.string.dan_lainnya, n - CONTOH), 14, 0x99ebebf5)));
+        }, "tinjau-kiriman").start();
+    }
+
+    private Info info(Uri u) {
+        Info i = new Info();
+        try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE },
+                null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                i.nama = c.isNull(0) ? i.nama : c.getString(0);
+                i.ukuran = c.isNull(1) ? -1 : c.getLong(1);
+            }
+        } catch (RuntimeException e) {
+            /* penyedia yang tidak mendukung pertanyaan ini */
+        }
+        return i;
+    }
+
+    private Bitmap kecil(Uri u) {
+        try {
+            return Build.VERSION.SDK_INT >= 29 ? getContentResolver().loadThumbnail(u, new Size(160, 160), null) : null;
+        } catch (IOException | RuntimeException e) {
+            return null;    /* bukan foto atau video */
+        }
     }
 
     private void mulai() {
@@ -158,19 +231,9 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
                 if (batal)
                     return;
                 Uri u = daftar.get(terkirim);
-                String nama = "berkas";
-                long ukuran = -1;
-                try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE },
-                        null, null, null)) {
-                    if (c != null && c.moveToFirst()) {
-                        nama = c.isNull(0) ? nama : c.getString(0);
-                        ukuran = c.isNull(1) ? -1 : c.getLong(1);
-                    }
-                } catch (RuntimeException e) {
-                    /* penyedia yang tidak mendukung pertanyaan ini */
-                }
-                String judul = getString(R.string.kirim_jalan, nama, terkirim + 1, daftar.size());
-                long total = ukuran;
+                Info i = info(u);
+                String judul = getString(R.string.kirim_jalan, i.nama, terkirim + 1, daftar.size());
+                long total = i.ukuran;
                 runOnUiThread(() -> {
                     teks.setText(judul);
                     bilah.setIndeterminate(total <= 0);
@@ -180,8 +243,8 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     if (in == null)
                         throw new FileNotFoundException();
-                    k.kirim(nama, ukuran, in, d -> {
-                        int p = total > 0 ? (int) (d * 1000 / total) : 0;
+                    k.kirim(i.nama, i.ukuran, in, n -> {
+                        int p = total > 0 ? (int) (n * 1000 / total) : 0;
                         if (batal)
                             throw new java.util.concurrent.CancellationException();
                         if (p != lama[0]) {
@@ -196,10 +259,10 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
                 } catch (IOException | RuntimeException e) {
                     if (batal)
                         return;
-                    gagal = getString(R.string.kirim_gagal, nama);
+                    gagal = getString(R.string.kirim_gagal, i.nama);
                 }
             }
-            String hasil = gagal == null ? getString(R.string.kirim_selesai) : gagal;
+            String hasil = gagal != null ? gagal : getString(k.ditinjau ? R.string.kirim_ditinjau : R.string.kirim_selesai);
             boolean lagi = putus;
             runOnUiThread(() -> {
                 mengirim = false;
@@ -219,7 +282,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
     /** Tidak ada lagi yang berjalan; pesannya tinggal sampai jendela ditutup. */
     private void berhenti(String pesan) {
         teks.setText(pesan);
-        bilah.setVisibility(android.view.View.GONE);
+        bilah.setVisibility(View.GONE);
     }
 
     private void selesai(String pesan) {
@@ -228,28 +291,93 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         teks.postDelayed(this::finish, 2500);
     }
 
+    private TextView tulisan(String isi, int besar, int warna) {
+        TextView t = new TextView(this);
+        t.setText(isi);
+        t.setTextSize(besar);
+        t.setTextColor(warna);
+        return t;
+    }
+
+    private int dp(int n) {
+        return Math.round(n * d);
+    }
+
+    /** Gambar kecil di depan nama; yang bukan foto atau video cukup jenisnya. */
+    private View muka(String nama, Bitmap g) {
+        View v;
+        if (g != null) {
+            ImageView i = new ImageView(this);
+            i.setImageBitmap(g);
+            i.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            v = i;
+        } else {
+            String j = nama.substring(nama.lastIndexOf('.') + 1);
+            TextView t = tulisan(j.length() < nama.length() ? j.substring(0, Math.min(4, j.length())).toUpperCase(Locale.ROOT) : "",
+                    11, 0x99ebebf5);
+            t.setGravity(Gravity.CENTER);
+            v = t;
+        }
+        GradientDrawable alas = new GradientDrawable();
+        alas.setColor(0x3d767680);
+        alas.setCornerRadius(dp(10));
+        v.setBackground(alas);
+        v.setClipToOutline(true);
+        return v;
+    }
+
+    private View baris(String nama, String ket, Bitmap g) {
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(0, dp(6), 0, dp(6));
+        b.addView(muka(nama, g), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(12), 0, 0, 0);
+        TextView n = tulisan(nama, 15, 0xffffffff);
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        t.addView(n);
+        t.addView(tulisan(ket, 13, 0x99ebebf5));
+        b.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        return b;
+    }
+
     private void bangun() {
-        float d = getResources().getDisplayMetrics().density;
+        d = getResources().getDisplayMetrics().density;
         LinearLayout k = new LinearLayout(this);
         k.setOrientation(LinearLayout.VERTICAL);
-        k.setPadding(Math.round(24 * d), Math.round(22 * d), Math.round(24 * d), Math.round(10 * d));
-        teks = new TextView(this);
-        teks.setTextSize(16);
-        teks.setTextColor(0xffffffff);
+        k.setPadding(dp(24), dp(22), dp(24), dp(10));
+        teks = tulisan("", 16, 0xffffffff);
         k.addView(teks);
+        rinci = new LinearLayout(this);
+        rinci.setOrientation(LinearLayout.VERTICAL);
+        rinci.setPadding(0, dp(8), 0, 0);
+        /* Di layar yang rebah daftarnya digulung, supaya tombolnya tetap tampak. */
+        ScrollView s = new ScrollView(this);
+        s.addView(rinci);
+        k.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
+        gulung = s;
         bilah = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bilah.setMax(1000);
         bilah.setIndeterminate(true);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = Math.round(14 * d);
+        p.topMargin = dp(14);
         k.addView(bilah, p);
-        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        b.setText(R.string.tutup);
-        b.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-2, -2);
-        q.gravity = android.view.Gravity.END;
-        q.topMargin = Math.round(6 * d);
-        k.addView(b, q);
+        LinearLayout tombol = new LinearLayout(this);
+        tombol.setGravity(Gravity.END);
+        tutup = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        tutup.setText(R.string.tutup);
+        tutup.setOnClickListener(v -> finish());
+        tombol.addView(tutup);
+        setuju = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        setuju.setText(R.string.kirim);
+        setuju.setTextColor(0xff64b5ff);
+        setuju.setVisibility(View.GONE);
+        tombol.addView(setuju);
+        LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-1, -2);
+        q.topMargin = dp(6);
+        k.addView(tombol, q);
         setContentView(k);
     }
 }

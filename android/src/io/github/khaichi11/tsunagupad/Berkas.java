@@ -69,6 +69,8 @@ final class Berkas {
     private final Map<Integer, Masuk> masuk = new HashMap<>();
     private int nomor;
     private volatile boolean tutup;
+    /** Kiriman terakhir ditahan laptop sampai ditinjau pemiliknya. */
+    volatile boolean ditinjau;
 
     Berkas(Context c, Tautan t, Pendengar p) {
         ctx = c;
@@ -162,7 +164,9 @@ final class Berkas {
                         n = n << 8 | b[off + i] & 0xff;
                     k.diterima = Math.max(k.diterima, n);
                 } else if (op == SELESAI) {
-                    k.selesai = json(b, off, len).optString("nama");
+                    JSONObject o = json(b, off, len);
+                    ditinjau = o.optBoolean("ditinjau");
+                    k.selesai = o.optString("nama");
                 } else if (op == GAGAL) {
                     k.gagal = len > 0 ? new String(b, off, len, StandardCharsets.UTF_8) : "gagal";
                 }
