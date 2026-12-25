@@ -1556,6 +1556,13 @@ class TsunaguPadToggle extends QuickMenuToggle {
                     this._notify(`Terlalu banyak kode akses salah dari ${ev.addr}; alamat itu diblokir sebentar.`);
                 }
                 break;
+            case 'ipad':
+                /* Layar iPad di jendela Tsunagu-Pad; UxPlay sendiri tidak selalu mengabarkan akhirnya. */
+                if (ev.state === 'layar')
+                    this._sumber.airplay = {nama: 'iPad', lewat: this._airplayLewat ?? 'wifi', ...this._sumber.airplay, tampil: true};
+                else if (ev.state === 'layar_habis')
+                    this._sumber.airplay = null;
+                break;
             case 'portal':
                 this._status = ev.state === 'waiting' ? 'Menunggu izin GNOME…' : 'Menyiapkan…';
                 break;

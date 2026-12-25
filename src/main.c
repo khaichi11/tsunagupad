@@ -38,10 +38,9 @@
 #include "kabel.h"
 #ifdef _WIN32
 #include "win/win.h"
-#else
+#endif
 #include "bthid.h"
 #include "ipad.h"
-#endif
 
 static const struct {
     const char *name;
@@ -1004,9 +1003,8 @@ static int cmd_receive(int argc, char **argv)
     if (!no_files)
         mulai_localsend(&app);
     app.jetson = app.no_cable ? NULL : jetson_new(!no_window);
-#ifndef G_OS_WIN32
-    app.ipad = ipad_new(&app, !no_window);
-#endif
+    app.ipad = ipad_new(&app, !no_window, airplay.penuh);
+    airplay.gambar = ipad_port_gambar(app.ipad);
 
 #ifdef G_OS_WIN32
     char *uxplay = no_airplay ? NULL : win_find_uxplay();
@@ -1015,9 +1013,9 @@ static int cmd_receive(int argc, char **argv)
 #else
     char *uxplay = no_airplay ? NULL : find_uxplay();
 #endif
-    Airplay *penerima = uxplay ? airplay_new(uxplay, &airplay) : NULL;
+    app.airplay = uxplay ? airplay_new(uxplay, &airplay) : NULL;
     g_free(uxplay);
-    if (penerima)
+    if (app.airplay)
         tsunagu_event("receiver", "state", "starting", "name", airplay.nama, NULL);
     else if (!no_airplay)
         tsunagu_event("warning", "message",
@@ -1045,10 +1043,8 @@ static int cmd_receive(int argc, char **argv)
     g_main_loop_run(app.loop);
 
     g_source_remove(siap_timer);
-    airplay_free(penerima);
-#ifndef G_OS_WIN32
+    airplay_free(g_steal_pointer(&app.airplay));
     ipad_free(g_steal_pointer(&app.ipad));
-#endif
     jetson_free(g_steal_pointer(&app.jetson));
     localsend_free(g_steal_pointer(&app.localsend));
     hp_free(g_steal_pointer(&app.hp));

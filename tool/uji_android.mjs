@@ -88,7 +88,7 @@ try {
   harap('HP tersambung dan layarnya tampil sesudah disetujui', setuju, setuju ?? coba('uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml').match(/text="[^"]+"/g));
   j = await halamanTerbuka(portJendela, '/hp.html');
   harap('jendela terbuka', j);
-  harap('gambar datang', await j.sampai('statistik.frame > 0 && pesan.hidden', 20000), await j.nilai('JSON.stringify([statistik, setelan, pesan.textContent])'));
+  harap('gambar datang', await j.sampai('statistik.frame > 0 && pesan.hidden', 20000), await j.nilai('JSON.stringify([statistik, gambar.setelan, pesan.textContent])'));
   bukaSetelan();
   await tunggu(1500);
   harap('isi jendela sama dengan layar HP', await sampai(async () => (await beda()) < 8), await beda());
@@ -129,7 +129,8 @@ try {
   harap('berkas dari menu Bagikan sampai utuh di laptop', balik && sha(fs.readFileSync(balik.path)) === sha(isi),
     balik ?? [id, tersimpan, coba(`logcat -d -t 2000 | grep -E 'tsunagupad|AndroidRuntime' | tail -25`)]);
   await bagikan();
-  harap('dibagikan lagi langsung: sampai juga', await sampai(() => diterima().length === 2, 10000), diterima());
+  harap('dibagikan lagi langsung: sampai juga', await sampai(() => diterima().length === 2, 10000), [d.kejadian, fokus(),
+    coba('uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml').match(/text="[^"]+"/g), coba("logcat -d -t 400 | grep -E 'tsunagupad|AndroidRuntime|InputDispatcher' | tail -12")]);
   for (const [nama, putuskan] of [['terputus', () => jalan.putuskan()], ['hilang tanpa kabar', () => jalan.bekukan()]]) {
     let putus = false;
     d.kejadian.length = 0;

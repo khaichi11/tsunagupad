@@ -92,6 +92,14 @@ static char *cari_browser(gboolean *chromium)
 #endif
 }
 
+gboolean jendela_bisa(void)
+{
+    gboolean chromium;
+    char *browser = cari_browser(&chromium);
+    g_free(browser);
+    return browser != NULL;
+}
+
 static char *folder_profil(const char *browser, const char *profil)
 {
     const char *dasar = g_get_user_cache_dir();

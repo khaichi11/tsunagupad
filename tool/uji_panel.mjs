@@ -104,6 +104,12 @@ try {
   kabarHp(['Local : 192.168.9.1', 'Remote: 192.168.9.20', 'connection request from iPad Uji (iPad13,4) with deviceID = 00:11', 'Begin streaming to GStreamer video pipeline']);
   await tunggu(150);
   harap('layar iPad paling atas, lewat hotspot', penanda().map((b) => `${b[0]}|${b[2]}`).join(' ') === 'iPad Uji|Hotspot laptop Galaxy Uji|Kabel USB-C', penanda());
+  kabarHp([{ event: 'ipad', state: 'layar_habis' }]);
+  await tunggu(150);
+  harap('layar iPad selesai: penandanya hilang', penanda().map((b) => b[0]).join() === 'Galaxy Uji', penanda());
+  kabarHp([{ event: 'ipad', state: 'layar', ukuran: '1440x1080' }]);
+  await tunggu(150);
+  harap('layar iPad di jendela sendiri: tercatat tampil', penanda()[0]?.slice(0, 2).join('|') === 'iPad|Layarnya tampil di sini', penanda());
   kabarHp(['Connection closed on socket 9', { event: 'hp', state: 'putus' }]);
   await tunggu(150);
   harap('penandanya hilang bersama perangkatnya', penanda().length === 0, penanda());

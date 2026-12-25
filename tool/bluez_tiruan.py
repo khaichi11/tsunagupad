@@ -8,6 +8,9 @@ seperti BlueZ 5.64 sampai 5.85 (src/gatt-database.c). Perintah dibaca dari stdin
 per baris; kejadian ditulis ke stdout sebagai JSON:
 
   pasang NAMA CARA   iPad baru; CARA: kode | izin | ketik
+  diam NAMA CARA     iPad yang sudah dipasangkan menyambung tanpa berlangganan laporan;
+                     CARA: sembuh (berlangganan begitu layanannya diumumkan ulang) | tetap
+  headset NAMA       perangkat lain milik laptop ini menyambung
   putus NAMA         sambungannya hilang
   kembali NAMA       menyambung lagi; BlueZ mengingat langganannya
   mati               Bluetooth dimatikan
@@ -27,20 +30,24 @@ XML = """<node>
  <method name='RegisterAgent'><arg type='o' direction='in'/><arg type='s' direction='in'/></method>
  <method name='RequestDefaultAgent'><arg type='o' direction='in'/></method></interface>
 <interface name='org.bluez.Adapter1'>
- <property name='Powered' type='b' access='readwrite'/><property name='Roles' type='as' access='read'/></interface>
+ <property name='Powered' type='b' access='readwrite'/><property name='Roles' type='as' access='read'/>
+ <property name='Alias' type='s' access='read'/></interface>
 <interface name='org.bluez.GattManager1'>
- <method name='RegisterApplication'><arg type='o' direction='in'/><arg type='a{sv}' direction='in'/></method></interface>
+ <method name='RegisterApplication'><arg type='o' direction='in'/><arg type='a{sv}' direction='in'/></method>
+ <method name='UnregisterApplication'><arg type='o' direction='in'/></method></interface>
 <interface name='org.bluez.LEAdvertisingManager1'>
  <method name='RegisterAdvertisement'><arg type='o' direction='in'/><arg type='a{sv}' direction='in'/></method>
  <method name='UnregisterAdvertisement'><arg type='o' direction='in'/></method></interface>
 <interface name='org.bluez.Device1'>
- <method name='Disconnect'/><property name='Alias' type='s' access='read'/></interface>
+ <method name='Disconnect'/><property name='Alias' type='s' access='read'/><property name='Icon' type='s' access='read'/>
+ <property name='Paired' type='b' access='read'/><property name='Connected' type='b' access='read'/></interface>
 </node>"""
 info = Gio.DBusNodeInfo.new_for_xml(XML)
 bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
 nyala = os.environ.get('BLUEZ_MATI') is None
-klien = agen = None
+klien = agen = menyusul = None
 unsur = {}
+terpasang, tersambung, headset = set(), set(), set()
 
 
 def lapor(kejadian, **isi):
@@ -48,6 +55,8 @@ def lapor(kejadian, **isi):
 
 
 def sinyal(path, iface, **sifat):
+    if 'Connected' in sifat:
+        (tersambung.add if sifat['Connected'].unpack() else tersambung.discard)(path)
     bus.emit_signal(None, path, SIFAT, 'PropertiesChanged', GLib.Variant('(sa{sv}as)', (iface, sifat, [])))
 
 
@@ -63,11 +72,12 @@ def panggil(path, iface, metode, isi, lanjut):
 
 
 def dipanggil(c, pengirim, path, iface, metode, p, inv):
-    global klien, agen, nyala, unsur
+    global klien, agen, nyala, unsur, menyusul
     isi = p.unpack()
     if metode == 'GetManagedObjects':
         inv.return_value(GLib.Variant('(a{oa{sa{sv}}})', ({ADAPTOR: {
-            'org.bluez.Adapter1': {'Powered': GLib.Variant('b', nyala), 'Roles': GLib.Variant('as', ['central', 'peripheral'])},
+            'org.bluez.Adapter1': {'Powered': GLib.Variant('b', nyala), 'Roles': GLib.Variant('as', ['central', 'peripheral']),
+                                   'Alias': GLib.Variant('s', 'laptop-uji')},
             'org.bluez.GattManager1': {}, 'org.bluez.LEAdvertisingManager1': {}}},)))
         return
     if metode == 'RegisterAgent':
@@ -75,8 +85,11 @@ def dipanggil(c, pengirim, path, iface, metode, p, inv):
         lapor('agen', bisa=isi[1])
     elif metode == 'RegisterApplication':
         klien = pengirim
+        lanjutkan, menyusul = menyusul, None
 
         def dapat(hasil, galat):
+            if lanjutkan:
+                GLib.timeout_add(100, lanjutkan)
             unsur.clear()
             unsur.update(hasil[0])
             lapor('layanan', uuid=sorted(v['org.bluez.GattService1']['UUID'][4:8] for v in unsur.values() if 'org.bluez.GattService1' in v))
@@ -90,6 +103,8 @@ def dipanggil(c, pengirim, path, iface, metode, p, inv):
             inv.return_value(None)
         panggil(isi[0], SIFAT, 'GetAll', GLib.Variant('(s)', ('org.bluez.LEAdvertisement1',)), iklan)
         return
+    elif metode == 'UnregisterApplication':
+        lapor('layanan dicabut')
     elif metode == 'UnregisterAdvertisement':
         lapor('iklan', nyala=False)
     elif metode == 'Disconnect':
@@ -102,7 +117,11 @@ def baca(c, pengirim, path, iface, nama):
         return GLib.Variant('b', nyala)
     if nama == 'Roles':
         return GLib.Variant('as', ['central', 'peripheral'])
-    return GLib.Variant('s', path.rsplit('_', 1)[1])
+    if nama in ('Paired', 'Connected'):
+        return GLib.Variant('b', path in (terpasang if nama == 'Paired' else tersambung))
+    if nama == 'Icon':
+        return GLib.Variant('s', 'audio-headset' if path in headset else 'phone')
+    return GLib.Variant('s', 'laptop-uji' if path == ADAPTOR else path.rsplit('_', 1)[1])
 
 
 def tulis(c, pengirim, path, iface, nama, nilai):
@@ -121,12 +140,19 @@ def laporan(c, pengirim, path, iface, nama, p):
 nomor = {}
 
 
+def perangkat(nama):
+    dev = f'{ADAPTOR}/dev_{nama}'
+    bus.register_object(dev, info.lookup_interface('org.bluez.Device1'), dipanggil, baca, None)
+    return dev
+
+
 def ipad(nama, cara):
     """Yang dikerjakan BlueZ saat sebuah iPad menyambung dan membuka layanan HID."""
     dev = f'{ADAPTOR}/dev_{nama}'
     opsi = {'device': GLib.Variant('o', dev), 'link': GLib.Variant('s', 'LE')}
-    bus.register_object(dev, info.lookup_interface('org.bluez.Device1'), dipanggil, baca, None)
-    sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', True))
+    if cara:
+        perangkat(nama)
+        sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', True))
     kar = {k: v['org.bluez.GattCharacteristic1'] for k, v in unsur.items() if 'org.bluez.GattCharacteristic1' in v}
     des = {k: v['org.bluez.GattDescriptor1'] for k, v in unsur.items() if 'org.bluez.GattDescriptor1' in v}
     peta = next(k for k, v in kar.items() if v['UUID'].startswith('00002a4b'))
@@ -141,6 +167,8 @@ def ipad(nama, cara):
         if galat:
             sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', False))
         else:
+            terpasang.add(dev)
+            sinyal(dev, 'org.bluez.Device1', Paired=GLib.Variant('b', True))
             lanjut()
 
     def pasang():
@@ -187,14 +215,14 @@ def ipad(nama, cara):
             return lambda: panggil(path, 'org.bluez.GattCharacteristic1', 'AcquireNotify', GLib.Variant('(a{sv})', (o,)), soket)
         return mulai
 
-    langkah += [pasang, baca_peta, *map(baca_rujukan, des),
+    langkah += [*([pasang] if cara else []), baca_peta, *map(baca_rujukan, des),
                 *(langgan(k) for k, v in kar.items() if any('notify' in f for f in v['Flags'])),
                 lambda: lapor('berlangganan', nama=nama, rujukan=sorted(nomor.values()))]
     lanjut()
 
 
 def perintah(sumber, syarat):
-    global nyala
+    global nyala, menyusul
     baris = sumber.readline()
     if not baris:
         utama.quit()
@@ -202,6 +230,12 @@ def perintah(sumber, syarat):
     kata = baris.split()
     if kata[0] == 'pasang':
         ipad(kata[1], kata[2])
+    elif kata[0] in ('diam', 'headset'):
+        dev = perangkat(kata[1])
+        (headset if kata[0] == 'headset' else terpasang).add(dev)
+        sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', True))
+        if kata[-1] == 'sembuh':
+            menyusul = lambda: ipad(kata[1], None)
     elif kata[0] in ('putus', 'kembali'):
         sinyal(f'{ADAPTOR}/dev_{kata[1]}', 'org.bluez.Device1', Connected=GLib.Variant('b', kata[0] == 'kembali'))
     elif kata[0] == 'mati':

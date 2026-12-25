@@ -1,48 +1,85 @@
-/* Mengendalikan iPad: mouse dan keyboard laptop dipakai iPad lewat Bluetooth, sementara
- * layarnya tampil lewat Pencerminan Layar (AirPlay). iPadOS tidak menyediakan jalan lain
- * yang resmi; bagi iPad, laptop ini mouse dan keyboard biasa (src/bthid.c).
+/* Layar iPad dan kendalinya dalam satu jendela (web/ipad.js).
  *
- * Mouse dan ketikan ditangkap satu jendela kecil (web/ipad.js). Bluetooth hanya hidup
- * selama jendela itu terbuka. SPDX-License-Identifier: MIT
+ * Gambarnya datang lewat Pencerminan Layar (AirPlay): UxPlay menyerahkan H.264-nya ke
+ * port milik program ini, lalu diteruskan apa adanya ke jendela itu. AirPlay hanya satu
+ * arah dan iPadOS tidak menyediakan jalan lain yang resmi untuk mengendalikannya, jadi
+ * mouse dan keyboard laptop sampai ke iPad lewat Bluetooth; bagi iPad, laptop ini mouse
+ * dan keyboard biasa (src/bthid.c). Bluetooth hanya hidup selama kendalinya dinyalakan
+ * di jendela itu. SPDX-License-Identifier: MIT
  */
 #include <string.h>
 
+#include "airplay.h"
 #include "bthid.h"
 #include "crypto.h"
 #include "ipad.h"
 #include "jendela.h"
+#include "rtp.h"
 
 #define PINDAH_APLIKASI 0xFF
 #define JEDA_KETUK 60       /* milidetik tombol khusus ditekan */
+#define PENAMPUNG 65536
+/* Gambar sejak yang utuh terakhir, untuk halaman yang baru datang. iPad hanya mengirim
+ * gambar utuh di awal dan saat layarnya diputar. */
+#define MAKS_SUSULAN (24 * 1024 * 1024)
 
 struct _Ipad {
     App *app;
-    gboolean pakai_jendela;
+    gboolean pakai_jendela, penuh;
+    gboolean ditinggal;             /* halamannya ditutup selagi layar iPad tampil */
     Jendela *jendela;
     SoupWebsocketConnection *halaman;
+    char rahasia[33], karcis[33];
+    guint sepi_timer;
+
+    /* gambar */
+    GSocketService *pintu;
+    int port_gambar;
+    GSocketConnection *sesi;
+    GCancellable *batal;
+    Rtp *rtp;
+    guint8 *penampung;
+    gboolean layar;                 /* iPad sedang mencerminkan layarnya */
+    int w, h;
+    GBytes *setelan;                /* pesan K terakhir */
+    GPtrArray *susulan;             /* pesan V */
+    gsize susulan_byte;
+    gboolean bisa_susul;
+
+    /* kendali */
     Bthid *bt;
+    gboolean bisa_kendali;
+    gboolean minta_kendali;         /* jendelanya dibuka dari "Kendalikan iPad" */
     BthidKeadaan keadaan;
     char *teks;
-    char rahasia[33], karcis[33];
-    guint sepi_timer, media_timer;
+    guint media_timer;
     int ketukan;                    /* sisa langkah tombol khusus: genap = lepas */
     guint16 media;
-    guint8 papan[BTHID_MAKS];
+    guint8 papan[BTHID_MAKS], sentuh[BTHID_MAKS];
 };
 
 static const char *const nama_keadaan[] = {
     [BTHID_MULAI] = "mulai", [BTHID_MENUNGGU] = "menunggu", [BTHID_KODE] = "kode", [BTHID_KETIK] = "ketik",
-    [BTHID_TERSAMBUNG] = "tersambung", [BTHID_GAGAL] = "gagal",
+    [BTHID_HAMPIR] = "hampir", [BTHID_LUPA] = "lupa", [BTHID_TERSAMBUNG] = "tersambung", [BTHID_GAGAL] = "gagal",
 };
+
+static gboolean halaman_ada(Ipad *p)
+{
+    return p->halaman && soup_websocket_connection_get_state(p->halaman) == SOUP_WEBSOCKET_STATE_OPEN;
+}
 
 static void kabari_halaman(Ipad *p)
 {
-    if (!p->halaman || soup_websocket_connection_get_state(p->halaman) != SOUP_WEBSOCKET_STATE_OPEN)
+    if (!halaman_ada(p))
         return;
     JsonObject *o = json_object_new();
     json_object_set_string_member(o, "t", "ipad");
-    json_object_set_string_member(o, "state", nama_keadaan[p->keadaan]);
+    json_object_set_string_member(o, "state", p->bt ? nama_keadaan[p->keadaan] : "diam");
     json_object_set_string_member(o, "teks", p->teks ? p->teks : "");
+    json_object_set_string_member(o, "alias", bthid_alias(p->bt));
+    json_object_set_string_member(o, "airplay", p->app->airplay && p->app->nama_airplay ? p->app->nama_airplay : "");
+    json_object_set_boolean_member(o, "layar", p->layar);
+    json_object_set_boolean_member(o, "bisa", p->bisa_kendali);
     json_object_set_string_member(o, "kunci", p->rahasia);
     JsonNode *n = json_node_new(JSON_NODE_OBJECT);
     json_node_take_object(n, o);
@@ -52,21 +89,185 @@ static void kabari_halaman(Ipad *p)
     json_node_unref(n);
 }
 
-static void kabar(BthidKeadaan keadaan, const char *teks, gpointer data)
+/* ---------- jendela ---------- */
+
+static void jendela_selesai(gpointer data)
 {
-    Ipad *p = data;
-    if (keadaan == p->keadaan && g_strcmp0(teks, p->teks) == 0)
-        return;
-    if (keadaan != p->keadaan)
-        tsunagu_event("ipad", "state", nama_keadaan[keadaan], keadaan == BTHID_GAGAL ? "sebab" : "nama",
-                      keadaan == BTHID_TERSAMBUNG || keadaan == BTHID_GAGAL ? teks : "", NULL);
-    p->keadaan = keadaan;
-    g_free(p->teks);
-    p->teks = g_strdup(teks);
-    kabari_halaman(p);
+    Ipad *p = data;     /* ditutup pengguna */
+    jendela_tutup(g_steal_pointer(&p->jendela));
+    p->minta_kendali = FALSE;
+    if (!p->halaman && !p->sepi_timer && p->layar)
+        airplay_putus(p->app->airplay);
 }
 
-/* ---------- tombol ---------- */
+static void kendali_henti(Ipad *p);
+
+static void buka(Ipad *p)
+{
+    if (p->jendela || p->halaman)
+        return;
+    if (p->sepi_timer) {        /* jendela sebelumnya baru saja ditutup */
+        g_source_remove(p->sepi_timer);
+        p->sepi_timer = 0;
+        kendali_henti(p);
+    }
+    acak_hex(p->karcis);
+    char *url = g_strdup_printf("http://127.0.0.1:%u/ipad.html#%s", p->app->port, p->karcis);
+    if (!p->pakai_jendela) {
+        tsunagu_event("ipad", "state", "buka", "url", url, NULL);
+    } else {
+        GError *e = NULL;
+        int t = p->h > p->w ? 860 : 780, l = p->layar && p->h ? CLAMP(t * p->w / p->h, 420, 1360) : 480;
+        p->jendela = jendela_buka(url, "ipad", l, p->layar ? t : 460, p->penuh && p->layar ? "--start-fullscreen" : NULL,
+                                  jendela_selesai, p, &e);
+        if (!p->jendela) {
+            tsunagu_event("error", "message", e->message, NULL);
+            g_error_free(e);
+            if (p->layar)
+                airplay_jendela_sendiri(p->app->airplay);
+        }
+    }
+    g_free(url);
+}
+
+/* ---------- gambar dari UxPlay ---------- */
+
+static void ke_halaman(Ipad *p, GBytes *pesan)
+{
+    if (halaman_ada(p))
+        soup_websocket_connection_send_message(p->halaman, SOUP_WEBSOCKET_DATA_BINARY, pesan);
+}
+
+static void susulan_buang(Ipad *p)
+{
+    g_ptr_array_set_size(p->susulan, 0);
+    p->susulan_byte = 0;
+    p->bisa_susul = FALSE;
+}
+
+static void gambar_masuk(gboolean utuh, GBytes *setelan, const guint8 *d, gsize n, gpointer data)
+{
+    Ipad *p = data;
+    if (setelan) {
+        gsize m;
+        const void *isi = g_bytes_get_data(setelan, &m);
+        if (!rtp_ukuran(setelan, &p->w, &p->h))
+            p->w = p->h = 0;
+        guint8 *b = g_malloc(5 + m);
+        b[0] = 'K';
+        b[1] = p->w & 0xFF;
+        b[2] = (guint8) (p->w >> 8);
+        b[3] = p->h & 0xFF;
+        b[4] = (guint8) (p->h >> 8);
+        memcpy(b + 5, isi, m);
+        g_clear_pointer(&p->setelan, g_bytes_unref);
+        p->setelan = g_bytes_new_take(b, 5 + m);
+        ke_halaman(p, p->setelan);
+    }
+    if (!n)
+        return;
+    if (utuh) {
+        susulan_buang(p);
+        p->bisa_susul = TRUE;
+    }
+    guint8 *b = g_malloc(6 + n);
+    memset(b, 0, 6);
+    b[0] = 'V';
+    b[1] = utuh ? 1 : 0;
+    memcpy(b + 6, d, n);
+    GBytes *v = g_bytes_new_take(b, 6 + n);
+    if (p->bisa_susul && p->susulan_byte + n > MAKS_SUSULAN)
+        susulan_buang(p);
+    if (p->bisa_susul) {
+        g_ptr_array_add(p->susulan, g_bytes_ref(v));
+        p->susulan_byte += n;
+    }
+    ke_halaman(p, v);
+    g_bytes_unref(v);
+    if (!p->layar) {
+        p->layar = TRUE;
+        char ukuran[24];
+        g_snprintf(ukuran, sizeof ukuran, "%dx%d", p->w, p->h);
+        tsunagu_event("ipad", "state", "layar", "ukuran", ukuran, NULL);
+        kabari_halaman(p);
+        buka(p);
+    }
+}
+
+static void sesi_lepas(Ipad *p)
+{
+    if (!p->sesi)
+        return;
+    g_cancellable_cancel(p->batal);
+    g_clear_object(&p->batal);
+    g_io_stream_close(G_IO_STREAM(p->sesi), NULL, NULL);
+    g_clear_object(&p->sesi);
+    g_clear_pointer(&p->rtp, rtp_free);
+    susulan_buang(p);
+    g_clear_pointer(&p->setelan, g_bytes_unref);
+    if (!p->layar)
+        return;
+    p->layar = FALSE;
+    tsunagu_event("ipad", "state", "layar_habis", NULL);
+    kabari_halaman(p);          /* halamannya menutup diri bila kendalinya tidak dipakai */
+}
+
+static void baca(Ipad *p);
+
+static void terbaca(GObject *o, GAsyncResult *r, gpointer data)
+{
+    GError *e = NULL;
+    gssize n = g_input_stream_read_finish(G_INPUT_STREAM(o), r, &e);
+    if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_error_free(e);
+        return;
+    }
+    g_clear_error(&e);
+    Ipad *p = data;
+    if (n > 0 && rtp_isi(p->rtp, p->penampung, (gsize) n))
+        baca(p);
+    else
+        sesi_lepas(p);
+}
+
+static void baca(Ipad *p)
+{
+    g_input_stream_read_async(g_io_stream_get_input_stream(G_IO_STREAM(p->sesi)), p->penampung, PENAMPUNG,
+                              G_PRIORITY_DEFAULT, p->batal, terbaca, p);
+}
+
+static gboolean sesi_baru(GSocketService *pintu, GSocketConnection *conn, GObject *sumber, gpointer data)
+{
+    Ipad *p = data;
+    sesi_lepas(p);
+    p->sesi = g_object_ref(conn);
+    p->batal = g_cancellable_new();
+    p->rtp = rtp_new(gambar_masuk, p);
+    baca(p);
+    return TRUE;
+}
+
+static void pintu_buka(Ipad *p)
+{
+    GInetAddress *ini = g_inet_address_new_loopback(G_SOCKET_FAMILY_IPV4);
+    GSocketAddress *alamat = g_inet_socket_address_new(ini, 0), *jadi = NULL;
+    p->pintu = g_socket_service_new();
+    if (g_socket_listener_add_address(G_SOCKET_LISTENER(p->pintu), alamat, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL,
+                                      &jadi, NULL)) {
+        p->port_gambar = g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(jadi));
+        g_signal_connect(p->pintu, "incoming", G_CALLBACK(sesi_baru), p);
+        g_object_unref(jadi);
+    }
+    g_object_unref(alamat);
+    g_object_unref(ini);
+}
+
+int ipad_port_gambar(Ipad *p)
+{
+    return p->pakai_jendela && !jendela_bisa() ? 0 : p->port_gambar;
+}
+
+/* ---------- kendali: tombol ---------- */
 
 static void papan(Ipad *p, guint8 usage, gboolean turun)
 {
@@ -123,11 +324,36 @@ static void lepas_semua(Ipad *p)
         return;
     bthid_kirim(p->bt, BTHID_PAPAN, nol);
     bthid_kirim(p->bt, BTHID_MOUSE, nol);
+    /* Jari diangkat di tempatnya, bukan di pojok layar. */
+    if (p->sentuh[0] || p->sentuh[6]) {
+        p->sentuh[0] = p->sentuh[6] = 0;
+        bthid_kirim(p->bt, BTHID_SENTUH, p->sentuh);
+    }
 }
 
-/* ---------- halaman ---------- */
+/* ---------- kendali: Bluetooth ---------- */
 
-static void berhenti(Ipad *p)
+static void kabar(BthidKeadaan keadaan, const char *teks, gpointer data)
+{
+    Ipad *p = data;
+    if (keadaan == p->keadaan && g_strcmp0(teks, p->teks) == 0)
+        return;
+    if (keadaan != p->keadaan)
+        tsunagu_event("ipad", "state", nama_keadaan[keadaan], keadaan == BTHID_GAGAL ? "sebab" : "nama",
+                      keadaan == BTHID_TERSAMBUNG || keadaan == BTHID_GAGAL ? teks : "", NULL);
+    p->keadaan = keadaan;
+    g_free(p->teks);
+    p->teks = g_strdup(teks);
+    kabari_halaman(p);
+}
+
+static void kendali_mulai(Ipad *p)
+{
+    if (!p->bt)
+        p->bt = bthid_new(kabar, p);
+}
+
+static void kendali_henti(Ipad *p)
 {
     if (p->media_timer)
         g_source_remove(p->media_timer);
@@ -141,11 +367,29 @@ static void berhenti(Ipad *p)
     tsunagu_event("ipad", "state", "ditutup", NULL);
 }
 
+/* ---------- halaman ---------- */
+
+static gboolean buka_lagi(gpointer data)
+{
+    Ipad *p = data;
+    p->sepi_timer = 0;
+    if (p->layar)
+        buka(p);
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean sepi(gpointer data)
 {
     Ipad *p = data;
     p->sepi_timer = 0;
-    berhenti(p);
+    kendali_henti(p);
+    /* Jendela yang ditutup pengguna mengakhiri pencerminannya, sebab layarnya tidak tampil
+     * lagi di mana pun. Yang dimulai sesudah jendelanya menutup diri mendapat jendela baru,
+     * begitu browsernya sudah benar-benar berhenti. */
+    if (p->layar && p->ditinggal)
+        airplay_putus(p->app->airplay);
+    else if (p->layar)
+        p->sepi_timer = g_timeout_add(p->jendela ? 1000 : 0, buka_lagi, p);
     if (p->jendela)
         jendela_tutup(g_steal_pointer(&p->jendela));
     return G_SOURCE_REMOVE;
@@ -166,9 +410,23 @@ static void on_tutup(SoupWebsocketConnection *conn, gpointer data)
     Ipad *p = data;
     halaman_lepas(p);
     lepas_semua(p);
+    p->ditinggal = p->layar;
     /* Halaman yang dimuat ulang kembali dalam sekejap. */
     if (!p->sepi_timer)
         p->sepi_timer = g_timeout_add(1500, sepi, p);
+}
+
+static void kirim_susulan(Ipad *p)
+{
+    if (!p->layar)
+        return;
+    if (!p->bisa_susul || !p->setelan) {
+        airplay_putus(p->app->airplay);     /* hanya sesi baru yang membawa gambar utuh */
+        return;
+    }
+    ke_halaman(p, p->setelan);
+    for (guint i = 0; i < p->susulan->len; i++)
+        ke_halaman(p, p->susulan->pdata[i]);
 }
 
 static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gpointer data)
@@ -176,19 +434,34 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
     Ipad *p = data;
     gsize n;
     const guint8 *d = g_bytes_get_data(bytes, &n);
-    if (type != SOUP_WEBSOCKET_DATA_BINARY || n < 1 || !p->bt)
+    if (type != SOUP_WEBSOCKET_DATA_BINARY || n < 1)
         return;
-    if (d[0] == 'N' && n == 1 + bthid_ukuran[BTHID_MOUSE])
+    if (d[0] == 'K' && n >= 2) {
+        if (d[1])
+            kendali_mulai(p);
+        else
+            kendali_henti(p);
+        kabari_halaman(p);
+    } else if (d[0] == 'R') {
+        kirim_susulan(p);
+    } else if (d[0] == 'X') {
+        airplay_jendela_sendiri(p->app->airplay);
+    } else if (!p->bt) {
+        return;
+    } else if (d[0] == 'N' && n == 1 + bthid_ukuran[BTHID_MOUSE]) {
         bthid_kirim(p->bt, BTHID_MOUSE, d + 1);
-    else if (d[0] == 'D' && n >= 3)
+    } else if (d[0] == 'S' && n == 1 + bthid_ukuran[BTHID_SENTUH]) {
+        memcpy(p->sentuh, d + 1, n - 1);
+        bthid_kirim(p->bt, BTHID_SENTUH, p->sentuh);
+    } else if (d[0] == 'D' && n >= 3) {
         papan(p, d[1], d[2] != 0);
-    else if (d[0] == 'G' && n >= 2)
+    } else if (d[0] == 'G' && n >= 2) {
         ketuk(p, d[1]);
-    else if (d[0] == 'L')
+    } else if (d[0] == 'L') {
         lepas_semua(p);
-    else if (d[0] == 'J' && n >= 2)
+    } else if (d[0] == 'J' && n >= 2) {
         bthid_jawab(p->bt, d[1] != 0);
-    else if (d[0] == 'U' && p->keadaan == BTHID_GAGAL) {       /* coba lagi */
+    } else if (d[0] == 'U' && (p->keadaan == BTHID_GAGAL || p->keadaan == BTHID_LUPA)) {
         bthid_free(g_steal_pointer(&p->bt));
         kabar(BTHID_MULAI, "", p);
         p->bt = bthid_new(kabar, p);
@@ -218,44 +491,37 @@ void ipad_halaman(Ipad *p, SoupWebsocketConnection *conn)
     if (p->sepi_timer)
         g_source_remove(p->sepi_timer);
     p->sepi_timer = 0;
-    if (!p->bt)
-        p->bt = bthid_new(kabar, p);
+    if (p->minta_kendali)
+        kendali_mulai(p);
+    p->minta_kendali = FALSE;
+    p->bisa_kendali = p->bt || bthid_ada();
     kabari_halaman(p);
-}
-
-/* ---------- jendela ---------- */
-
-static void jendela_selesai(gpointer data)
-{
-    Ipad *p = data;     /* ditutup pengguna */
-    jendela_tutup(g_steal_pointer(&p->jendela));
+    kirim_susulan(p);
 }
 
 void ipad_mulai(Ipad *p)
 {
-    if (!p || p->jendela || p->halaman)
+    if (!p)
         return;
-    acak_hex(p->karcis);
-    char *url = g_strdup_printf("http://127.0.0.1:%u/ipad.html#%s", p->app->port, p->karcis);
-    if (!p->pakai_jendela) {
-        tsunagu_event("ipad", "state", "buka", "url", url, NULL);
+    if (halaman_ada(p)) {
+        kendali_mulai(p);
+        kabari_halaman(p);
     } else {
-        GError *e = NULL;
-        p->jendela = jendela_buka(url, "ipad", 480, 420, NULL, jendela_selesai, p, &e);
-        if (!p->jendela) {
-            tsunagu_event("error", "message", e->message, NULL);
-            g_error_free(e);
-        }
+        p->minta_kendali = TRUE;
+        buka(p);
     }
-    g_free(url);
 }
 
-Ipad *ipad_new(App *app, gboolean jendela)
+Ipad *ipad_new(App *app, gboolean jendela, gboolean penuh)
 {
     Ipad *p = g_new0(Ipad, 1);
     p->app = app;
     p->pakai_jendela = jendela;
+    p->penuh = penuh;
+    p->penampung = g_malloc(PENAMPUNG);
+    p->susulan = g_ptr_array_new_with_free_func((GDestroyNotify) g_bytes_unref);
     acak_hex(p->rahasia);
+    pintu_buka(p);
     return p;
 }
 
@@ -266,8 +532,15 @@ void ipad_free(Ipad *p)
     halaman_lepas(p);
     if (p->sepi_timer)
         g_source_remove(p->sepi_timer);
-    berhenti(p);
+    g_signal_handlers_disconnect_by_data(p->pintu, p);
+    g_socket_service_stop(p->pintu);
+    g_socket_listener_close(G_SOCKET_LISTENER(p->pintu));
+    g_object_unref(p->pintu);
+    sesi_lepas(p);
+    kendali_henti(p);
     if (p->jendela)
         jendela_tutup(g_steal_pointer(&p->jendela));
+    g_ptr_array_unref(p->susulan);
+    g_free(p->penampung);
     g_free(p);
 }

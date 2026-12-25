@@ -1,7 +1,11 @@
 /* iPad -> komputer lewat AirPlay: menjalankan UxPlay (open source, GPL) sebagai anak
  * proses dan menyalakannya lagi bila berhenti sendiri. Keluarannya diteruskan apa
  * adanya karena panel membaca keadaan sambungan dari situ. Port tetap (-p) supaya
- * mudah dibuka di firewall. SPDX-License-Identifier: MIT
+ * mudah dibuka di firewall.
+ *
+ * Gambarnya tidak didekode UxPlay, tetapi diserahkan ke jendela Tsunagu-Pad
+ * (src/ipad.c) yang sekaligus mengendalikan iPad. Hanya bila itu tidak bisa, UxPlay
+ * membuka jendelanya sendiri. SPDX-License-Identifier: MIT
  */
 #include <gio/gio.h>
 #include <stdio.h>
@@ -19,10 +23,13 @@
 #define ULANG_MAKS 30           /* detik */
 
 struct _Airplay {
+    char *uxplay, *nama;
+    AirplayOpsi opsi;
     GPtrArray *args;
     gint64 mulai;
     guint gagal, ulang;
     gboolean jalan;
+    gboolean sengaja;           /* sedang dihentikan untuk dinyalakan lagi */
 #ifndef G_OS_WIN32
     GSubprocess *proses;
     GDataInputStream *baris;
@@ -47,6 +54,12 @@ static gboolean mulai_lagi(gpointer data)
 static void berhenti(Airplay *a, const char *sebab)
 {
     a->jalan = FALSE;
+    if (a->sengaja) {
+        a->sengaja = FALSE;
+        a->gagal = 0;
+        mulai(a);
+        return;
+    }
     if (g_get_monotonic_time() - a->mulai > 20 * G_USEC_PER_SEC)
         a->gagal = 0;
     a->gagal++;
@@ -197,7 +210,7 @@ static void mulai(Airplay *a)
 static void henti(Airplay *a)
 {
     if (a->jalan)
-        win_uxplay_henti();
+        win_uxplay_henti(TRUE);
 }
 
 #endif
@@ -211,12 +224,12 @@ static void tambah(GPtrArray *p, const char *satu, ...)
     va_end(ap);
 }
 
-Airplay *airplay_new(const char *uxplay, const AirplayOpsi *o)
+static void susun(Airplay *a)
 {
-    Airplay *a = g_new0(Airplay, 1);
+    const AirplayOpsi *o = &a->opsi;
+    g_clear_pointer(&a->args, g_ptr_array_unref);
     a->args = g_ptr_array_new_with_free_func(g_free);
 #ifndef G_OS_WIN32
-    a->batal = g_cancellable_new();
     /* UxPlay menahan log bila keluarannya pipe; stdbuf membuatnya per baris. */
     char *stdbuf = g_find_program_in_path("stdbuf");
     if (stdbuf)
@@ -225,29 +238,97 @@ Airplay *airplay_new(const char *uxplay, const AirplayOpsi *o)
 #endif
     char fps[16];
     g_snprintf(fps, sizeof fps, "%d", CLAMP(o->fps, 10, 60));
-    /* -reset 0 dan -nc: iPad kadang menghentikan paket sebentar saat layar dikunci atau
-     * pindah aplikasi. Jeda itu bukan tanda sesi mati, dan jendelanya tetap ada supaya
-     * sambungan berikutnya langsung terlihat. */
-    tambah(a->args, uxplay, "-n", o->nama, "-nh", "-p", "-fps", fps, "-vsync", "no", "-nohold", "-reset", "0", "-nc", NULL);
+    /* -reset 0: iPad kadang menghentikan paket sebentar saat layar dikunci atau pindah
+     * aplikasi. Jeda itu bukan tanda sesi mati. */
+    tambah(a->args, a->uxplay, "-n", a->nama, "-nh", "-p", "-fps", fps, "-vsync", "no", "-nohold", "-reset", "0", NULL);
+    if (o->gambar) {
+        /* Tiap sesi menyambung sendiri ke port itu, dan putus begitu sesinya selesai. */
+        char *kirim = g_strdup_printf("config-interval=-1 mtu=60000 pt=96 ! rtpstreampay ! "
+                                      "tcpclientsink host=127.0.0.1 port=%d sync=false", o->gambar);
+        tambah(a->args, "-vs", "fakesink", "-vrtp", kirim, NULL);
+        g_free(kirim);
+    } else {
+        /* Jendelanya tetap ada supaya sambungan berikutnya langsung terlihat. */
+        tambah(a->args, "-nc", NULL);
 #ifdef G_OS_WIN32
-    /* Direct3D 11: dekoder perangkat keras dan jendela biasa yang bisa dijadikan
-     * layar penuh (juga dengan Alt+Enter). */
-    tambah(a->args, "-vs", "d3d11videosink", NULL);
+        /* Direct3D 11: dekoder perangkat keras dan jendela biasa yang bisa dijadikan
+         * layar penuh (juga dengan Alt+Enter). */
+        tambah(a->args, "-vs", "d3d11videosink", NULL);
 #else
-    /* Di X11, XVideo memberi jendela terkelola GNOME yang lebih andal daripada
-     * overlay OpenGL/VAAPI. Decoder software juga menghindari driver Intel
-     * yang kadang berhasil menerima stream tetapi gagal mempresentasikan frame. */
-    tambah(a->args, "-avdec", "-vs", "xvimagesink", NULL);
+        /* Di X11, XVideo memberi jendela terkelola GNOME yang lebih andal daripada
+         * overlay OpenGL/VAAPI. Decoder software juga menghindari driver Intel
+         * yang kadang berhasil menerima stream tetapi gagal mempresentasikan frame. */
+        tambah(a->args, "-avdec", "-vs", "xvimagesink", NULL);
 #endif
-    if (o->penuh)
-        tambah(a->args, "-fs", NULL);
+        if (o->penuh)
+            tambah(a->args, "-fs", NULL);
+    }
     if (o->pin)
         tambah(a->args, "-pin", NULL);
     if (o->tanpa_suara)
         tambah(a->args, "-a", NULL);
     g_ptr_array_add(a->args, NULL);
+}
+
+/* UxPlay sebelum 1.70 belum bisa menyerahkan gambarnya. */
+static gboolean bisa_serahkan(const char *uxplay)
+{
+#ifdef G_OS_WIN32
+    return TRUE;                /* bawaan pemasang, versinya sudah pasti */
+#else
+    const char *const args[] = { "timeout", "3", uxplay, "-h", NULL };
+    char *teks = NULL;
+    g_spawn_sync(NULL, (char **) args, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &teks, NULL, NULL,
+                 NULL);
+    gboolean ya = teks && strstr(teks, "-vrtp");
+    g_free(teks);
+    return ya;
+#endif
+}
+
+Airplay *airplay_new(const char *uxplay, const AirplayOpsi *o)
+{
+    Airplay *a = g_new0(Airplay, 1);
+    a->uxplay = g_strdup(uxplay);
+    a->nama = g_strdup(o->nama);
+    a->opsi = *o;
+    if (a->opsi.gambar && !bisa_serahkan(uxplay))
+        a->opsi.gambar = 0;
+#ifndef G_OS_WIN32
+    a->batal = g_cancellable_new();
+#endif
+    susun(a);
     mulai(a);
     return a;
+}
+
+static void ulangi(Airplay *a)
+{
+    if (!a->jalan || a->sengaja)
+        return;
+    a->sengaja = TRUE;
+#ifdef G_OS_WIN32
+    win_uxplay_henti(FALSE);
+    berhenti(a, NULL);
+#else
+    g_subprocess_send_signal(a->proses, SIGTERM);
+#endif
+}
+
+/* AirPlay tidak punya cara meminta iPad berhenti; sesinya diputus dari sisi ini. */
+void airplay_putus(Airplay *a)
+{
+    if (a && a->opsi.gambar)
+        ulangi(a);
+}
+
+void airplay_jendela_sendiri(Airplay *a)
+{
+    if (!a || !a->opsi.gambar)
+        return;
+    a->opsi.gambar = 0;
+    susun(a);
+    ulangi(a);
 }
 
 void airplay_free(Airplay *a)
@@ -258,5 +339,7 @@ void airplay_free(Airplay *a)
         g_source_remove(a->ulang);
     henti(a);
     g_ptr_array_unref(a->args);
+    g_free(a->uxplay);
+    g_free(a->nama);
     g_free(a);
 }

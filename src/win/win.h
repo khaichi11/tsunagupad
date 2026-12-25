@@ -99,7 +99,7 @@ typedef void (*WinSelesai)(int kode, gpointer user);
 
 void win_stop_stale_uxplay(const char *uxplay);
 gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer user, GError **error);
-void win_uxplay_henti(void);
+void win_uxplay_henti(gboolean pamit);
 void win_stop_stale_receive(void);      /* proses "receive" lama milik pengguna ini */
 void win_klip(const char *utf8);        /* teks ke papan klip */
 

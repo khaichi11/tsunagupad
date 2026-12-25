@@ -38,9 +38,10 @@ dipublikasikan. Jalankan `python3 docs/make_demo.py` untuk membuatnya ulang.
 - **Bagikan layar Ubuntu ke iPad.** Monitor pilihan Anda di-encode dengan H.264
   perangkat keras lalu dikirim lewat WebRTC ke Safari. Sentuhan, Apple Pencil
   (dengan tekanan), trackpad, dan keyboard iPad mengendalikan Ubuntu.
-- **Tampilkan layar iPad di Ubuntu.** Fitur Pencerminan Layar bawaan iPadOS
-  diterima oleh UxPlay, penerima AirPlay sumber terbuka yang dipasang dari
-  repositori Ubuntu.
+- **Tampilkan dan kendalikan layar iPad di Ubuntu.** Fitur Pencerminan Layar
+  bawaan iPadOS diterima oleh UxPlay, penerima AirPlay sumber terbuka yang
+  dipasang dari repositori Ubuntu. Mouse dan keyboard laptop sampai ke iPad lewat
+  Bluetooth, di jendela yang sama.
 - **Tampilkan dan kendalikan HP Android.** Colokkan kabel USB, layar HP tampil
   di jendela sendiri, dan mouse serta keyboard laptop bekerja di HP. Mode
   debugging USB tidak dipakai. Lewat Wi-Fi juga bisa.
@@ -201,24 +202,34 @@ kali 800 titik; `1.5` membuat tulisan lebih besar dengan ruang dua pertiganya;
 muat, beri layar yang lebih luas (`--second 1640x1024`), bukan skala yang lebih
 besar.
 
-### Tampilkan layar iPad
+### Tampilkan dan kendalikan layar iPad
 
 1. Pilih mode **HP/iPad ke Ubuntu** lalu ketuk tombolnya.
 2. Di iPad, buka Pusat Kontrol, lalu Pencerminan Layar.
-3. Pilih **Tsunagu-Pad Ubuntu**.
+3. Pilih nama laptop ini, awalnya **Tsunagu-Pad Ubuntu**.
 
-AirPlay hanya membawa gambar dan suara. Untuk mengendalikan iPad-nya, laptop bisa
-menjadi mouse dan keyboard Bluetooth, satu-satunya jalan yang dibuka iPadOS:
+Layar iPad terbuka di jendela sendiri. Untuk mengendalikannya dari jendela itu:
 
-1. Klik **Kendalikan iPad** di panel.
-2. Di iPad buka Pengaturan, Bluetooth, lalu ketuk **Tsunagu-Pad**. Cocokkan
-   kodenya. Cukup sekali; berikutnya iPad menyambung sendiri.
-3. Klik jendela kecil yang terbuka. Mouse dan keyboard laptop kini milik iPad,
-   sampai Anda menekan `Esc`. Klik tengah = Beranda, `Ctrl` = `⌘`.
+1. Klik **Kendalikan iPad** di bilah bawahnya.
+2. Di iPad, buka Pengaturan, Bluetooth, lalu ketuk **Tsunagu-Pad**, bukan yang
+   bernama laptop Anda. Cocokkan kodenya. Cukup sekali; berikutnya iPad
+   menyambung sendiri.
+3. Klik gambarnya. Ada dua cara, dipilih di bilah bawah:
 
-Bluetooth-nya hanya hidup selama jendela itu terbuka. Fitur ini masih percobaan:
-laporan mouse dan keyboard-nya sudah diperiksa di BlueZ dan di Android, tetapi
-belum di iPad sungguhan. Hanya di Ubuntu.
+| Cara | Yang terjadi | Setelan di iPad |
+|---|---|---|
+| **Mouse** | Mouse laptop menggerakkan pointer iPad sampai Anda menekan `Esc` | Tidak ada |
+| **Sentuh** | Klik di gambar langsung menyentuh titik itu. Klik kanan = tekan lama, roda = mengusap, `Ctrl` + roda = mencubit | Nyalakan Zoom di Pengaturan, Aksesibilitas. Cukup dinyalakan, tidak perlu diperbesar |
+
+Keyboard laptop ikut mengetik di iPad, dengan `Ctrl` sebagai `⌘`. Klik tengah =
+Beranda.
+
+AirPlay hanya membawa gambar dan suara, dan iPadOS tidak membuka jalan lain untuk
+mengendalikannya. Karena itu laptop ini menjadi mouse, keyboard, dan layar sentuh
+Bluetooth, yang hidup hanya selama jendela itu memakainya. Kendalinya sudah
+diperiksa dengan BlueZ dan pembaca HID Android, tetapi belum di iPad sungguhan.
+Bila browser di komputer ini tidak bisa menampilkan gambarnya, layarnya tampil di
+jendela UxPlay sendiri, tanpa kendali.
 
 <a id="hp"></a>
 
@@ -426,7 +437,7 @@ Windows 11, 64-bit. Setiap fitur versi Ubuntu punya padanannya di Windows:
 | HP Android lewat mode aksesori USB | HP Android lewat *tethering* USB atau Wi-Fi |
 | Jetson lewat kabel USB-C | Sama |
 | `tsunagupad send` | **Kirim ke** di File Explorer |
-| Kendali iPad lewat Bluetooth | Belum ada |
+| Kendali iPad lewat Bluetooth | Belum ada; layarnya tampil di jendela yang sama |
 | `tsunagupad-login-setup`, service systemd pengguna | Layanan Tsunagu-Pad: layar login dan sesi berikutnya di iPad |
 | Aturan UFW | Aturan Windows Firewall untuk subnet lokal dan Tailscale saja |
 

@@ -89,7 +89,7 @@ plugins=(
     coreelements
     app audioconvert audioresample playback typefindfunctions videoconvertscale videorate
     videotestsrc volume pbtypes rawparse
-    autodetect rtp rtpmanager videofilter isomp4 audioparsers jpeg directsound adaptivedemux2 soup
+    autodetect rtp tcp rtpmanager videofilter isomp4 audioparsers jpeg directsound adaptivedemux2 soup
     webrtc dtls srtp sctp d3d11 d3d12 nvcodec qsv amfcodec mediafoundation videoparsersbad
     wasapi wasapi2 codectimestamper hls
     x264 libav nice

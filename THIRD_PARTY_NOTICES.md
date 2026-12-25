@@ -1,14 +1,16 @@
 # Third party notices
 
-Tsunagu-Pad is licensed under the MIT License (see `LICENSE`). This repository
-contains no third party source code, binaries, artwork, fonts, or trademarks. On
+Tsunagu-Pad is licensed under the MIT License (see `LICENSE`). Apart from what is
+listed under [Adapted work](#adapted-work), this repository contains no third
+party source code, binaries, artwork, fonts, or trademarks. On
 Ubuntu the components below are installed from your Linux distribution. The
 Windows installer, which `windows/build.sh` builds, does carry binaries of
 third party components; they are listed in [Windows installer](#windows-installer)
 and stay under their own licenses.
 
-Tsunagu-Pad memakai Lisensi MIT (lihat `LICENSE`). Repository ini tidak
-menyertakan kode, binary, gambar, font, maupun merek pihak ketiga. Di Ubuntu,
+Tsunagu-Pad memakai Lisensi MIT (lihat `LICENSE`). Selain yang disebut di
+[Adapted work](#adapted-work), repository ini tidak menyertakan kode, binary,
+gambar, font, maupun merek pihak ketiga. Di Ubuntu,
 komponen di bawah ini dipasang dari distribusi Linux Anda. Pemasang Windows yang
 dibuat `windows/build.sh` memang membawa binary komponen pihak ketiga; daftarnya
 ada di bagian [Windows installer](#windows-installer), dan semuanya tetap memakai
@@ -57,7 +59,7 @@ those pieces together and the behaviour that comes out of it:
   keyboard path into virtual input devices, the bitrate and keyframe control,
   and the small web server and signalling;
 - the page in `web/`: the client the iPad actually runs in Safari, and the
-  windows that show a phone or control an iPad;
+  windows that show and control a phone or an iPad;
 - the Android app in `android/`, which uses only the public Android platform API
   and carries no libraries;
 - the GNOME Shell extension in `extension/`, the hotspot and installer scripts
@@ -77,6 +79,35 @@ Using a library is not the same as claiming it. A program that speaks HTTP did
 not invent HTTP; this one did not invent WebRTC. The work claimed here is the
 design and the code in this repository.
 
+## Adapted work
+
+The touch screen report in `src/bthid_laporan.c`, two fingers in absolute
+coordinates that iPadOS accepts as touches while Zoom is on, follows the report
+of [IceScreenTouch](https://github.com/shinplaster/IceScreenTouch), whose author
+found out that this works:
+
+> MIT License
+>
+> Copyright (c) 2026 Shin-plaster
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
 ## A note on the software encoders
 
 H.264 is covered by patents in some countries, and the encoders are installed
@@ -94,8 +125,8 @@ jurisdiction if you redistribute binaries.
 | UxPlay | GPL-3.0-or-later | Receives AirPlay screen mirroring from the iPad |
 | hostapd | BSD-3-Clause | Runs the virtual Wi-Fi access point |
 | dnsmasq | GPL-2.0-or-later or GPL-3.0-or-later | DHCP for hotspot clients |
-| Chrome, Chromium, Edge, or Firefox, already on the computer | their own licenses | The window that shows a phone or Jetson, or controls an iPad |
-| BlueZ | GPL-2.0-or-later | Bluetooth mouse and keyboard for the iPad, reached over D-Bus |
+| Chrome, Chromium, Edge, or Firefox, already on the computer | their own licenses | The window that shows and controls a phone, Jetson, or iPad |
+| BlueZ | GPL-2.0-or-later | Bluetooth mouse, keyboard, and touch screen for the iPad, reached over D-Bus |
 | iw, iptables, NetworkManager, systemd, xrandr | GPL-2.0-or-later and others | Network and display configuration |
 
 Tsunagu-Pad starts these as separate processes and never links against them, so

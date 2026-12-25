@@ -37,9 +37,10 @@ Run `python3 docs/make_demo.py` to rebuild them.
 - **Share the Ubuntu screen to the iPad.** A monitor of your choice is encoded
   with hardware H.264 and sent over WebRTC to Safari. Touch, Apple Pencil (with
   pressure), trackpad, and keyboard input are forwarded back to Ubuntu.
-- **Show the iPad screen on Ubuntu.** The built in Screen Mirroring of iPadOS is
-  received through UxPlay, an open source AirPlay receiver installed from the
-  Ubuntu repositories.
+- **Show and control the iPad screen on Ubuntu.** The built in Screen Mirroring of
+  iPadOS is received through UxPlay, an open source AirPlay receiver installed
+  from the Ubuntu repositories. The laptop's mouse and keyboard reach the iPad
+  over Bluetooth, in the same window.
 - **Show and control an Android phone.** Plug in the USB cable, the phone screen
   opens in its own window, and the laptop's mouse and keyboard work on the
   phone. USB debugging is not used. Wi-Fi works too.
@@ -199,24 +200,33 @@ of room, `1.5` for larger text in two thirds of the room, or `ikut` to match
 the scale of the main monitor. If an application refuses to fit, give it a
 larger screen (`--second 1640x1024`) rather than a larger scale.
 
-### Show the iPad screen
+### Show and control the iPad screen
 
 1. Select **HP/iPad ke Ubuntu** (phone/iPad to Ubuntu) and tap the button.
 2. On the iPad, open Control Center, then Screen Mirroring.
-3. Choose **Tsunagu-Pad Ubuntu**.
+3. Choose the name of this laptop, **Tsunagu-Pad Ubuntu** at first.
 
-AirPlay carries picture and sound only. To control the iPad, the laptop can act
-as a Bluetooth mouse and keyboard, the one way iPadOS leaves open:
+The iPad's screen opens in its own window. To control it from that window:
 
-1. Click **Kendalikan iPad** (control the iPad) in the panel.
-2. On the iPad open Settings, Bluetooth, and tap **Tsunagu-Pad**. Compare the
-   code. This is needed once; after that the iPad connects by itself.
-3. Click the small window that opened. The laptop's mouse and keyboard now
-   belong to the iPad until you press `Esc`. Middle click = Home, `Ctrl` = `⌘`.
+1. Click **Control the iPad** in the bar at the bottom.
+2. On the iPad, open Settings, Bluetooth, and tap **Tsunagu-Pad**, not the entry
+   named after your laptop. Compare the code. This is needed once; after that the
+   iPad connects by itself.
+3. Click the picture. There are two ways, chosen in the bar:
 
-Bluetooth is only used while that window is open. This is still experimental:
-the mouse and keyboard reports have been checked with BlueZ and on Android, but
-not yet on a real iPad. Ubuntu only.
+| Way | What happens | Setting on the iPad |
+|---|---|---|
+| **Mouse** | The laptop's mouse moves the iPad's pointer until you press `Esc` | None |
+| **Touch** | A click in the picture touches that very spot. Right click = long press, wheel = swipe, `Ctrl` + wheel = pinch | Turn on Zoom in Settings, Accessibility. Just turn it on, no need to zoom in |
+
+The laptop's keyboard types on the iPad, with `Ctrl` as `⌘`. Middle click = Home.
+
+AirPlay carries picture and sound only, and iPadOS leaves no other way open to
+control it. So this laptop becomes a Bluetooth mouse, keyboard, and touch screen,
+only while that window uses it. The control has been checked with BlueZ and with
+Android's HID reader, but not yet on a real iPad. If the browser on this computer
+cannot show the picture, the screen appears in UxPlay's own window, without
+control.
 
 <a id="hp"></a>
 
@@ -396,7 +406,7 @@ The same program runs on Windows 10 (version 1809 or newer) and Windows 11,
 | Android phone through USB accessory mode | Android phone over USB tethering or Wi-Fi |
 | Jetson over USB-C | The same |
 | `tsunagupad send` | **Send to** in File Explorer |
-| Controlling the iPad over Bluetooth | Not available |
+| Controlling the iPad over Bluetooth | Not available; its screen shows in the same window |
 | `tsunagupad-login-setup`, systemd user service | The Tsunagu-Pad service: the sign-in screen and the next session on the iPad |
 | UFW rules | Windows Firewall rules for the local subnet and Tailscale only |
 

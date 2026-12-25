@@ -7,6 +7,8 @@
 
 typedef struct _Jendela Jendela;
 
+gboolean jendela_bisa(void);        /* ada browser yang bisa membukanya */
+
 /* Dipanggil di thread utama bila pengguna menutup jendelanya. */
 typedef void (*JendelaTutup)(gpointer user);
 

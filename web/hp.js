@@ -7,7 +7,6 @@
 
 const $ = (id) => document.getElementById(id);
 const bidang = $('bidang'), kanvas = $('layar'), pesan = $('pesan');
-const gambar = kanvas.getContext('2d', { alpha: false, desynchronized: true });
 
 const ID = (navigator.language || '').toLowerCase().startsWith('id');
 const KATA = ID ? {
@@ -71,8 +70,8 @@ function sambung() {
     const d = new Uint8Array(e.data);
     switch (d[0]) {
       case 73: return info(JSON.parse(dec.decode(d.subarray(1))));    // I
-      case 75: return konfig(d.subarray(1));                          // K
-      case 86: return bingkai(d.subarray(1));                         // V
+      case 75: return gambar.konfig(d.subarray(1));                   // K
+      case 86: return gambar.bingkai(d.subarray(1));                  // V
       case 70: return berkas.pesan(d.subarray(1));                    // F
       default: return undefined;
     }
@@ -123,111 +122,26 @@ function info(o) {
   document.title = o.nama || 'Tsunagu-Pad';
   if (!o.w || !o.h || (o.w === hp.w && o.h === hp.h)) return;
   hp = { w: o.w, h: o.h };
-  if (document.fullscreenElement || !matchMedia('(display-mode: standalone)').matches) return;
-  /* Jendela mengikuti bentuk layar HP, juga saat HP diputar. */
-  const bilah = $('bilah').offsetHeight, bx = outerWidth - innerWidth, by = outerHeight - innerHeight;
-  const maksW = screen.availWidth * 0.9 - bx, maksH = screen.availHeight * 0.9 - by - bilah;
-  const s = Math.min(maksW / hp.w, maksH / hp.h, (hp.w > hp.h ? 1100 : 860) / Math.max(hp.w, hp.h));
-  resizeTo(Math.round(hp.w * s) + bx, Math.round(hp.h * s) + by + bilah);
+  TsunaguGambar.pasJendela(hp.w, hp.h, hp.w > hp.h ? 1100 : 860, $('bilah').offsetHeight);
 }
 
 /* ---------- gambar ---------- */
 
-let dekoder = null, setelan = null, awalan = null, tungguUtuh = true, waktu = 0;
-const statistik = { frame: 0, byte: 0, buang: 0 };
-
-function konfig(d) {
-  awalan = d.slice(4);
-  /* Profil dan level diambil dari SPS (NAL jenis 7). */
-  let codec = 'avc1.42e028';
-  for (let i = 0; i + 7 < awalan.length; i++)
-    if (!awalan[i] && !awalan[i + 1] && awalan[i + 2] === 1 && (awalan[i + 3] & 31) === 7) {
-      codec = `avc1.${Array.from(awalan.subarray(i + 4, i + 7), (x) => x.toString(16).padStart(2, '0')).join('')}`;
-      break;
-    }
-  setelan = { codec, codedWidth: d[0] | d[1] << 8, codedHeight: d[2] | d[3] << 8, optimizeForLatency: true };
-  bukaDekoder();
-}
-
-function bukaDekoder() {
-  if (typeof VideoDecoder === 'undefined') {
-    tulis(KATA.tua);
-    return;
-  }
-  if (dekoder && dekoder.state !== 'closed') dekoder.close();
-  const d = new VideoDecoder({
-    output: (f) => {
-      if (kanvas.width !== f.displayWidth || kanvas.height !== f.displayHeight) {
-        kanvas.width = f.displayWidth;
-        kanvas.height = f.displayHeight;
-      }
-      gambar.drawImage(f, 0, 0);
-      f.close();
-      if (!pesan.hidden) tulis('');
-      statistik.frame++;
-    },
-    error: (e) => {
-      console.warn('dekoder:', e.message);
-      if (dekoder === d) mintaUtuh(true);
-    },
-  });
-  d.configure(setelan);
-  dekoder = d;
-  tungguUtuh = true;
-}
-
-let mintaTerakhir = 0;
-
-function mintaUtuh(paksa) {
-  tungguUtuh = true;
-  const kini = performance.now();
-  if (!paksa && kini - mintaTerakhir < 500) return;
-  mintaTerakhir = kini;
-  kirim('R');
-}
-
-function bingkai(d) {
-  if (!setelan) return;
-  const utuh = (d[0] & 1) === 1;
-  statistik.byte += d.length;
-  if (dekoder?.state !== 'configured') {
-    if (!utuh) { mintaUtuh(false); return; }
-    bukaDekoder();
-    if (dekoder?.state !== 'configured') return;
-  }
-  /* Lebih baik melompat ke gambar terbaru daripada tertinggal di belakang. */
-  if (!utuh && (tungguUtuh || dekoder.decodeQueueSize > 8)) {
-    statistik.buang++;
-    mintaUtuh(false);
-    return;
-  }
-  let data = d.subarray(5);
-  if (utuh) {
-    const g = new Uint8Array(awalan.length + data.length);
-    g.set(awalan);
-    g.set(data, awalan.length);
-    data = g;
-    tungguUtuh = false;
-  }
-  dekoder.decode(new EncodedVideoChunk({ type: utuh ? 'key' : 'delta', timestamp: waktu += 1000, data }));
-}
+const gambar = new TsunaguGambar(kanvas, {
+  tampil: () => { if (!pesan.hidden) tulis(''); },
+  minta: () => kirim('R'),
+  tidakBisa: () => tulis(KATA.tua),
+});
+const statistik = gambar.statistik;
 
 /* ---------- mouse dan layar sentuh ---------- */
 
 const JARI_RODA = 4;
-const jari = new Map();     // pointerId -> { id, x, y }
+const JEDA = 8;             // milidetik antargerakan yang dikirim
+const jari = new Map();     // pointerId -> { id, p, terakhir, timer }
 
-/* Titik di layar HP (0..65535), atau null bila di luar gambar. */
-function titik(x, y, jepit) {
-  const r = kanvas.getBoundingClientRect(), w = kanvas.width || 1, h = kanvas.height || 1;
-  const s = Math.min(r.width / w, r.height / h);
-  const u = (x - r.left - (r.width - w * s) / 2) / (w * s), v = (y - r.top - (r.height - h * s) / 2) / (h * s);
-  if (!jepit && (u < 0 || u > 1 || v < 0 || v > 1)) return null;
-  const k = (t) => Math.round(Math.min(1, Math.max(0, t)) * 65535);
-  return [k(u), k(v)];
-}
-
-function sentuh(aksi, id, [u, v]) {
+function sentuh(aksi, id, p) {
+  const [u, v] = p.map((t) => Math.round(t * 65535));
   kirim('T', [aksi, id, u & 255, u >> 8, v & 255, v >> 8]);
 }
 
@@ -238,63 +152,52 @@ bidang.addEventListener('pointerdown', (e) => {
   if (!keadaan.kontrol) return;
   if (e.button === 2) { aksi(1); return; }
   if (e.button === 1) { e.preventDefault(); aksi(2); return; }
-  const p = titik(e.clientX, e.clientY, false);
+  const p = gambar.titik(e.clientX, e.clientY, false);
   if (!p || e.button !== 0) return;
   let id = 0;
   while (id < JARI_RODA && [...jari.values()].some((j) => j.id === id)) id++;
   if (id === JARI_RODA) return;
-  lepasRoda();
-  jari.set(e.pointerId, { id, p });
+  geser.lepas();
+  jari.set(e.pointerId, { id, p, terakhir: 0, timer: 0 });
   bidang.setPointerCapture(e.pointerId);
   sentuh(0, id, p);
 });
 
-bidang.addEventListener('pointermove', (e) => {
+function geserkan(j) {
+  j.timer = 0;
+  j.terakhir = performance.now();
+  sentuh(1, j.id, j.p);
+}
+bidang.addEventListener(TSUNAGU_GERAK, (e) => {
   const j = jari.get(e.pointerId);
   if (!j) return;
-  j.p = titik(e.clientX, e.clientY, true);
-  sentuh(1, j.id, j.p);
+  j.p = gambar.titik(e.clientX, e.clientY, true);
+  if (j.timer) return;
+  const sisa = JEDA - (performance.now() - j.terakhir);
+  if (sisa <= 0) geserkan(j);
+  else j.timer = setTimeout(geserkan, sisa, j);
 });
 
 function angkat(e) {
   const j = jari.get(e.pointerId);
   if (!j || (e.type === 'pointerup' && e.button !== 0)) return;
   jari.delete(e.pointerId);
-  sentuh(e.type === 'pointerup' ? 2 : 3, j.id, titik(e.clientX, e.clientY, true));
+  clearTimeout(j.timer);
+  sentuh(e.type === 'pointerup' ? 2 : 3, j.id, gambar.titik(e.clientX, e.clientY, true));
 }
 bidang.addEventListener('pointerup', angkat);
 bidang.addEventListener('pointercancel', angkat);
 bidang.addEventListener('contextmenu', (e) => e.preventDefault());
 bidang.addEventListener('auxclick', (e) => e.preventDefault());
 
-/* Roda dan geseran dua jari di touchpad menjadi satu jari yang menggeser layar. */
-let roda = null;
-
-function lepasRoda() {
-  if (!roda) return;
-  clearTimeout(roda.timer);
-  sentuh(2, JARI_RODA, titik(roda.x, roda.y, true));
-  roda = null;
-}
-
+const geser = new TsunaguGeser(gambar, {
+  turun: (p) => sentuh(0, JARI_RODA, p),
+  gerak: (p) => sentuh(1, JARI_RODA, p),
+  angkat: (p) => sentuh(2, JARI_RODA, p),
+});
 bidang.addEventListener('wheel', (e) => {
   e.preventDefault();
-  if (!keadaan.kontrol || jari.size || e.ctrlKey) return;
-  const satu = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1;
-  const r = kanvas.getBoundingClientRect();
-  const tepi = roda && (roda.y < r.top + 24 || roda.y > r.bottom - 24 || roda.x < r.left + 12 || roda.x > r.right - 12);
-  if (tepi) lepasRoda();
-  if (!roda) {
-    const p = titik(e.clientX, e.clientY, false);
-    if (!p) return;
-    roda = { x: e.clientX, y: e.clientY, timer: 0 };
-    sentuh(0, JARI_RODA, p);
-  }
-  roda.x -= e.deltaX * satu * 0.8;
-  roda.y -= e.deltaY * satu * 0.8;
-  sentuh(1, JARI_RODA, titik(roda.x, roda.y, true));
-  clearTimeout(roda.timer);
-  roda.timer = setTimeout(lepasRoda, 90);
+  if (keadaan.kontrol && !jari.size && !e.ctrlKey) geser.roda(e);
 }, { passive: false });
 
 /* ---------- keyboard ---------- */
@@ -334,8 +237,11 @@ function lepasTombol() {
 
 function lepasSemua() {
   lepasTombol();
-  lepasRoda();
-  for (const j of jari.values()) sentuh(3, j.id, j.p);
+  geser.lepas();
+  for (const j of jari.values()) {
+    clearTimeout(j.timer);
+    sentuh(3, j.id, j.p);
+  }
   jari.clear();
 }
 

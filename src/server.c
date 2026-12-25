@@ -32,9 +32,7 @@
 #include "cari.h"
 #include "crypto.h"
 #include "hp.h"
-#ifndef G_OS_WIN32
 #include "ipad.h"
-#endif
 #include "jetson.h"
 #include "kabel.h"
 #include "localsend.h"
@@ -1768,7 +1766,6 @@ static void tinjau_handler(SoupServer *server, SoupServerMessage *msg, const cha
         soup_websocket_connection_close(conn, 4003, "forbidden");
 }
 
-#ifndef G_OS_WIN32
 static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
                          SoupWebsocketConnection *conn, gpointer user_data)
 {
@@ -1778,7 +1775,6 @@ static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char 
     else
         soup_websocket_connection_close(conn, 4003, "forbidden");
 }
-#endif
 
 /* Perangkat yang hilang begitu saja (Wi-Fi mati, dibawa pergi, baterai habis) tidak pernah
  * menutup sambungannya, dan TCP baru menyerah sesudah belasan menit. Yang dihitung denyut
@@ -1872,9 +1868,7 @@ gboolean server_start(App *app, GError **error)
     soup_server_add_websocket_handler(app->server, "/aliran", NULL, NULL, kabel_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/lihat", NULL, NULL, lihat_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/tahanan", NULL, NULL, tinjau_handler, app, NULL);
-#ifndef G_OS_WIN32
     soup_server_add_websocket_handler(app->server, "/kendali", NULL, NULL, ipad_handler, app, NULL);
-#endif
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
     izin_mulai(app);
     gboolean ok = soup_server_listen_all(app->server, app->port, 0, error);

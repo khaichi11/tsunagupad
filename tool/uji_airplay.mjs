@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /* Uji pengawas penerima AirPlay (src/airplay.c) dengan UxPlay tiruan: keluarannya
  * diteruskan, dinyalakan lagi bila mati, dijelaskan bila gagal terus, dan tidak
- * tertinggal sesudah Tsunagu-Pad berhenti. Hanya Linux; di Windows penerimanya diuji
- * dengan UxPlay sungguhan di CI.
+ * tertinggal sesudah Tsunagu-Pad berhenti. UxPlay di sini versi lama yang belum bisa
+ * menyerahkan gambarnya; yang bisa diuji di uji_ipad.mjs. Hanya Linux; di Windows
+ * penerimanya diuji dengan UxPlay sungguhan di CI.
  *
  *   dbus-run-session -- node tool/uji_airplay.mjs PROGRAM
  * SPDX-License-Identifier: MIT
@@ -17,6 +18,7 @@ const buat = (...p) => { const d = path.join(rumah, ...p); fs.mkdirSync(d, { rec
 const catatan = path.join(rumah, 'uxplay.log');
 const rusak = path.join(rumah, 'rusak');
 fs.writeFileSync(path.join(buat('.local', 'bin'), 'uxplay'), `#!/bin/sh
+[ "$1" = -h ] && { echo "UxPlay 1.68: AirPlay mirroring server"; exit 0; }
 echo "$$ $*" >>'${catatan}'
 echo "Initialized server socket(s)"
 [ -e '${rusak}' ] && { echo "*** ERROR: port 7100 dipakai program lain"; exit 1; }
@@ -40,6 +42,7 @@ try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
   harap('UxPlay dijalankan', await sampai(() => mulai().length === 1), mulai());
   harap('nama dan port tetapnya diteruskan', /-n iPad ke sini -nh -p /.test(mulai()[0]), mulai()[0]);
+  harap('versi lama memakai jendelanya sendiri', / -nc .*-vs xvimagesink/.test(mulai()[0]) && !mulai()[0].includes('-vrtp'), mulai()[0]);
   harap('keluarannya sampai ke panel', await sampai(() => keluar.includes('connection request from iPad Uji')));
 
   const pertama = pid();

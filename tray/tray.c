@@ -1506,6 +1506,14 @@ static void on_child_line(const char *line)
                 ;   /* sudah diberitahukan oleh lupakan_perangkat() */
             else
                 izin_tanya(json_object_get_string_member_with_default(o, "id", ""), nama, addr);
+        } else if (g_str_equal(ev, "ipad")) {
+            /* Layar iPad di jendela Tsunagu-Pad; UxPlay sendiri tidak selalu mengabarkan akhirnya. */
+            if (g_str_equal(state, "layar")) {
+                set_str(&airplay_state, "tampil");
+            } else if (g_str_equal(state, "layar_habis")) {
+                set_str(&airplay_state, NULL);
+                set_str(&airplay_nama, NULL);
+            }
         } else if (g_str_equal(ev, "error")) {
             notify(message);
         } else if (g_str_equal(ev, "warning")) {

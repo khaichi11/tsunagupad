@@ -156,16 +156,18 @@ gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer 
     return TRUE;
 }
 
-/* Berhenti dengan rapi: UxPlay mengirim kabar "pamit" mDNS supaya namanya langsung
- * hilang dari daftar Screen Mirroring di iPad. Ctrl+C sampai ke semua proses di
- * konsol yang sama; program ini sendiri mengabaikannya (win_quit_watch). */
-void win_uxplay_henti(void)
+/* pamit: UxPlay mengirim kabar mDNS supaya namanya langsung hilang dari daftar Screen
+ * Mirroring di iPad. Ctrl+C sampai ke semua proses di konsol yang sama; program ini
+ * sendiri mengabaikannya (win_quit_watch). Tanpa pamit bila akan langsung dinyalakan lagi. */
+void win_uxplay_henti(gboolean pamit)
 {
     if (!child)
         return;
     child_gen++;
-    if (!GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) || WaitForSingleObject(child, 3000) != WAIT_OBJECT_0)
+    if (!pamit || !GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) || WaitForSingleObject(child, 3000) != WAIT_OBJECT_0) {
         TerminateProcess(child, 0);
+        WaitForSingleObject(child, 2000);
+    }
     CloseHandle(child);
     child = NULL;
 }

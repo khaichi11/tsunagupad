@@ -67,6 +67,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         bangun();
+        getWindow().setLayout(Math.min(dp(432), getResources().getDisplayMetrics().widthPixels), WindowManager.LayoutParams.WRAP_CONTENT);
         setFinishOnTouchOutside(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -107,15 +108,23 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             bilah.setVisibility(View.VISIBLE);
             mulai();
         });
+        /* Tempatnya sudah ada sejak awal, supaya tombolnya tidak bergeser selagi akan ditekan. */
+        int contoh = Math.min(n, CONTOH);
+        for (int i = 0; i < contoh; i++)
+            rinci.addView(baris("", "", null));
+        if (n > contoh)
+            rinci.addView(tulisan(getString(R.string.dan_lainnya, n - contoh), 14, 0x99ebebf5));
         new Thread(() -> {
-            for (Uri u : daftar.subList(0, Math.min(n, CONTOH))) {
-                Info i = info(u);
-                Bitmap g = kecil(u);
-                String ket = i.ukuran < 0 ? "" : Formatter.formatShortFileSize(this, i.ukuran);
-                runOnUiThread(() -> rinci.addView(baris(i.nama, ket, g)));
+            for (int i = 0; i < contoh; i++) {
+                int ke = i;
+                Info f = info(daftar.get(i));
+                Bitmap g = kecil(daftar.get(i));
+                String ket = f.ukuran < 0 ? "" : Formatter.formatShortFileSize(this, f.ukuran);
+                runOnUiThread(() -> {
+                    rinci.removeViewAt(ke);
+                    rinci.addView(baris(f.nama, ket, g), ke);
+                });
             }
-            if (n > CONTOH)
-                runOnUiThread(() -> rinci.addView(tulisan(getString(R.string.dan_lainnya, n - CONTOH), 14, 0x99ebebf5)));
         }, "tinjau-kiriman").start();
     }
 

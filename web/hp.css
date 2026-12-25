@@ -24,14 +24,21 @@ body { display: flex; flex-direction: column; user-select: none; -webkit-user-se
 .berkas-ket { color: var(--redup); font-variant-numeric: tabular-nums; }
 [data-keadaan=gagal] .berkas-ket { grid-column: 1 / -1; color: #ff9f8f; }
 #daftar progress { grid-column: 1 / -1; width: 100%; height: 3px; accent-color: #0a84ff; }
-#bilah button:disabled { opacity: .3; pointer-events: none; }
-#kartu { position: absolute; inset: 0; margin: auto; height: max-content; padding: 0 32px; text-align: center; color: var(--redup); font-size: 15px; }
+#bilah .tulis { width: auto; padding: 0 16px; background: #0a84ff; font: inherit; font-weight: 600; white-space: nowrap; }
+#bilah .tulis:hover { background: #2b95ff; }
+#cara { flex: none; display: flex; margin: 0 4px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .1); }
+#cara button { width: auto; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--redup); font: inherit; font-size: 13px; }
+#cara button[aria-checked=true] { background: #636366; color: #fff; }
+#kartu { position: absolute; inset: 0; margin: auto; width: min(440px, 100%); height: max-content; padding: 0 32px; text-align: center; color: var(--redup); font-size: 15px; }
+.bergambar #kartu { width: min(400px, calc(100% - 24px)); padding: 22px 24px; border-radius: 20px; background: rgba(28, 28, 30, .94); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 #kartu h1 { margin: 0 0 8px; color: #fff; font-size: 22px; font-weight: 600; }
 #kartu p { margin: 0 0 8px; }
+#kartu p:empty { display: none; }
 #catatan { font-size: 13px; }
 #kode { display: block; margin: 14px 0; color: #fff; font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
-#pilihan { display: flex; justify-content: center; gap: 10px; margin: 18px 0; }
+#pilihan { display: flex; justify-content: center; gap: 10px; margin: 18px 0 0; }
 #pilihan button { min-width: 110px; padding: 10px 18px; border: 0; border-radius: 12px; background: #3a3a3c; color: #fff; font: inherit; cursor: pointer; }
 #pilihan #ya { background: #0a84ff; }
 #bidang[data-keadaan=tersambung] { cursor: pointer; }
 #bidang[data-keadaan=dipakai] { box-shadow: inset 0 0 0 3px #0a84ff; }
+#bidang[data-cara=sentuh] { cursor: default; }

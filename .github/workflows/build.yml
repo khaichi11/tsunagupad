@@ -176,7 +176,10 @@ jobs:
         run: |
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
           dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
-      - name: Uji kendali iPad lewat Bluetooth (BlueZ dan iPad tiruan)
+      - name: Uji layar iPad di jendela Tsunagu-Pad (ketiga bentuk paket gambarnya)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_layar_ipad.mjs "$PWD/build/tsunagupad"
+      - name: Uji layar dan kendali iPad dalam satu jendela (UxPlay, BlueZ, dan iPad tiruan)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_ipad.mjs "$PWD/build/tsunagupad"
       - name: Uji panel di GNOME Shell tanpa layar
@@ -376,6 +379,14 @@ jobs:
         run: |
           node tool/uji_jetson.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
+      - name: Uji layar iPad di jendela Tsunagu-Pad (UxPlay yang terpasang)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+          $env:UXPLAY_MDNS_IPV4 = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
+          node tool/uji_layar_ipad.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
       - name: Uji panel di samping jam
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
@@ -419,6 +430,11 @@ jobs:
           Get-Content recv.log, recv.err -ErrorAction SilentlyContinue
           if (-not $alive) { throw "penerima AirPlay berhenti sendiri (kode $($p.ExitCode))" }
           if (-not (Get-NetTCPConnection -State Listen -LocalPort 7000 -ErrorAction SilentlyContinue)) { throw "port AirPlay 7000 tidak terbuka" }
+          # Gambarnya diserahkan ke jendela Tsunagu-Pad: UxPlay menyambung ke sana sejak awal.
+          $ux = Get-Process uxplay | Select-Object -First 1
+          if (-not (Get-NetTCPConnection -State Established -OwningProcess $ux.Id -RemoteAddress 127.0.0.1 -ErrorAction SilentlyContinue)) {
+            throw "UxPlay tidak menyambung ke jendela Tsunagu-Pad"
+          }
           # Satu kueri mDNS (PTR _airplay._tcp.local) dari port acak; UxPlay
           # menjawab langsung ke port itu.
           $q = [System.Collections.Generic.List[byte]]::new()
