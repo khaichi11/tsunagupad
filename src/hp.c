@@ -291,15 +291,22 @@ static void terkini(Hp *hp)
     }
 }
 
-/* Alt dilepas sesudah satu aplikasi diketuk, bukan sesudah daftarnya digeser. */
+/* Melepas Alt membuka aplikasi yang sedang disorot, jadi tunggu sampai daftarnya tertutup
+ * karena satu aplikasi diketuk (bukan digeser), atau karena Kembali dan Beranda. */
+static void alt_usai(Hp *hp)
+{
+    if (hp->alt && !hp->alt_timer)
+        hp->alt_timer = g_timeout_add(800, alt_lepas, hp);
+}
+
 static void alt_ikuti(Hp *hp, const guint8 *d)
 {
     int x = d[2] | d[3] << 8, y = d[4] | d[5] << 8;
     if (d[0] == 0) {
         hp->ketuk_x = x;
         hp->ketuk_y = y;
-    } else if (d[0] == 2 && !hp->alt_timer && ABS(x - hp->ketuk_x) < 1500 && ABS(y - hp->ketuk_y) < 1500) {
-        hp->alt_timer = g_timeout_add(800, alt_lepas, hp);
+    } else if (d[0] == 2 && ABS(x - hp->ketuk_x) < 1500 && ABS(y - hp->ketuk_y) < 1500) {
+        alt_usai(hp);
     }
 }
 
@@ -310,22 +317,25 @@ static gboolean kendali_hid(Hp *hp, guint8 jenis, const guint8 *d, gsize n)
     };
     if (!lewat_hid(hp))
         return FALSE;
-    gboolean ditahan = hp->alt;
-    if (ditahan && jenis != 'T')
+    if (jenis == 'D' || jenis == 'X')
         alt_lepas(hp);
     if (jenis == 'T' && n >= 6) {
         sentuh_hid(hp, d);
-        if (ditahan)
+        if (hp->alt)
             alt_ikuti(hp, d);
     } else if (jenis == 'G' && n >= 1 && d[0] == 3) {
         if (hp->kontrol)            /* layanan kontrol di HP bisa membukanya di semua versi */
             return FALSE;
-        if (!ditahan)
+        if (hp->alt)
+            alt_lepas(hp);
+        else
             terkini(hp);
     } else if (jenis == 'G' && n >= 1) {
         for (guint i = 0; i < G_N_ELEMENTS(media); i++)
             if (media[i].aksi == d[0])
                 aoa_media(hp->aoa, media[i].usage);
+        if (d[0] <= 2)
+            alt_usai(hp);
     } else if (jenis == 'D' && n >= 2) {
         aoa_papan(hp->aoa, d[0], d[1] != 0);
     } else if (jenis == 'X') {

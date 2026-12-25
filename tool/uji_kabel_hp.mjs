@@ -134,6 +134,9 @@ try {
   await klik(0.5, 0.5);
   harap('Alt dilepas sesudah aplikasinya diketuk', await tungguSampai(() => laporan().endsWith('p0.0')), laporan());
   await terkini(33);
+  await klik(0.5, 0.5, { button: 'right' });
+  harap('Kembali menutup daftarnya sebelum Alt dilepas', await tungguSampai(() => laporan() === 'p4.0 p4.43 p4.0 m224 m0 p0.0'), laporan());
+  await terkini(33);
   await j.nilai('location.reload()').catch(() => {});
   harap('Alt juga dilepas bila halamannya ditutup', await tungguSampai(() => laporan().endsWith('p0.0')), laporan());
   await j.sampai('document.readyState === "complete" && !$("terkini").disabled');
