@@ -121,7 +121,7 @@ exact corresponding source code, are installed in the `licenses` folder
 |---|---|---|
 | GStreamer, its plugins, GLib, libsoup, JSON-GLib, libqrencode, libnice, and their dependencies, as built by the MSYS2 project | LGPL-2.1-or-later and others | Screen capture, encoding, WebRTC, the web server |
 | x264 | GPL-2.0-or-later | Software H.264 encoder used when no hardware encoder works |
-| FFmpeg (gst-libav) | LGPL-2.1-or-later, GPL-2.0-or-later as built by MSYS2 | Audio and video decoding for AirPlay |
+| FFmpeg (gst-libav) | LGPL-2.1-or-later; GPL-3.0-or-later as built by MSYS2 | Audio and video decoding for AirPlay |
 | OpenSSL, libsrtp, usrsctp | Apache-2.0, BSD-3-Clause | DTLS and SRTP for WebRTC |
 | UxPlay | GPL-3.0-or-later | Receives AirPlay screen mirroring from the iPad; runs as a separate program |
 | Tsunagu-Pad Display (`windows/driver`), based on Microsoft's IddSampleDriver from Windows-driver-samples | MS-PL | The monitor with no cable used for the second screen |
@@ -156,8 +156,10 @@ alamat kode sumber persisnya ikut terpasang di folder `licenses`.
 Apple, iPad, iPadOS, Safari, Apple Pencil, and AirPlay are trademarks of Apple
 Inc. Ubuntu is a trademark of Canonical Ltd. Windows is a trademark of
 Microsoft Corporation. GNOME is a trademark of the GNOME
-Foundation. NVIDIA is a trademark of NVIDIA Corporation. Intel is a trademark of
-Intel Corporation. These names are used only to describe compatibility. This
+Foundation. NVIDIA and Jetson are trademarks of NVIDIA Corporation. Intel is a
+trademark of Intel Corporation. Android is a trademark of Google LLC. Samsung is
+a trademark of Samsung Electronics Co., Ltd. Bluetooth is a trademark of
+Bluetooth SIG, Inc. These names are used only to describe compatibility. This
 project is not affiliated with, endorsed by, or sponsored by any of them.
 
 ## Note on AirPlay

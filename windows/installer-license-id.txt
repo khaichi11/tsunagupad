@@ -23,7 +23,7 @@ KOMPONEN PIHAK KETIGA
 
 Pemasang ini membawa komponen pihak ketiga dengan lisensinya masing-masing:
 GStreamer dan pustaka pendukungnya (LGPL), x264 (GPL-2.0-or-later), FFmpeg
-(LGPL), dan UxPlay (GPL-3.0-or-later). Driver layar kedua dibuat dari contoh
+buatan MSYS2 (GPL-3.0-or-later), dan UxPlay (GPL-3.0-or-later). Driver layar kedua dibuat dari contoh
 driver Microsoft dengan Microsoft Public License (MS-PL). Teks lisensinya dan
 alamat kode sumbernya ada di folder "licenses" di dalam folder pemasangan.
 Apple, iPad, Apple Pencil, dan AirPlay adalah merek dagang Apple Inc.;

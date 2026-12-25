@@ -647,6 +647,11 @@ The authors and contributors are not liable for any damage, data loss, downtime,
 security incident, or policy violation resulting from the use of this software,
 as stated in the MIT License.
 
+## Contributors
+
+- [khaichi11](https://github.com/khaichi11), author
+- Aulia Haq
+
 ## Contributing
 
 Issues and pull requests are welcome. Commits follow
@@ -665,8 +670,9 @@ claimed here.
 Apple, iPad, iPadOS, iPhone, Safari, Apple Pencil, AirDrop, and AirPlay are
 trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation. Android
 and Google Play are trademarks of Google LLC. NVIDIA and Jetson are trademarks of
-NVIDIA Corporation. This project is not affiliated with, endorsed by, or
-sponsored by Apple Inc., and contains no Apple software, artwork, or trademarks in its own files.
+NVIDIA Corporation. Samsung is a trademark of Samsung Electronics Co., Ltd. This
+project is not affiliated with, endorsed by, or sponsored by any of them, and
+contains no Apple software, artwork, or trademarks in its own files.
 Receiving AirPlay is performed by UxPlay, a separate program: on Ubuntu you
 install it from your distribution, and the Windows installer carries a build of
 it with its license and source location. This repository does not contain it.

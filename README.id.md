@@ -683,6 +683,11 @@ Penulis dan kontributor tidak bertanggung jawab atas kerusakan, kehilangan data,
 gangguan layanan, insiden keamanan, atau pelanggaran kebijakan yang timbul dari
 pemakaian perangkat lunak ini, sebagaimana dinyatakan dalam Lisensi MIT.
 
+## Kontributor
+
+- [khaichi11](https://github.com/khaichi11), pembuat
+- Aulia Haq
+
 ## Kontribusi
 
 Issue dan pull request dipersilakan. Commit mengikuti
@@ -701,9 +706,9 @@ memang pekerjaan di repository ini.
 Apple, iPad, iPadOS, iPhone, Safari, Apple Pencil, AirDrop, dan AirPlay adalah
 merek Apple Inc. Windows adalah merek Microsoft Corporation. Android dan Google
 Play adalah merek Google LLC. NVIDIA dan Jetson adalah merek NVIDIA Corporation.
-Proyek ini tidak berafiliasi, tidak didukung, dan tidak disponsori oleh Apple
-Inc., serta tidak memuat perangkat lunak, gambar, maupun merek Apple di
-berkasnya sendiri. Penerimaan AirPlay dikerjakan UxPlay, program terpisah: di
+Samsung adalah merek Samsung Electronics Co., Ltd. Proyek ini tidak berafiliasi,
+tidak didukung, dan tidak disponsori oleh satu pun dari mereka, serta tidak
+memuat perangkat lunak, gambar, maupun merek Apple di berkasnya sendiri. Penerimaan AirPlay dikerjakan UxPlay, program terpisah: di
 Ubuntu Anda memasangnya dari distribusi, dan pemasang Windows membawa hasil
 build-nya lengkap dengan lisensi dan alamat kode sumbernya. Repository ini
 tidak memuatnya.

@@ -23,8 +23,8 @@ password.
 THIRD PARTY COMPONENTS
 
 The installer includes third party components under their own licenses:
-GStreamer and its libraries (LGPL), x264 (GPL-2.0-or-later), FFmpeg (LGPL),
-and UxPlay (GPL-3.0-or-later). The second screen driver is based on a
+GStreamer and its libraries (LGPL), x264 (GPL-2.0-or-later), FFmpeg as built by
+MSYS2 (GPL-3.0-or-later), and UxPlay (GPL-3.0-or-later). The second screen driver is based on a
 Microsoft driver sample under the Microsoft Public License (MS-PL). The license
 texts and source locations are in the "licenses" folder of the installation.
 Apple, iPad, Apple Pencil, and AirPlay are trademarks of Apple Inc.;
