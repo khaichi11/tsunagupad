@@ -26,6 +26,15 @@ export function cariPeramban(wajib = true) {
   return ada;
 }
 
+/* Proses anak browser kadang masih menulis sesudah induknya berhenti. */
+export async function hapus(folder) {
+  for (let i = 0, hilang = 0; i < 25 && hilang < 2; i++) {
+    hilang = fs.existsSync(folder) ? 0 : hilang + 1;
+    try { fs.rmSync(folder, { recursive: true, force: true }); } catch { /* dicoba lagi */ }
+    await tunggu(150);
+  }
+}
+
 /* Kendali atas satu halaman yang sudah terbuka di peramban dengan port DevTools itu. */
 async function kendali(port, t) {
   const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -102,7 +111,7 @@ export async function bukaPeramban(argumen = []) {
     const selesai = new Promise((r) => { proses.once('exit', r); });
     proses.kill();
     await Promise.race([selesai, tunggu(5000)]);
-    try { fs.rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* biarkan */ }
+    await hapus(profil);
   }
   return { halaman, tutup };
 }

@@ -11,7 +11,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { cariPeramban, portBebas, tunggu } from './peramban.mjs';
+import { cariPeramban, hapus, portBebas, tunggu } from './peramban.mjs';
 
 export const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const windows = process.platform === 'win32';
@@ -131,7 +131,7 @@ export const izinkan = (sidik, rahasia) => fs.writeFileSync(path.join(setelan, '
   JSON.stringify({ [sidik]: rahasia }), { mode: 0o600 });
 export const bersihkan = async () => {
   await tunggu(300);
-  try { fs.rmSync(rumah, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* biarkan */ }
+  await hapus(rumah);
 };
 
 /* web/secure.js yang sama persis dengan halamannya. */
