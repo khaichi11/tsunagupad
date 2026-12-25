@@ -47,8 +47,10 @@ const CONFIG_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'tsunagupa
 const TOKEN_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'tsunagupad', 'token']);
 
 /* GNOME mematikan extension selama layar terkunci. Yang tadinya jalan dinyalakan lagi
- * sesudah kuncinya dibuka. */
+ * sesudah kuncinya dibuka; "Siap sejak login" sendiri hanya berlaku sekali, supaya yang
+ * sudah dimatikan pengguna tidak menyala lagi setiap layar dibuka. */
 let lanjutkan = false;
+let baruLogin = true;
 
 function loadConfig() {
     const defaults = {
@@ -58,7 +60,7 @@ function loadConfig() {
         monitorName: '',
         quality: 'lancar',
         fullscreen: false,
-        autoReceive: false,
+        autoStart: false,
         tuning: 2,
     };
     let config;
@@ -575,6 +577,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._shareOutput = null;
         this._hotspotActive = false;
         this._hotspotSupported = true;
+        this._ipadSupported = false;
         this._hotspotBusy = false;
         this._hotspotStatus = '';
         this._hotspotQrText = null;
@@ -779,10 +782,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this.menu.addMenuItem(this._fullscreenSwitch);
 
         /* Seperti monitor: HP atau Jetson yang ditancapkan langsung tampil, tanpa
-           membuka panel dulu. */
-        this._autoSwitch = new PopupMenu.PopupSwitchMenuItem('Siap sejak login', this._config.autoReceive);
+           membuka panel dulu. Di Jetson-nya sendiri: layarnya langsung bisa diambil. */
+        this._autoSwitch = new PopupMenu.PopupSwitchMenuItem('Siap sejak login', this._config.autoStart);
         this._autoSwitch.connect('toggled', (item, state) => {
-            this._config.autoReceive = state;
+            this._config.autoStart = state;
             saveConfig(this._config);
         });
         this.menu.addMenuItem(this._autoSwitch);
@@ -790,6 +793,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
         /* Jendela HP atau Jetson yang sempat ditutup. */
         this._windowItem = this.menu.addAction('Tampilkan layar HP', () => izinPanggil('Jendela'));
         this._windowItem.add_style_class_name('tsunagupad-link');
+
+        /* Laptop menjadi mouse dan keyboard Bluetooth untuk iPad. */
+        this._ipadItem = this.menu.addAction('Kendalikan iPad', () => izinPanggil('KendaliIpad'));
+        this._ipadItem.add_style_class_name('tsunagupad-link');
 
         /* QR sambungan dan petunjuknya, untuk kedua arah */
         const infoBox = kotakTegak({x_expand: true, style_class: 'tsunagupad-info'});
@@ -905,8 +912,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 throw e;
         }
         let message = 'Kode akses lama tidak berlaku lagi. Pindai QR yang baru dari iPad atau HP.';
-        if (GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS))
-            message += ' Jalankan make login-setup lagi agar layar login juga memakai kode baru.';
+        if (GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS)) {
+            const perintah = findBinary()?.startsWith('/usr/') ? 'sudo tsunagupad-login-setup enable' : 'make login-setup';
+            message += ` Jalankan ${perintah} lagi agar layar login juga memakai kode baru.`;
+        }
         if (this._daemon)
             await this._restart();
         this._notify(message);
@@ -966,6 +975,11 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._sync();
     }
 
+    /* Sesudah `make login-setup`, berbagi layar dinyalakan service, bukan panel. */
+    _lewatService() {
+        return this._config.mode === 'share' && this._bootSwitch.visible;
+    }
+
     /* Berbagi layar bisa berjalan dari service login, di luar kendali panel. */
     async _refreshService() {
         const res = await run(['systemctl', '--user', 'is-active', SHARE_SERVICE]);
@@ -1022,13 +1036,14 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._qualityCaption.text = quality[2];
 
         this._fullscreenSwitch.visible = !share;
-        this._autoSwitch.visible = !share;
+        this._autoSwitch.visible = !this._lewatService();
         const tertutup = share ? [] : [
             ...this._sumber.hp?.state === 'ditutup' ? ['HP'] : [],
             ...this._sumber.jetson === 'ditutup' ? ['Jetson'] : [],
         ];
         this._windowItem.visible = tertutup.length > 0;
         this._windowItem.label.text = `Tampilkan layar ${tertutup.join(' dan ')}`;
+        this._ipadItem.visible = !share && running && this._daemonKind === 'receive' && this._ipadSupported;
 
         const showQr = running && !!this._daemonKind && !!this._qrRows;
         this._infoItem.visible = showQr;
@@ -1336,10 +1351,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
         await this._detectCapabilities();
         await this._refreshOutputs();
         this._sync();
-        if (lanjutkan || (this._config.autoReceive && this._config.mode === 'receive')) {
-            lanjutkan = false;
+        const mulai = lanjutkan || (baruLogin && this._config.autoStart && !this._lewatService());
+        lanjutkan = baruLogin = false;
+        if (mulai)
             this._start().catch(e => this._notify(e.message));
-        }
         await this._refreshHotspot();
     }
 
@@ -1357,6 +1372,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._destroyed)
             return;
         this._hotspotSupported = caps.hotspot !== 'no';
+        this._ipadSupported = caps.ipad === 'yes';
         /* Sekali saja: pilihan pengguna setelah ini tidak ditimpa. */
         if (caps.jetson === 'yes' && !this._config.jetsonDefaults) {
             this._config.jetsonDefaults = true;

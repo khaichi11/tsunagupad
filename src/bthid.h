@@ -1,0 +1,32 @@
+/* Laptop ini sebagai mouse dan keyboard Bluetooth, untuk mengendalikan iPad: lihat
+ * src/bthid.c. SPDX-License-Identifier: MIT
+ */
+#pragma once
+
+#include <glib.h>
+
+typedef struct _Bthid Bthid;
+
+typedef enum {
+    BTHID_MULAI,        /* sedang menyiapkan */
+    BTHID_MENUNGGU,     /* terlihat di pengaturan Bluetooth iPad */
+    BTHID_KODE,         /* teks: kode yang harus sama di iPad; kosong = cukup diizinkan */
+    BTHID_KETIK,        /* teks: kode yang harus diketik di iPad */
+    BTHID_TERSAMBUNG,   /* teks: nama perangkatnya */
+    BTHID_GAGAL,        /* teks: mati | tidak-ada | berhenti | ditolak */
+} BthidKeadaan;
+
+typedef void (*BthidKabar)(BthidKeadaan keadaan, const char *teks, gpointer user);
+
+/* Isi laporan HID, sama di semua sistem (src/bthid_laporan.c). */
+enum { BTHID_PAPAN = 1, BTHID_MEDIA, BTHID_MOUSE, BTHID_JUMLAH = BTHID_MOUSE };
+#define BTHID_MAKS 8
+extern const guint8 bthid_peta[];
+extern const gsize bthid_peta_n;
+extern const gsize bthid_ukuran[BTHID_JUMLAH + 1];
+
+gboolean bthid_ada(void);                       /* Bluetooth komputer ini bisa dipakai begini */
+Bthid *bthid_new(BthidKabar kabar, gpointer user);
+void bthid_jawab(Bthid *b, gboolean cocok);     /* sesudah BTHID_KODE */
+void bthid_kirim(Bthid *b, int laporan, const guint8 *isi);     /* bthid_ukuran[laporan] byte */
+void bthid_free(Bthid *b);

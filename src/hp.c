@@ -52,15 +52,6 @@ struct _Hp {
     guint sepi_timer, tempel_timer;
 };
 
-static void acak_hex(char out[33])
-{
-    guint8 b[16];
-    if (!secure_random(b, sizeof b))
-        g_error("Angka acak tidak tersedia");
-    for (guint i = 0; i < sizeof b; i++)
-        g_snprintf(out + 2 * i, 3, "%02x", b[i]);
-}
-
 static gboolean lewat_hid(Hp *hp)
 {
     return hp->jalur == JALUR_USB && hp->hid;

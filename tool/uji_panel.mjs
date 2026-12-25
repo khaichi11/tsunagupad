@@ -21,6 +21,10 @@ const sini = path.dirname(fileURLToPath(import.meta.url));
 const buat = (...p) => { const d = path.join(rumah, ...p); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 fs.cpSync(path.join(sini, '..', 'extension', UUID), buat('data', 'gnome-shell', 'extensions', UUID), { recursive: true });
 
+/* Seperti Jetson yang baru dinyalakan: panelnya sudah diatur untuk berbagi layar. */
+const panel = path.join(buat('tsunagupad'), 'panel.json');
+fs.writeFileSync(panel, JSON.stringify({ mode: 'share', autoStart: true }));
+
 /* Panel menjalankan "tsunagupad" dari PATH; di sini diarahkan ke hasil build, dengan port
  * sendiri dan tanpa menyentuh AirPlay, USB, atau layar. */
 fs.writeFileSync(path.join(buat('bin'), 'tsunagupad'), `#!/bin/sh
@@ -75,6 +79,12 @@ try {
   harap('extension menyala tanpa galat', await sampai(`Main.extensionManager.lookup('${UUID}')?.state === 1 && !!t`, 40000),
     js(`return Main.extensionManager.lookup('${UUID}')?.error ?? '';`) || fs.readFileSync(log, 'utf8').slice(-600));
 
+  /* ---------- siap sejak login ---------- */
+  harap('berbagi layar menyala sendiri sesudah login', await sampai(`t._daemonKind === 'share' && t.subtitle === 'Menunggu iPad…'`), js('return [t._daemonKind, t.subtitle];'));
+  harap('sakelarnya ada di kedua mode', js('return t._autoSwitch.visible && t._autoSwitch.state;') === true);
+  js('t._stopDaemon();');
+  await sampai('!t.checked');
+
   /* ---------- HP/iPad ke Ubuntu ---------- */
   js(`t._setMode('receive'); t.emit('clicked', 1);`);
   harap('siap menerima, QR tampil', await sampai(`t._daemonKind === 'receive' && t._qrRows.length > 100 && t._infoItem.visible`), js('return [t.subtitle, t._urls];'));
@@ -120,6 +130,10 @@ try {
   harap('jendela Jetson bisa dibuka lagi', tertutup?.[1] && tertutup[2] === 'Tampilkan layar Jetson', tertutup);
   harap('Jetson dicabut', jetson('dicabut')?.[1] === false);
 
+  /* ---------- kendali iPad ---------- */
+  const kendali = (bisa) => js(`t._ipadSupported = ${bisa}; t._sync(); return t._ipadItem.visible;`);
+  harap('Kendalikan iPad hanya bila Bluetooth-nya bisa', kendali(true) === true && kendali(false) === false);
+
   /* ---------- layar terkunci ---------- */
   js(`Main.extensionManager.disableExtension('${UUID}');`);
   await tunggu(1500);
@@ -132,9 +146,16 @@ try {
 
   /* ---------- Ubuntu ke iPad ---------- */
   js(`t._setMode('share');`);
+  kendali(true);
   harap('pindah mode', await sampai(`t._daemonKind === 'share' && t._qrRows.length > 100 && t.subtitle === 'Menunggu iPad…'`), js('return [t._daemonKind, t.subtitle];'));
+  harap('kendali iPad tidak ada saat berbagi', js('return t._ipadItem.visible;') === false);
   js('t._stopDaemon();');
   harap('berhenti', await sampai('!t.checked && !t._infoItem.visible'));
+  js(`Main.extensionManager.disableExtension('${UUID}');`);
+  await tunggu(500);
+  js(`Main.extensionManager.enableExtension('${UUID}');`);
+  await tunggu(2000);
+  harap('yang sudah dimatikan tidak menyala lagi sesudah kunci dibuka', js('return !t._daemon && !t._starting && t._config.autoStart;') === true);
   const baris = fs.readFileSync(log, 'utf8').split('\n');
   /* Jejak panggilan ditulis sesudah pesannya. Di GNOME 46 pipa keluaran program selalu
    * memunculkan peringatan nama pustaka lama dari GJS sendiri; itu bukan galat. */

@@ -1,8 +1,9 @@
 # Tsunagu-Pad
 
-Use an iPad as a touch display for Ubuntu or Windows, and show the iPad screen
-on the computer. Everything runs on your own machine over the local network.
-Nothing is uploaded to any server, and no app has to be installed on the iPad.
+Use an iPad as a touch display for Ubuntu or Windows, and show the screen of an
+Android phone, an iPad, or a Jetson on the computer, over a cable or Wi-Fi.
+Everything runs on your own machine over the local network. Nothing is uploaded
+to any server, and no app has to be installed on the iPad.
 
 Windows users: see [Windows](#windows) for the installer and the tray panel.
 
@@ -39,6 +40,12 @@ Run `python3 docs/make_demo.py` to rebuild them.
 - **Show the iPad screen on Ubuntu.** The built in Screen Mirroring of iPadOS is
   received through UxPlay, an open source AirPlay receiver installed from the
   Ubuntu repositories.
+- **Show and control an Android phone.** Plug in the USB cable, the phone screen
+  opens in its own window, and the laptop's mouse and keyboard work on the
+  phone. USB debugging is not used. Wi-Fi works too.
+- **A Jetson, as if plugged into a monitor.** One USB-C cable from the Jetson to
+  the laptop, and its screen appears and can be controlled.
+- **Move photos and files** between the laptop, iPad, iPhone, and phone.
 - **Direct Wi-Fi hotspot.** A virtual access point lets the iPad connect straight
   to the laptop while the laptop stays connected to its normal Wi-Fi network.
   Useful on campus or office networks that block device to device traffic.
@@ -80,6 +87,8 @@ it.
 - An Ubuntu on Xorg or a Wayland session. Both work; GNOME 50 (Ubuntu 26.04) is
   Wayland only.
 - An iPad with Safari. No app and no jailbreak needed.
+- To show a phone or Jetson screen, or to control the iPad: Chrome, Chromium,
+  Edge, or Firefox on the computer. Phones need Android 8 or newer.
 - Optional: an NVIDIA or Intel GPU for hardware encoding. On NVIDIA Jetson the
   Tegra encoder is used. Software encoding works as a fallback.
 
@@ -92,7 +101,7 @@ Download `tsunagupad_<version>_amd64.deb` from the
 or install it from a terminal:
 
 ```bash
-sudo apt install ./tsunagupad_0.2.0_amd64.deb
+sudo apt install ./tsunagupad_<version>_amd64.deb
 ```
 
 That is the whole installation. Everything the program needs is listed as a
@@ -183,12 +192,96 @@ larger screen (`--second 1640x1024`) rather than a larger scale.
 
 ### Show the iPad screen
 
-1. Select the AirPlay mode and tap the button.
+1. Select **HP/iPad ke Ubuntu** (phone/iPad to Ubuntu) and tap the button.
 2. On the iPad, open Control Center, then Screen Mirroring.
 3. Choose **Tsunagu-Pad Ubuntu**.
 
-AirPlay from an iPad is a one way video and audio stream. iPadOS does not allow
-a computer to control the iPad remotely.
+AirPlay carries picture and sound only. To control the iPad, the laptop can act
+as a Bluetooth mouse and keyboard, the one way iPadOS leaves open:
+
+1. Click **Kendalikan iPad** (control the iPad) in the panel.
+2. On the iPad open Settings, Bluetooth, and tap **Tsunagu-Pad**. Compare the
+   code. This is needed once; after that the iPad connects by itself.
+3. Click the small window that opened. The laptop's mouse and keyboard now
+   belong to the iPad until you press `Esc`. Middle click = Home, `Ctrl` = `⌘`.
+
+Bluetooth is only used while that window is open. This is still experimental:
+the mouse and keyboard reports have been checked with BlueZ and on Android, but
+not yet on a real iPad. Ubuntu only.
+
+<a id="hp"></a>
+
+### Show and control an Android phone
+
+Install the app on the phone once:
+
+1. Select **HP/iPad ke Ubuntu** in the panel, tap the button, and scan the QR
+   code with the phone's camera.
+2. Tap **Download the app** and install it. It comes from the laptop, not from
+   the internet.
+
+From then on, just plug in the USB cable. Android offers to open Tsunagu-Pad;
+accept, then allow the screen to be shared. The phone screen opens in its own
+window and closes when the cable is unplugged. Left click = touch, right click =
+Back, wheel = scroll, and typing on the laptop goes to the phone. Files dragged
+onto that window are saved on the phone.
+
+This uses Android's official USB accessory mode (Android Open Accessory): to the
+phone, the laptop is simply a USB touchscreen and keyboard. Debugging does not
+have to be turned on.
+
+Without a cable, tap **Already installed: connect** on the QR page, or the
+connect button in the app. Over Wi-Fi the phone can only be viewed. To control
+it as well, install the **version that can also be controlled over Wi-Fi** from
+the same page, then turn on Tsunagu-Pad under Settings, Accessibility.
+
+**Android refuses to install it?** The app does not come from the Play Store, so
+there is a guard to pass once:
+
+- *Samsung:* turn off **Auto Blocker** under Settings, Security and privacy,
+  install the app, then turn it back on.
+- *"Unverified developer":* since 30 September 2026, Android in Brazil,
+  Indonesia, Singapore, and Thailand holds back apps from developers who are not
+  registered with Google. Google offers a one time flow to allow them, with a
+  one day wait; the steps are on the
+  [Android developer verification page](https://developer.android.com/developer-verification).
+- *Play Protect:* the version for control over Wi-Fi uses an accessibility
+  service, and such apps from outside the Play Store may be blocked. Use the
+  regular version with the USB cable.
+
+The cable path has been tested with a simulated phone and Android 16 in an
+emulator, not yet with a real phone.
+
+### Send photos and files
+
+- **From any device, without an app:** scan the QR code in the panel, then tap
+  **Send photos or files**.
+- **From the Share menu, like AirDrop or Quick Share:** install
+  [LocalSend](https://localsend.org) (free, open source) on the iPad, iPhone, or
+  phone. The laptop shows up as a target while Tsunagu-Pad is on. On a phone that
+  is connected through the Tsunagu-Pad app, choose **Send to laptop**.
+- **From the laptop:** **Kirim berkas…** (send files) in the panel, or
+  `tsunagupad send FILE…`.
+
+The first transfer from a device is always asked about. Files are saved in
+`Downloads/Tsunagu-Pad`. AirDrop and Quick Share themselves cannot be used:
+Apple and Google offer no official way on Linux or, for AirDrop, on Windows.
+
+### A Jetson over USB-C
+
+1. On the Jetson: install `tsunagupad_<version>_arm64.deb`, then turn on
+   **Ubuntu ke iPad** and **Siap sejak login** (ready at sign-in) in the panel. For a
+   Jetson without a monitor, also run
+   [login-setup](#on-a-jetson-or-another-machine-without-a-screen).
+2. On the laptop: turn on **HP/iPad ke Ubuntu**, with **Siap sejak login** as well
+   if it should always be ready.
+3. Connect the Jetson's USB-C port to the laptop. Its screen opens by itself.
+
+That USB-C port cannot carry HDMI, so the picture travels over the USB network
+the Jetson creates (`192.168.55.1`), without WebRTC and without Wi-Fi. When
+nothing on the screen changes, nothing is sent. Whoever holds the cable is
+treated like someone sitting at the Jetson: no QR code and no approval.
+`--no-cable` turns this off.
 
 ### Direct hotspot
 
@@ -243,13 +336,15 @@ found, `--encoder cpu` still works, and `TSUNAGUPAD_DEBUG=1` prints which
 encoders were tried.
 
 To use the iPad as a replacement monitor, an Xorg session is enough and no dummy
-plug is needed. With a monitor still plugged in, run `make login-setup` from a
-terminal on the desktop: Xorg then always has a 1080p screen using that monitor's
-EDID, and the GDM login screen also appears on the iPad, so the password is typed
-there. The QR code will not be visible without a screen, so save the address to
-the iPad Home Screen first. The **iPad aktif di sesi berikutnya** switch in the
-panel decides whether this starts at the next login, and `make login-undo`
-reverts everything.
+plug is needed. With a monitor still plugged in, run
+`sudo tsunagupad-login-setup enable` from a terminal on the desktop
+(`make login-setup` when installed from source): Xorg then always has a 1080p
+screen using that monitor's EDID, and the GDM login screen also appears on the
+iPad, or on the laptop over USB-C, so the password is typed there. The QR code
+will not be visible without a screen, so save the address to the iPad Home Screen
+first. The **iPad aktif di sesi berikutnya** switch in the panel decides whether
+this starts at the next login, and `sudo tsunagupad-login-setup disable`
+(`make login-undo`) reverts everything.
 
 Input from the iPad, including that password, travels encrypted and
 authenticated (see [Security](#security)). Still, use a network you own with a
@@ -274,7 +369,11 @@ The same program runs on Windows 10 (version 1809 or newer) and Windows 11,
 | Second screen from Mutter's virtual monitor | Second screen from Tsunagu-Pad's own driver, a monitor with no cable |
 | UxPlay from the Ubuntu repositories | UxPlay built in and bundled, with its own mDNS, so Apple Bonjour is not needed |
 | Hotspot on a virtual `ap0` | Windows Mobile Hotspot, which also keeps the main Wi-Fi connected |
-| `make login-setup`, systemd user service | The Tsunagu-Pad service: the sign-in screen and the next session on the iPad |
+| Android phone through USB accessory mode | Android phone over USB tethering or Wi-Fi |
+| Jetson over USB-C | The same |
+| `tsunagupad send` | **Send to** in File Explorer |
+| Controlling the iPad over Bluetooth | Not available |
+| `tsunagupad-login-setup`, systemd user service | The Tsunagu-Pad service: the sign-in screen and the next session on the iPad |
 | UFW rules | Windows Firewall rules for the local subnet and Tailscale only |
 
 ### Install on Windows
@@ -316,7 +415,7 @@ short:
 
 - the switch at the top turns Tsunagu-Pad on and off, with the status under
   the name;
-- **Windows ke iPad** or **iPad ke Windows** chooses the direction;
+- **Windows ke iPad** or **HP/iPad ke Windows** chooses the direction;
 - when sharing, the QR code to scan with the iPad camera, the addresses, and
   buttons to copy the address or make a new access key;
 - **Layar**: the second screen switch with its size and scale, the monitor to
@@ -338,7 +437,14 @@ has in Quick Settings controls the same hotspot that Tsunagu-Pad uses.
   once in Settings, System, Display, and the next session puts it back there.
   From a terminal: `tsunagupad share --second 1280x800 --scale 1.5`. A size the
   driver does not know yet is added by the service on first use.
-- **AirPlay.** Choose *iPad ke Windows*, then on the iPad open Control Center,
+- **Android phone.** Choose *HP/iPad ke Windows*, then scan the QR code and
+  install the app as [above](#hp). Windows does not let an ordinary program turn
+  a phone into a USB accessory, so for the cable turn on **USB tethering** in the
+  phone's settings, then tap **Connect** in the app. Turn off mobile data if the
+  laptop should not use it. Control needs the version for control over Wi-Fi.
+- **Sending files.** Right-click the files in File Explorer, **Send to**,
+  Tsunagu-Pad; or **Kirim berkas…** in the panel. Receiving works as on Ubuntu.
+- **AirPlay.** Choose *HP/iPad ke Windows*, then on the iPad open Control Center,
   Screen Mirroring, and pick **Tsunagu-Pad Windows**. While the hotspot is on,
   the receiver is announced on the hotspot, where the iPad is.
 - **Campus networks.** eduroam and similar networks keep devices apart, so the
@@ -452,16 +558,17 @@ stopped automatically when Tsunagu-Pad starts again.
 
 ## Limitations
 
-- **No extra desktop.** The iPad mirrors an existing monitor; it does not become
-  an additional display. Creating a virtual monitor with the `vkms` kernel module
-  froze Xorg on hybrid Intel and NVIDIA laptops, so that path was removed. A
-  physical HDMI or USB-C dummy adapter plus the monitor selector is the reliable
-  way to get an extra screen.
+- **The second screen needs Wayland or Windows.** On an Xorg session the iPad
+  only mirrors an existing monitor.
+- **Some apps show up black.** Banking and movie apps forbid sharing their
+  screen, on phones and on the iPad. That cannot and should not be bypassed.
+- **Phone sound is not sent yet.** Only the picture and the controls are.
 - **Wayland needs the GNOME permission window once.** Without **Allow Remote
   Interaction** the iPad can only watch. Apple Pencil pressure needs the virtual
   tablet to be mapped to the shared monitor, which is done through GNOME
   settings; if that fails, the Pencil acts as a plain pointer.
-- **One iPad at a time.** A new connection replaces the previous one.
+- **One device at a time** in each direction. A new connection replaces the
+  previous one.
 
 ## Security
 
@@ -495,13 +602,23 @@ The same protections apply on Ubuntu and on Windows.
 - **You see who connects.** The panel (GNOME and Windows) shows a notification
   with the address of every new device that takes control, and **Buat kode
   akses baru** revokes the old key at once.
+- **Incoming files are only stored**, never opened, and their names cannot lead
+  out of the download folder. LocalSend transfers from a new device wait for your
+  approval.
+- **The phone and its window.** The phone's picture is only seen by the window
+  this program opened on this computer, using a one time ticket. A phone looking
+  for the laptop is only answered if it proves the access key.
+- **Bluetooth** for controlling the iPad is only on while its window is open.
+  Mouse and keyboard reports only reach a paired device, over an encrypted
+  connection.
 - The hotspot password is stored in `/etc/tsunagupad/hotspot.conf` on Ubuntu,
   readable only by root and the user who installed the program. On Windows it is
   the Mobile Hotspot setting of Windows itself.
 - The Ubuntu hotspot runs DHCP and NAT on `10.88.0.0/24`. IP forwarding is
   restored to its previous value when the hotspot stops.
 - Firewall: UFW on Ubuntu and Windows Firewall on Windows accept the page
-  (`8765/tcp`), the video (`50000` to `50100/udp`), and AirPlay
+  (`8765/tcp`), phones looking for the laptop (`8765/udp`), the video (`50000` to
+  `50100/udp`), LocalSend (`53317/tcp` and `udp`), and AirPlay
   (`7000,7001,7100/tcp`, `6000,6001,7011,5353/udp`) only from private,
   link-local, and Tailscale addresses.
 - Windows service: the copy of the access key and the session log live in
@@ -543,9 +660,11 @@ Third party components stay under their own licenses; see
 parts are standards implemented by other people and which parts are the work
 claimed here.
 
-Apple, iPad, iPadOS, Safari, Apple Pencil, and AirPlay are trademarks of Apple
-Inc. Windows is a trademark of Microsoft Corporation. This project is not affiliated with, endorsed by, or sponsored by Apple
-Inc., and contains no Apple software, artwork, or trademarks in its own files.
+Apple, iPad, iPadOS, iPhone, Safari, Apple Pencil, AirDrop, and AirPlay are
+trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation. Android
+and Google Play are trademarks of Google LLC. NVIDIA and Jetson are trademarks of
+NVIDIA Corporation. This project is not affiliated with, endorsed by, or
+sponsored by Apple Inc., and contains no Apple software, artwork, or trademarks in its own files.
 Receiving AirPlay is performed by UxPlay, a separate program: on Ubuntu you
 install it from your distribution, and the Windows installer carries a build of
 it with its license and source location. This repository does not contain it.

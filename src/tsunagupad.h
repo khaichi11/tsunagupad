@@ -21,6 +21,7 @@ typedef struct _Pwcap Pwcap;
 typedef struct _Vdisp Vdisp;        /* Windows: layar kedua lewat driver layar virtual */
 typedef struct _Hp Hp;              /* layar HP di komputer ini, lihat hp.h */
 typedef struct _Jetson Jetson;      /* layar Jetson lewat kabel, lihat jetson.h */
+typedef struct _Ipad Ipad;          /* mouse dan keyboard untuk iPad, lihat ipad.h; hanya Linux */
 typedef struct _Localsend Localsend;    /* berkas lewat protokol LocalSend, lihat localsend.h */
 
 /* Satu pembaruan dari aliran monitor virtual: bisa berisi gambar layar, data
@@ -83,6 +84,7 @@ typedef struct {
     Input *input;
     Hp *hp;                     /* terisi di mode terima (HP/iPad/Jetson -> komputer) */
     Jetson *jetson;
+    Ipad *ipad;
     Localsend *localsend;
 } App;
 

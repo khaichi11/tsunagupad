@@ -16,6 +16,7 @@ typedef struct {
 } Channel;
 
 gboolean secure_random(guint8 *buf, gsize len);
+void acak_hex(char out[33]);        /* kunci sekali pakai untuk halaman jendela */
 gboolean equal_time(const guint8 *a, const guint8 *b, gsize len);
 void hmac_sha256(const guint8 *key, gsize key_len, const guint8 *const *parts, const gsize *lens,
                  guint n, guint8 out[32]);

@@ -73,7 +73,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
             libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
-            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon \
+            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon python3-gi \
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-nice
       - name: Build
@@ -81,6 +81,7 @@ jobs:
           make -j"$(nproc)"
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
       - name: Tunggu Android siap
+        id: android
         run: |
           adb="$ANDROID_HOME/platform-tools/adb -s emulator-5580"
           for i in $(seq 1 150); do
@@ -94,9 +95,15 @@ jobs:
           ADB: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5580
         run: dbus-run-session -- node tool/uji_android.mjs "$PWD/build/tsunagupad" "$PWD/dist/android"
       - name: Uji lewat kabel USB dengan sentuhan dan keyboard sungguhan
+        if: ${{ !cancelled() && steps.android.outcome == 'success' }}
         env:
           ADB: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5580
         run: dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
+      - name: Uji mouse dan keyboard untuk iPad dibaca sistem sungguhan
+        if: ${{ !cancelled() && steps.android.outcome == 'success' }}
+        env:
+          ADB: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5580
+        run: dbus-run-session -- node tool/uji_ipad.mjs "$PWD/build/tsunagupad"
 
   linux:
     needs: android
@@ -123,7 +130,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
             libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
-            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon xvfb x11-xserver-utils \
+            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon python3-gi xvfb x11-xserver-utils \
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice
       - name: Build
@@ -160,6 +167,9 @@ jobs:
         run: |
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
           dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
+      - name: Uji kendali iPad lewat Bluetooth (BlueZ dan iPad tiruan)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_ipad.mjs "$PWD/build/tsunagupad"
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
@@ -168,6 +178,8 @@ jobs:
           dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
       - name: Paket .deb
         run: tool/build_deb.sh
+      - name: Uji login tanpa monitor dari paket itu (Xorg Tegra dan GDM tiruan)
+        run: sudo tool/uji_login.sh dist/*.deb
       - name: Paket .deb bisa dipasang dan dijalankan
         run: |
           sudo apt-get install -y ./dist/*.deb

@@ -35,6 +35,9 @@
 #include "tsunagupad.h"
 #ifdef _WIN32
 #include "win/win.h"
+#else
+#include "bthid.h"
+#include "ipad.h"
 #endif
 
 static const struct {
@@ -917,6 +920,9 @@ static int cmd_receive(int argc, char **argv)
     if (!no_files)
         mulai_localsend(&app);
     app.jetson = app.no_cable ? NULL : jetson_new(!no_window);
+#ifndef G_OS_WIN32
+    app.ipad = ipad_new(&app, !no_window);
+#endif
 
 #ifdef G_OS_WIN32
     char *uxplay = no_airplay ? NULL : win_find_uxplay();
@@ -955,6 +961,9 @@ static int cmd_receive(int argc, char **argv)
 
     g_source_remove(siap_timer);
     airplay_free(penerima);
+#ifndef G_OS_WIN32
+    ipad_free(g_steal_pointer(&app.ipad));
+#endif
     jetson_free(g_steal_pointer(&app.jetson));
     localsend_free(g_steal_pointer(&app.localsend));
     hp_free(g_steal_pointer(&app.hp));
@@ -981,7 +990,8 @@ static int cmd_capabilities(void)
                   "os", "windows", NULL);
 #else
     tsunagu_event("capabilities", "model", model, "jetson", caps_is_jetson() ? "yes" : "no",
-                  "hotspot", caps_hotspot(), "pencil", caps_has_uinput() ? "tablet" : "mouse", NULL);
+                  "hotspot", caps_hotspot(), "pencil", caps_has_uinput() ? "tablet" : "mouse",
+                  "ipad", bthid_ada() ? "yes" : "no", NULL);
 #endif
     g_free(model);
     return 0;

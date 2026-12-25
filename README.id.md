@@ -1,9 +1,9 @@
 # Tsunagu-Pad
 
 Pakai iPad sebagai layar sentuh untuk Ubuntu atau Windows, dan tampilkan layar
-iPad di komputer. Semuanya berjalan di komputer sendiri melalui jaringan lokal.
-Tidak ada data yang dikirim ke server mana pun, dan tidak ada aplikasi yang
-perlu dipasang di iPad.
+HP Android, iPad, atau Jetson di komputer, lewat kabel atau Wi-Fi. Semuanya
+berjalan di komputer sendiri melalui jaringan lokal. Tidak ada data yang dikirim
+ke server mana pun, dan tidak ada aplikasi yang perlu dipasang di iPad.
 
 Pengguna Windows: lihat [Windows](#windows) untuk pemasang dan panel di area
 notifikasi.
@@ -41,6 +41,12 @@ dipublikasikan. Jalankan `python3 docs/make_demo.py` untuk membuatnya ulang.
 - **Tampilkan layar iPad di Ubuntu.** Fitur Pencerminan Layar bawaan iPadOS
   diterima oleh UxPlay, penerima AirPlay sumber terbuka yang dipasang dari
   repositori Ubuntu.
+- **Tampilkan dan kendalikan HP Android.** Colokkan kabel USB, layar HP tampil
+  di jendela sendiri, dan mouse serta keyboard laptop bekerja di HP. Mode
+  debugging USB tidak dipakai. Lewat Wi-Fi juga bisa.
+- **Jetson seperti ditancapkan ke monitor.** Satu kabel USB-C dari Jetson ke
+  laptop, layarnya langsung tampil dan bisa dikendalikan.
+- **Pindahkan foto dan berkas** antara laptop, iPad, iPhone, dan HP.
 - **Hotspot Wi-Fi langsung.** Titik akses virtual membuat iPad tersambung
   langsung ke laptop, sementara laptop tetap tersambung ke Wi-Fi biasa. Berguna
   di jaringan kampus atau kantor yang memblokir lalu lintas antar perangkat.
@@ -81,6 +87,8 @@ di buffer.
 - Sesi Ubuntu on Xorg atau Wayland. Keduanya bisa; GNOME 50 (Ubuntu 26.04) hanya
   Wayland.
 - iPad dengan Safari. Tidak perlu aplikasi dan tidak perlu jailbreak.
+- Untuk menampilkan layar HP atau Jetson, atau mengendalikan iPad: Chrome,
+  Chromium, Edge, atau Firefox di komputer. HP-nya minimal Android 8.
 - Opsional: GPU NVIDIA atau Intel untuk encoding perangkat keras. Di NVIDIA
   Jetson dipakai encoder Tegra. Encoding perangkat lunak tersedia sebagai
   cadangan.
@@ -94,7 +102,7 @@ Unduh `tsunagupad_<versi>_amd64.deb` dari
 berkasnya, atau pasang lewat terminal:
 
 ```bash
-sudo apt install ./tsunagupad_0.2.0_amd64.deb
+sudo apt install ./tsunagupad_<versi>_amd64.deb
 ```
 
 Sudah, itu saja pemasangannya. Semua yang dibutuhkan programnya terdaftar
@@ -187,12 +195,95 @@ besar.
 
 ### Tampilkan layar iPad
 
-1. Pilih mode AirPlay lalu ketuk tombolnya.
+1. Pilih mode **HP/iPad ke Ubuntu** lalu ketuk tombolnya.
 2. Di iPad, buka Pusat Kontrol, lalu Pencerminan Layar.
 3. Pilih **Tsunagu-Pad Ubuntu**.
 
-AirPlay dari iPad adalah aliran video dan audio satu arah. iPadOS tidak
-mengizinkan komputer mengendalikan iPad dari jarak jauh.
+AirPlay hanya membawa gambar dan suara. Untuk mengendalikan iPad-nya, laptop bisa
+menjadi mouse dan keyboard Bluetooth, satu-satunya jalan yang dibuka iPadOS:
+
+1. Klik **Kendalikan iPad** di panel.
+2. Di iPad buka Pengaturan, Bluetooth, lalu ketuk **Tsunagu-Pad**. Cocokkan
+   kodenya. Cukup sekali; berikutnya iPad menyambung sendiri.
+3. Klik jendela kecil yang terbuka. Mouse dan keyboard laptop kini milik iPad,
+   sampai Anda menekan `Esc`. Klik tengah = Beranda, `Ctrl` = `⌘`.
+
+Bluetooth-nya hanya hidup selama jendela itu terbuka. Fitur ini masih percobaan:
+laporan mouse dan keyboard-nya sudah diperiksa di BlueZ dan di Android, tetapi
+belum di iPad sungguhan. Hanya di Ubuntu.
+
+<a id="hp"></a>
+
+### Tampilkan dan kendalikan HP Android
+
+Sekali saja, pasang aplikasinya di HP:
+
+1. Pilih mode **HP/iPad ke Ubuntu** di panel, ketuk tombolnya, lalu pindai QR-nya
+   dengan kamera HP.
+2. Ketuk **Unduh aplikasi** dan pasang. Aplikasinya diambil dari laptop, bukan
+   dari internet.
+
+Sesudah itu cukup colokkan kabel USB. Android menawarkan membuka Tsunagu-Pad;
+setujui, lalu izinkan layarnya dibagikan. Layar HP tampil di jendela sendiri dan
+tertutup saat kabelnya dicabut. Klik kiri = sentuh, klik kanan = Kembali, roda =
+gulir, dan ketikan laptop masuk ke HP. Berkas yang diseret ke jendela itu
+tersimpan di HP.
+
+Yang dipakai adalah mode aksesori USB resmi Android (Android Open Accessory):
+bagi HP, laptop hanyalah layar sentuh dan keyboard USB. Mode debugging tidak
+perlu dinyalakan.
+
+Tanpa kabel, ketuk **Sudah terpasang: sambungkan** di halaman QR, atau tombol
+sambung di aplikasinya. Lewat Wi-Fi HP hanya bisa dilihat. Untuk mengendalikannya
+juga, pasang versi **yang juga bisa dikendalikan lewat Wi-Fi** dari halaman yang
+sama, lalu nyalakan Tsunagu-Pad di Setelan, Aksesibilitas.
+
+**Android menolak memasangnya?** Aplikasinya tidak lewat Play Store, jadi ada
+penjaga yang harus dilewati sekali:
+
+- *Samsung:* matikan **Auto Blocker** di Setelan, Keamanan dan privasi, pasang
+  aplikasinya, lalu nyalakan lagi.
+- *"Pengembang belum terverifikasi":* sejak 30 September 2026 Android di
+  Indonesia, Brasil, Singapura, dan Thailand menahan aplikasi dari pengembang
+  yang belum terdaftar di Google. Google menyediakan alur sekali jalan untuk
+  mengizinkannya, dengan masa tunggu satu hari; langkahnya ada di
+  [halaman verifikasi pengembang Android](https://developer.android.com/developer-verification).
+- *Play Protect:* versi untuk kendali lewat Wi-Fi memakai layanan aksesibilitas,
+  dan aplikasi seperti itu dari luar Play Store bisa diblokir. Pakai versi biasa
+  dengan kabel USB.
+
+Jalur kabelnya sudah diuji dengan HP tiruan dan Android 16 di emulator, belum
+dengan HP sungguhan.
+
+### Kirim foto dan berkas
+
+- **Dari perangkat apa pun, tanpa aplikasi:** pindai QR di panel, lalu ketuk
+  **Kirim foto atau berkas**.
+- **Dari menu Bagikan, seperti AirDrop atau Quick Share:** pasang
+  [LocalSend](https://localsend.org) (gratis, sumber terbuka) di iPad, iPhone,
+  atau HP. Laptop muncul sebagai tujuan selama Tsunagu-Pad menyala. Di HP yang
+  sedang tersambung lewat aplikasi Tsunagu-Pad, pilih saja **Kirim ke laptop**.
+- **Dari laptop:** **Kirim berkas…** di panel, atau `tsunagupad send BERKAS…`.
+
+Kiriman pertama dari sebuah perangkat selalu ditanyakan dulu. Berkasnya disimpan
+di `Unduhan/Tsunagu-Pad`. AirDrop dan Quick Share sendiri tidak bisa dipakai:
+Apple dan Google tidak menyediakan cara resmi untuk Linux maupun, bagi AirDrop,
+Windows.
+
+### Jetson lewat kabel USB-C
+
+1. Di Jetson: pasang `tsunagupad_<versi>_arm64.deb`, lalu di panel nyalakan mode
+   **Ubuntu ke iPad** dan **Siap sejak login**. Untuk Jetson tanpa monitor, jalankan
+   juga [login-setup](#di-jetson-atau-mesin-lain-tanpa-layar).
+2. Di laptop: nyalakan mode **HP/iPad ke Ubuntu**, juga dengan **Siap sejak login**
+   bila ingin selalu siap.
+3. Hubungkan port USB-C Jetson ke laptop. Layarnya terbuka sendiri.
+
+Port USB-C itu tidak bisa membawa HDMI, jadi gambarnya lewat jaringan USB yang
+dibuat Jetson sendiri (`192.168.55.1`), tanpa WebRTC dan tanpa Wi-Fi. Bila isi
+layar tidak berubah, tidak ada yang dikirim. Yang memegang kabelnya dianggap
+seperti yang duduk di depan Jetson: tidak ada QR dan tidak ada pertanyaan izin.
+`--no-cable` mematikannya.
 
 ### Hotspot langsung
 
@@ -247,12 +338,14 @@ ketemu, `--encoder cpu` tetap bisa dipakai, dan `TSUNAGUPAD_DEBUG=1` menampilkan
 encoder apa saja yang sudah dicoba.
 
 Kalau iPad dipakai sebagai pengganti monitor, sesi Xorg juga cukup, dan dummy
-plug tidak diperlukan. Saat monitor masih tercolok, jalankan `make login-setup`
-dari terminal di desktop: Xorg akan selalu punya layar 1080p memakai EDID monitor
-itu, dan layar login GDM ikut tampil di iPad sehingga password diketik dari sana.
-QR tidak akan terlihat tanpa layar, jadi simpan dulu alamatnya di Layar Utama
-iPad. Sakelar **iPad aktif di sesi berikutnya** di panel menentukan apakah ini
-menyala saat login berikutnya, dan `make login-undo` mengembalikan semuanya.
+plug tidak diperlukan. Saat monitor masih tercolok, jalankan
+`sudo tsunagupad-login-setup enable` dari terminal di desktop (`make login-setup`
+bila dipasang dari kode sumber): Xorg akan selalu punya layar 1080p memakai EDID
+monitor itu, dan layar login GDM ikut tampil di iPad, atau di laptop lewat kabel
+USB-C, sehingga password diketik dari sana. QR tidak akan terlihat tanpa layar,
+jadi simpan dulu alamatnya di Layar Utama iPad. Sakelar **iPad aktif di sesi
+berikutnya** di panel menentukan apakah ini menyala saat login berikutnya, dan
+`sudo tsunagupad-login-setup disable` (`make login-undo`) mengembalikan semuanya.
 
 Input dari iPad, termasuk password itu, dikirim terenkripsi dan terautentikasi
 (lihat [Keamanan](#keamanan)). Tetap pakai jaringan milik sendiri dengan sandi
@@ -309,7 +402,11 @@ Windows 11, 64-bit. Setiap fitur versi Ubuntu punya padanannya di Windows:
 | Layar kedua dari monitor virtual Mutter | Layar kedua dari driver milik Tsunagu-Pad sendiri, monitor tanpa kabel |
 | UxPlay dari repositori Ubuntu | UxPlay ikut dibangun dan dibawa pemasang, dengan mDNS sendiri, jadi Bonjour Apple tidak perlu |
 | Hotspot di `ap0` virtual | Mobile Hotspot Windows, Wi-Fi utama tetap tersambung |
-| `make login-setup`, service systemd pengguna | Layanan Tsunagu-Pad: layar login dan sesi berikutnya di iPad |
+| HP Android lewat mode aksesori USB | HP Android lewat *tethering* USB atau Wi-Fi |
+| Jetson lewat kabel USB-C | Sama |
+| `tsunagupad send` | **Kirim ke** di File Explorer |
+| Kendali iPad lewat Bluetooth | Belum ada |
+| `tsunagupad-login-setup`, service systemd pengguna | Layanan Tsunagu-Pad: layar login dan sesi berikutnya di iPad |
 | Aturan UFW | Aturan Windows Firewall untuk subnet lokal dan Tailscale saja |
 
 ### Pasang di Windows
@@ -352,7 +449,7 @@ layarnya pendek:
 
 - sakelar di atas menyalakan dan mematikan Tsunagu-Pad, dengan statusnya di
   bawah nama;
-- **Windows ke iPad** atau **iPad ke Windows** memilih arah;
+- **Windows ke iPad** atau **HP/iPad ke Windows** memilih arah;
 - saat berbagi layar, QR untuk dipindai kamera iPad, alamatnya, dan tombol
   untuk menyalin alamat atau membuat kode akses baru;
 - **Layar**: sakelar layar kedua dengan ukuran dan skalanya, monitor yang
@@ -376,7 +473,16 @@ dipakai Tsunagu-Pad.
   kembali ke tempat yang sama. Dari terminal:
   `tsunagupad share --second 1280x800 --scale 1.5`. Ukuran yang belum dikenal
   driver ditambahkan oleh layanan saat pertama dipakai.
-- **AirPlay.** Pilih *iPad ke Windows*, lalu di iPad buka Pusat Kontrol,
+- **HP Android.** Pilih *HP/iPad ke Windows*, lalu pindai QR-nya dan pasang
+  aplikasinya seperti [di atas](#hp). Windows tidak mengizinkan program biasa
+  mengubah HP menjadi aksesori USB, jadi lewat kabel nyalakan **tethering USB**
+  di Setelan HP, lalu ketuk **Sambungkan** di aplikasinya. Matikan data seluler
+  bila laptop tidak boleh memakai kuotanya. Kendalinya memakai versi kendali
+  lewat Wi-Fi.
+- **Kirim berkas.** Klik kanan berkasnya di File Explorer, **Kirim ke**,
+  Tsunagu-Pad; atau **Kirim berkas…** di panel. Menerimanya sama seperti di
+  Ubuntu.
+- **AirPlay.** Pilih *HP/iPad ke Windows*, lalu di iPad buka Pusat Kontrol,
   Pencerminan Layar, dan pilih **Tsunagu-Pad Windows**. Selama hotspot
   menyala, penerimanya diumumkan di hotspot, tempat iPad tersambung.
 - **Jaringan kampus.** eduroam dan jaringan sejenis memisahkan perangkat satu
@@ -490,16 +596,17 @@ ulang, dihentikan otomatis saat Tsunagu-Pad dinyalakan kembali.
 
 ## Batasan
 
-- **Bukan layar tambahan.** iPad menampilkan cermin dari monitor yang sudah ada,
-  bukan menjadi monitor tambahan. Membuat monitor virtual dengan modul kernel
-  `vkms` membuat Xorg membeku pada laptop dengan GPU hibrida Intel dan NVIDIA,
-  sehingga jalur itu dihapus. Cara yang andal untuk layar tambahan adalah
-  adaptor dummy HDMI atau USB-C, lalu pilih monitornya di menu.
+- **Layar kedua butuh Wayland atau Windows.** Di sesi Xorg, iPad hanya
+  menampilkan salinan monitor yang sudah ada.
+- **Sebagian aplikasi tampil hitam.** Aplikasi bank dan film melarang layarnya
+  dibagikan, di HP maupun di iPad. Itu tidak bisa dan tidak boleh dilewati.
+- **Suara HP belum ikut dikirim.** Baru gambar dan kendalinya.
 - **Wayland butuh jendela izin GNOME satu kali.** Tanpa **Allow Remote
   Interaction** iPad hanya bisa menonton. Tekanan Apple Pencil butuh tablet
   virtual yang dipetakan ke monitor yang dibagikan lewat pengaturan GNOME; bila
   gagal, Pencil bekerja sebagai penunjuk biasa.
-- **Satu iPad sekaligus.** Sambungan baru menggantikan yang lama.
+- **Satu perangkat sekaligus** untuk tiap arah. Sambungan baru menggantikan yang
+  lama.
 
 ## Keamanan
 
@@ -532,13 +639,23 @@ Perlindungan yang sama berlaku di Ubuntu dan Windows.
 - **Anda melihat siapa yang menyambung.** Panel (GNOME maupun Windows) memberi
   notifikasi berisi alamat setiap perangkat baru yang memegang kendali, dan
   **Buat kode akses baru** langsung mencabut kode lama.
+- **Berkas yang datang hanya disimpan**, tidak pernah dibuka, dan nama berkasnya
+  tidak bisa keluar dari folder unduhan. Kiriman LocalSend dari perangkat baru
+  menunggu persetujuan Anda.
+- **HP dan jendelanya.** Gambar HP hanya dilihat jendela yang dibuka program ini
+  di komputer ini sendiri, dengan karcis sekali pakai. HP yang mencari laptop
+  hanya dijawab bila bisa membuktikan kode aksesnya.
+- **Bluetooth** untuk kendali iPad hanya hidup selama jendelanya terbuka.
+  Laporan mouse dan keyboard hanya diterima perangkat yang sudah dipasangkan,
+  lewat sambungan yang dienkripsi.
 - Kata sandi hotspot di Ubuntu disimpan di `/etc/tsunagupad/hotspot.conf`, hanya
   bisa dibaca root dan pengguna yang memasang program. Di Windows itu adalah
   pengaturan Mobile Hotspot milik Windows sendiri.
 - Hotspot Ubuntu menjalankan DHCP dan NAT pada `10.88.0.0/24`. Nilai IP
   forwarding dikembalikan seperti semula saat hotspot dimatikan.
 - Firewall: UFW di Ubuntu dan Windows Firewall di Windows menerima halaman
-  (`8765/tcp`), video (`50000` sampai `50100/udp`), dan AirPlay
+  (`8765/tcp`), pencarian laptop oleh HP (`8765/udp`), video (`50000` sampai
+  `50100/udp`), LocalSend (`53317/tcp` dan `udp`), dan AirPlay
   (`7000,7001,7100/tcp`, `6000,6001,7011,5353/udp`) hanya dari alamat privat,
   link-local, dan Tailscale.
 - Layanan Windows: salinan kode akses dan log sesinya ada di
@@ -580,8 +697,9 @@ tetap memakai lisensinya masing-masing; lihat
 terang bagian mana yang berupa standar buatan orang lain dan bagian mana yang
 memang pekerjaan di repository ini.
 
-Apple, iPad, iPadOS, Safari, Apple Pencil, dan AirPlay adalah merek Apple Inc.
-Windows adalah merek Microsoft Corporation.
+Apple, iPad, iPadOS, iPhone, Safari, Apple Pencil, AirDrop, dan AirPlay adalah
+merek Apple Inc. Windows adalah merek Microsoft Corporation. Android dan Google
+Play adalah merek Google LLC. NVIDIA dan Jetson adalah merek NVIDIA Corporation.
 Proyek ini tidak berafiliasi, tidak didukung, dan tidak disponsori oleh Apple
 Inc., serta tidak memuat perangkat lunak, gambar, maupun merek Apple di
 berkasnya sendiri. Penerimaan AirPlay dikerjakan UxPlay, program terpisah: di

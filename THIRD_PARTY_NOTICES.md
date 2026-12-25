@@ -25,6 +25,8 @@ lisensinya masing-masing.
 | libqrencode | LGPL-2.1-or-later | QR code generation |
 | libX11, libXtst | MIT | Screen capture region and input injection |
 | libpipewire 0.3 | MIT | Reading the virtual monitor's stream and its cursor metadata |
+| libusb 1.0 | LGPL-2.1-or-later | Talking to an Android phone in USB accessory mode |
+| OpenSSL (libcrypto) | Apache-2.0 | The self-signed certificate for LocalSend transfers |
 
 These libraries are used through their public interfaces as shared libraries.
 No code from them is copied into this repository, which is why the MIT license
@@ -39,6 +41,13 @@ not implement them from scratch and does not claim to. The implementations come
 from GStreamer and its plugins, from the browser on the iPad, and from the
 graphics driver that encodes H.264 on the GPU.
 
+The same goes for the published protocols around phones and tablets: the Android
+Open Accessory protocol from the Android Open Source Project, the
+[LocalSend protocol](https://github.com/localsend/protocol), and the Bluetooth
+HID over GATT profile. What speaks them here was written from their public
+documentation. No code from Android, LocalSend, or BlueZ is included, and
+LocalSend itself is not bundled.
+
 What is written here, and what the MIT license covers, is the program that puts
 those pieces together and the behaviour that comes out of it:
 
@@ -47,7 +56,10 @@ those pieces together and the behaviour that comes out of it:
   created and placed through Mutter's D-Bus interface, the pen, touch and
   keyboard path into virtual input devices, the bitrate and keyframe control,
   and the small web server and signalling;
-- the page in `web/`: the client the iPad actually runs in Safari;
+- the page in `web/`: the client the iPad actually runs in Safari, and the
+  windows that show a phone or control an iPad;
+- the Android app in `android/`, which uses only the public Android platform API
+  and carries no libraries;
 - the GNOME Shell extension in `extension/`, the hotspot and installer scripts
   in `system/`, and the animations in `docs/`;
 - the Windows port in `src/win/`, `tray/`, and `windows/`: DXGI capture and the
@@ -82,6 +94,8 @@ jurisdiction if you redistribute binaries.
 | UxPlay | GPL-3.0-or-later | Receives AirPlay screen mirroring from the iPad |
 | hostapd | BSD-3-Clause | Runs the virtual Wi-Fi access point |
 | dnsmasq | GPL-2.0-or-later or GPL-3.0-or-later | DHCP for hotspot clients |
+| Chrome, Chromium, Edge, or Firefox, already on the computer | their own licenses | The window that shows a phone or Jetson, or controls an iPad |
+| BlueZ | GPL-2.0-or-later | Bluetooth mouse and keyboard for the iPad, reached over D-Bus |
 | iw, iptables, NetworkManager, systemd, xrandr | GPL-2.0-or-later and others | Network and display configuration |
 
 Tsunagu-Pad starts these as separate processes and never links against them, so

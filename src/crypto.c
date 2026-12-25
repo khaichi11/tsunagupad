@@ -64,6 +64,15 @@ void hmac_sha256(const guint8 *key, gsize key_len, const guint8 *const *parts, c
     g_hmac_unref(h);
 }
 
+void acak_hex(char out[33])
+{
+    guint8 b[16];
+    if (!secure_random(b, sizeof b))
+        g_error("Angka acak tidak tersedia");
+    for (guint i = 0; i < sizeof b; i++)
+        g_snprintf(out + 2 * i, 3, "%02x", b[i]);
+}
+
 gboolean equal_time(const guint8 *a, const guint8 *b, gsize len)
 {
     guint8 diff = 0;

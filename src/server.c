@@ -32,6 +32,9 @@
 #include "cari.h"
 #include "crypto.h"
 #include "hp.h"
+#ifndef G_OS_WIN32
+#include "ipad.h"
+#endif
 #include "jetson.h"
 #include "kabel.h"
 #include "localsend.h"
@@ -1215,6 +1218,8 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
         izin_lupakan();
     } else if (g_strcmp0(method, "Jendela") == 0) {
         jendela_lagi();
+    } else if (g_strcmp0(method, "KendaliIpad") == 0) {
+        ipad_mulai(izin_app->ipad);
     } else if (g_strcmp0(method, "KirimBerkas") == 0) {
         const char **daftar;
         g_variant_get(params, "(^a&s)", &daftar);
@@ -1242,6 +1247,7 @@ static const char izin_xml[] =
     "<method name='Jawab'><arg type='s' name='sidik' direction='in'/><arg type='b' name='izinkan' direction='in'/></method>"
     "<method name='LupakanSemua'/>"
     "<method name='Jendela'/>"
+    "<method name='KendaliIpad'/>"
     "<method name='KirimBerkas'><arg type='as' name='path' direction='in'/></method>"
     "<method name='JawabKiriman'><arg type='s' name='id' direction='in'/><arg type='b' name='terima' direction='in'/></method>"
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
@@ -1297,9 +1303,18 @@ static gboolean izin_baris(gpointer data)
 
 static gpointer izin_baca(gpointer data)
 {
-    char buf[4096];
-    while (fgets(buf, sizeof buf, stdin))
-        g_idle_add(izin_baris, g_strdup(buf));
+    /* Tanpa batas panjang: jalur berkas di Windows bisa lebih dari 4096 byte, dan sisa
+     * baris yang terpotong tidak boleh terbaca sebagai perintah sendiri. */
+    GString *baris = g_string_new(NULL);
+    for (int c; (c = getchar()) != EOF;) {
+        if (c != '\n') {
+            g_string_append_c(baris, (char) c);
+            continue;
+        }
+        g_idle_add(izin_baris, g_strdup(baris->str));
+        g_string_truncate(baris, 0);
+    }
+    g_string_free(baris, TRUE);
     return NULL;
 }
 #endif
@@ -1668,20 +1683,36 @@ static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char
 }
 
 /* Halaman penampil layar HP di jendela laptop ini sendiri. */
+/* Benar bila yang menyambung halaman yang dibuka program ini di komputer ini sendiri. */
+static gboolean halaman_sendiri(SoupServerMessage *msg)
+{
+    GSocket *sock = soup_server_message_get_socket(msg);
+    if (sock)
+        g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
+    return dari_mesin_ini(msg) && origin_ok(msg) && host_alamat_ip(msg);
+}
+
 static void lihat_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
                           SoupWebsocketConnection *conn, gpointer user_data)
 {
     App *app = user_data;
-    if (!app->hp || !dari_mesin_ini(msg) || !origin_ok(msg) || !host_alamat_ip(msg) ||
-        !hp_kode_penonton(app->hp, g_uri_get_query(soup_server_message_get_uri(msg)))) {
+    if (app->hp && halaman_sendiri(msg) && hp_kode_penonton(app->hp, g_uri_get_query(soup_server_message_get_uri(msg))))
+        hp_penonton(app->hp, conn);
+    else
         soup_websocket_connection_close(conn, 4003, "forbidden");
-        return;
-    }
-    GSocket *sock = soup_server_message_get_socket(msg);
-    if (sock)
-        g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
-    hp_penonton(app->hp, conn);
 }
+
+#ifndef G_OS_WIN32
+static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
+                         SoupWebsocketConnection *conn, gpointer user_data)
+{
+    App *app = user_data;
+    if (app->ipad && halaman_sendiri(msg) && ipad_kode_halaman(app->ipad, g_uri_get_query(soup_server_message_get_uri(msg))))
+        ipad_halaman(app->ipad, conn);
+    else
+        soup_websocket_connection_close(conn, 4003, "forbidden");
+}
+#endif
 
 static gboolean auth_expired(gpointer user_data)
 {
@@ -1747,6 +1778,9 @@ gboolean server_start(App *app, GError **error)
     soup_server_add_websocket_handler(app->server, "/ws", NULL, NULL, ws_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/aliran", NULL, NULL, kabel_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/lihat", NULL, NULL, lihat_handler, app, NULL);
+#ifndef G_OS_WIN32
+    soup_server_add_websocket_handler(app->server, "/kendali", NULL, NULL, ipad_handler, app, NULL);
+#endif
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
     izin_mulai(app);
     gboolean ok = soup_server_listen_all(app->server, app->port, 0, error);
