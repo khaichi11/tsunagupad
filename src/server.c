@@ -69,7 +69,6 @@ struct _Client {
     guint tombol_ke;
     gint64 klik_terakhir;    /* klik mouse terakhir dari mode presentasi (ms) */
     guint auth_timeout;
-    GSocket *soket;
     guint hidup_timer;
     guint diam;              /* denyut berturut-turut tanpa kabar apa pun dari sana */
     gboolean usb;            /* datang lewat kabel USB-C yang ditancapkan ke mesin ini */
@@ -476,7 +475,6 @@ static void client_free(Client *c)
         g_source_remove(c->auth_timeout);
     if (c->hidup_timer)
         g_source_remove(c->hidup_timer);
-    g_clear_object(&c->soket);
     g_free(c->nama);
     memset(c->rahasia, 0, sizeof c->rahasia);
     g_signal_handlers_disconnect_by_data(c->conn, c);
@@ -1740,8 +1738,8 @@ static gboolean periksa_hidup(gpointer user_data)
     if (++c->diam < DENYUT_BATAS)
         return G_SOURCE_CONTINUE;
     c->hidup_timer = 0;
-    /* Pesan penutup tidak akan sampai; memutus soketnya memicu on_closed. */
-    g_socket_shutdown(c->soket, TRUE, TRUE, NULL);
+    /* Pesan penutup tidak akan sampai, jadi tidak ditunggu; soketnya ikut ditutup. */
+    on_closed(c->conn, c);
     return G_SOURCE_REMOVE;
 }
 
@@ -1783,15 +1781,13 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 
     /* Matikan algoritma Nagle: event Pencil harus langsung terkirim. */
     GSocket *sock = soup_server_message_get_socket(msg);
-    if (sock) {
+    if (sock)
         g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
-        c->soket = g_object_ref(sock);
-        g_signal_connect(conn, "pong", G_CALLBACK(on_pong), c);
-        c->hidup_timer = g_timeout_add_seconds(DENYUT_DETIK, periksa_hidup, c);
-    }
 
     soup_websocket_connection_set_max_incoming_payload_size(conn, MAX_MESSAGE);
     soup_websocket_connection_set_keepalive_interval(conn, DENYUT_DETIK);
+    g_signal_connect(conn, "pong", G_CALLBACK(on_pong), c);
+    c->hidup_timer = g_timeout_add_seconds(DENYUT_DETIK, periksa_hidup, c);
     c->auth_timeout = g_timeout_add_seconds(15, auth_expired, c);
 
     char *nonce = g_base64_encode(c->server_nonce, sizeof c->server_nonce);
