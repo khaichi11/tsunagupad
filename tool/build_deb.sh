@@ -56,6 +56,12 @@ sed -i 's#/usr/local/lib/tsunagupad#/usr/lib/tsunagupad#g' \
     "$root/usr/lib/tsunagupad/hotspot" \
     "$root/usr/lib/tsunagupad/hotspot-config"
 
+# Jetson atau mesin lain tanpa monitor: `sudo tsunagupad-login-setup enable`.
+install -Dm755 system/tsunagupad-login-setup "$root/usr/sbin/tsunagupad-login-setup"
+install -d "$root/usr/lib/systemd/user"
+sed 's|@BINDIR@|/usr/bin|g' system/tsunagupad-share.service > "$root/usr/lib/systemd/user/tsunagupad-share.service"
+chmod 644 "$root/usr/lib/systemd/user/tsunagupad-share.service"
+
 # Tablet virtual untuk Apple Pencil butuh /dev/uinput yang bisa ditulis.
 install -d "$root/lib/udev/rules.d"
 cat > "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules" <<'RULES'
@@ -86,11 +92,11 @@ Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libgstreamer1.0-0,
  gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-pipewire,
  pipewire, xdg-desktop-portal, xdg-desktop-portal-gnome
 Recommends: gstreamer1.0-vaapi, gstreamer1.0-plugins-ugly, gstreamer1.0-libav,
- network-manager, iw, hostapd, dnsmasq, uxplay, avahi-daemon
+ network-manager, iw, hostapd, dnsmasq, uxplay, avahi-daemon, bluez
 Section: utils
 Priority: optional
 Homepage: https://github.com/khaichi11/tsunagupad
-Description: Use an iPad as a second screen for Ubuntu over Wi-Fi
+Description: iPad as a second screen, phone and Jetson screens on your laptop
  Tsunagu-Pad gives a GNOME Wayland session a monitor that no cable is attached
  to: windows can be dragged onto it, the pointer crosses the edge, and the
  laptop's own cursor is drawn into the picture. The iPad installs nothing and
@@ -99,6 +105,10 @@ Description: Use an iPad as a second screen for Ubuntu over Wi-Fi
  Touch and Apple Pencil travel back as a virtual tablet with pressure and tilt,
  so applications cannot tell them from a real one. The screen is captured
  through PipeWire, encoded as H.264 on the GPU, and sent as a WebRTC stream.
+ .
+ The other way round, an iPad, an Android phone (USB cable or Wi-Fi) or a
+ Jetson (USB-C cable) shows its screen in a window on the laptop, and files
+ travel in both directions.
 CONTROL
 
 cat > "$root/DEBIAN/conffiles" <<'CONF'
@@ -155,6 +165,9 @@ cat > "$root/DEBIAN/prerm" <<'PRE'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if grep -qs '^    /usr/bin/tsunagupad ' /usr/local/lib/tsunagupad/greeter; then
+        /usr/sbin/tsunagupad-login-setup disable || true
+    fi
     systemctl stop tsunagupad-hotspot.service 2>/dev/null || true
     systemctl disable tsunagupad-hotspot.service 2>/dev/null || true
 fi

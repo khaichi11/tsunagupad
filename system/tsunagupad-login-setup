@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Tsunagu-Pad: login dari iPad pada mesin tanpa monitor (Xorg + GDM).
+# Tsunagu-Pad: login dari iPad atau lewat kabel USB-C pada mesin tanpa monitor (Xorg + GDM).
 #
-#   sudo system/tsunagupad-login-setup enable NAMA_PENGGUNA DISPLAY XAUTHORITY
-#   sudo system/tsunagupad-login-setup disable
+#   make login-setup                      dari folder proyek
+#   sudo tsunagupad-login-setup enable    dari paket .deb, di terminal sesi grafis
+#   sudo tsunagupad-login-setup disable
 #
 # enable  : Xorg selalu punya layar 1080p walau tidak ada monitor, layar login
-#           GDM ikut dibagikan ke iPad, dan login otomatis dimatikan.
+#           GDM ikut dibagikan, dan login otomatis dimatikan.
 # disable : mengembalikan xorg.conf dan menghapus berkas di atas. Login otomatis
 #           tetap mati; nyalakan sendiri di /etc/gdm3/custom.conf bila perlu.
 set -euo pipefail
 export LC_ALL=C
-cd "$(dirname "$(readlink -f "$0")")/.."
 
 XORG=/etc/X11/xorg.conf
 EDID=/etc/X11/tsunagupad-edid.bin
 STATE=/var/lib/tsunagupad
 GREETER=/usr/local/lib/tsunagupad/greeter
 AUTOSTART=/usr/share/gdm/greeter/autostart/tsunagupad-greeter.desktop
+SERVICE=tsunagupad-share.service
 BEGIN='# BEGIN tsunagupad-headless'
 END='# END tsunagupad-headless'
 
@@ -44,13 +45,18 @@ remove_xorg_block() {
 }
 
 enable() {
-    local user=${1:?nama pengguna}
-    local disp=${2:-} xauth=${3:-}
+    local user=${1:-${SUDO_USER:-}}
+    local disp=${2:-${DISPLAY:-}} xauth=${3:-${XAUTHORITY:-}}
     local home group
+    [[ -n $user && $user != root ]] || die "nama pengguna kosong; jalankan lewat sudo dari akun Anda"
     home=$(getent passwd "$user" | cut -d: -f6)
     group=$(id -gn "$user")
     local bin=$home/.local/bin/tsunagupad web=$home/.local/share/tsunagupad/web
     local token=$home/.config/tsunagupad/token
+    local paket=
+    if [[ ! -x $bin && -x /usr/bin/tsunagupad ]]; then
+        paket=1 bin=/usr/bin/tsunagupad web=/usr/share/tsunagupad/web
+    fi
 
     [[ -x $bin && -d $web ]] || die "jalankan ./install.sh dulu"
     [[ -s $token ]] || die "kode akses belum ada; jalankan Tsunagu-Pad sekali dulu"
@@ -62,7 +68,7 @@ enable() {
         say "Menyalin EDID monitor"
         local edid_tmp output
         edid_tmp=$(mktemp)
-        sudo -u "$user" env DISPLAY="$disp" XAUTHORITY="$xauth" xrandr --verbose | read_edid >"$edid_tmp"
+        runuser -u "$user" -- env DISPLAY="$disp" XAUTHORITY="$xauth" xrandr --verbose | read_edid >"$edid_tmp"
         install -m 644 "$edid_tmp" "$EDID"
         rm -f "$edid_tmp"
         # Nama port versi driver NVIDIA (DFP-N), bukan nama RandR (DP-N).
@@ -79,9 +85,16 @@ $END" "$XORG"
     fi
 
     say "Memasang program untuk layar login"
-    install -Dm755 "$bin" /usr/local/bin/tsunagupad
-    install -d /usr/local/share/tsunagupad/web
-    install -m644 "$web"/* /usr/local/share/tsunagupad/web/
+    if [[ -n $paket ]]; then
+        # Unit yang sama dipasang `make autostart` di folder pengguna; lihat ConditionPathExists.
+        systemctl --global enable "$SERVICE"
+    else
+        # Pengguna gdm tidak bisa membaca folder rumah, jadi programnya disalin.
+        install -Dm755 "$bin" /usr/local/bin/tsunagupad
+        install -d /usr/local/share/tsunagupad/web
+        install -m644 "$web"/* /usr/local/share/tsunagupad/web/
+        bin=/usr/local/bin/tsunagupad web=/usr/local/share/tsunagupad/web
+    fi
 
     install -d -m 755 -o "$user" -g "$group" "$STATE"
     install -d -m 700 -o gdm -g gdm "$STATE/greeter" "$STATE/greeter/tsunagupad"
@@ -91,7 +104,7 @@ $END" "$XORG"
     fi
 
     install -d "$(dirname "$GREETER")"
-    cat >"$GREETER" <<'EOF'
+    sed "s#@PROGRAM@#$bin#; s#@WEB@#$web#" >"$GREETER" <<'EOF'
 #!/bin/sh
 # Dijalankan sesi layar login GDM sebagai pengguna gdm.
 [ -e /var/lib/tsunagupad/enabled ] || exit 0
@@ -99,7 +112,7 @@ export XDG_CONFIG_HOME=/var/lib/tsunagupad/greeter
 # Saat logout, service sesi sebelumnya bisa masih memegang port beberapa detik.
 tries=0
 while [ "$tries" -lt 20 ]; do
-    /usr/local/bin/tsunagupad share --quality monitor --web-dir /usr/local/share/tsunagupad/web && exit 0
+    @PROGRAM@ share --quality monitor --web-dir @WEB@ && exit 0
     tries=$((tries + 1))
     sleep 3
 done
@@ -128,6 +141,7 @@ disable() {
         remove_xorg_block
         say "Layar tetap dicabut dari $XORG"
     fi
+    [[ ! -e /usr/lib/systemd/user/$SERVICE ]] || systemctl --global disable "$SERVICE" || true
     rm -f "$EDID" "$XORG.tsunagupad.bak" "$AUTOSTART" "$GREETER" /usr/local/bin/tsunagupad
     rm -rf /usr/local/share/tsunagupad "$STATE"
     say "Selesai. Reboot agar Xorg memakai konfigurasi semula."
@@ -136,5 +150,5 @@ disable() {
 case ${1:-} in
     enable) shift; enable "$@" ;;
     disable) disable ;;
-    *) die "pemakaian: enable NAMA_PENGGUNA DISPLAY XAUTHORITY | disable" ;;
+    *) die "pemakaian: enable [NAMA_PENGGUNA DISPLAY XAUTHORITY] | disable" ;;
 esac
