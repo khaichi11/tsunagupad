@@ -1,13 +1,13 @@
 /* Kirim dan terima berkas lewat sambungan yang sama dengan gambar dan kendali,
  * jadi enkripsi dan izin perangkatnya ikut berlaku. Berkas yang masuk disimpan
- * di Unduhan/Tsunagu-Pad.
+ * di Unduhan/Tsunagu-Pad, atau ditahan dulu untuk ditinjau (src/tinjau.c).
  *
  * Isi pesan sesudah 'F': operasi (1 byte), nomor (4 byte, little-endian), lalu
  *   1 tawar   {"nama","ukuran"}      pengirim
  *   2 isi     byte berkas            pengirim
  *   3 habis                          pengirim
  *   4 terima  jumlah byte (8 byte)   penerima; pengirim paling jauh JENDELA di depan
- *   5 selesai {"nama"}               penerima
+ *   5 selesai {"nama","ditinjau"}    penerima
  *   6 gagal   sebab                  penerima
  *   7 batal                          pengirim
  *
@@ -20,7 +20,11 @@
 #include <string.h>
 
 #include "berkas.h"
+#include "tinjau.h"
 #include "tsunagupad.h"
+#ifdef G_OS_WIN32
+#include "win/win.h"
+#endif
 
 #define POTONG  (60 * 1024)
 #define JENDELA (1024 * 1024)
@@ -98,6 +102,8 @@ static void kirim_json(Berkas *b, guint8 op, guint32 id, const char *nama, gint6
     json_object_set_string_member(o, "nama", nama);
     if (ukuran >= 0)
         json_object_set_int_member(o, "ukuran", ukuran);
+    if (op == SELESAI)
+        json_object_set_boolean_member(o, "ditinjau", tinjau_aktif());
     JsonNode *n = json_node_new(JSON_NODE_OBJECT);
     json_node_take_object(n, o);
     char *t = json_to_string(n, FALSE);
@@ -117,11 +123,40 @@ char *berkas_folder(void)
     return dir;
 }
 
+static char *folder_tulis(void)
+{
+    return tinjau_aktif() ? tinjau_folder() : berkas_folder();
+}
+
+gboolean berkas_muat(guint64 ukuran)
+{
+    char *folder = folder_tulis();
+    GFile *f = g_file_new_for_path(folder);
+    GFileInfo *fs = g_file_query_filesystem_info(f, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, NULL, NULL);
+    guint64 bebas = fs ? g_file_info_get_attribute_uint64(fs, G_FILE_ATTRIBUTE_FILESYSTEM_FREE) : 0;
+    g_clear_object(&fs);
+    g_object_unref(f);
+    g_free(folder);
+    return !bebas || ukuran <= bebas;
+}
+
 /* Hanya nama berkasnya: tanpa folder, tanpa titik di depan, tanpa karakter dan
- * nama yang ditolak Windows. */
+ * nama yang ditolak Windows, dan tanpa pembalik arah tulisan yang bisa membuat
+ * "fotogpj.exe" tampak seperti "fotoexe.jpg". */
 char *berkas_nama_aman(const char *nama)
 {
-    char *s = g_utf8_make_valid(nama ? nama : "", -1);
+    char *s = g_utf8_make_valid(nama ? nama : "", -1), *isi = s;
+    for (char *p = s; *p;) {
+        gunichar c = g_utf8_get_char(p);
+        char *lanjut = g_utf8_next_char(p);
+        if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069))
+            *isi++ = '_';
+        else
+            while (p < lanjut)
+                *isi++ = *p++;
+        p = lanjut;
+    }
+    *isi = '\0';
     for (char *p = s; *p; p++)
         if ((guchar) *p < 0x20 || *p == 0x7f || strchr("\\/:*?\"<>|", *p))
             *p = '_';
@@ -178,7 +213,7 @@ static char *cari_tempat(const char *sementara, const char *folder, const char *
     return NULL;
 }
 
-static char *simpan(const char *sementara, const char *folder, const char *nama, GError **error)
+static char *pindahkan(const char *sementara, const char *folder, const char *nama, GError **error)
 {
     /* Dua berkas bernama sama yang selesai bersamaan tidak boleh memilih tempat yang sama:
      * g_file_move() memeriksa tujuannya dulu, baru memindahkan. */
@@ -202,18 +237,26 @@ static char *simpan(const char *sementara, const char *folder, const char *nama,
     }
 }
 
-void berkas_kabar(const char *path, const char *dari)
+char *berkas_simpan(const char *sementara, const char *nama, GError **error)
 {
-    char *nama = g_path_get_basename(path);
-    tsunagu_event("berkas", "state", "diterima", "nama", nama, "path", path, "dari", dari ? dari : "", NULL);
-    g_free(nama);
+    char *folder = berkas_folder();
+    char *path = pindahkan(sementara, folder, nama, error);
+    g_free(folder);
+    if (path)
+        g_chmod(path, 0644);
+#ifdef G_OS_WIN32
+    if (path && !win_tandai_unduhan(path, error))
+        g_clear_pointer(&path, g_free);
+#endif
+    return path;
 }
 
 /* ---------- menulis berkas masuk ---------- */
 
 struct _Penulis {
     gint ref;               /* pemiliknya dan thread-nya; hanya diubah di thread utama */
-    char *nama, *sha256;
+    char *nama, *dari, *sha256;
+    gboolean ditahan;       /* ditinjau pengguna dulu */
     GAsyncQueue *antre;     /* GBytes; kosong = habis */
     gint batal;
     gboolean lengkap;
@@ -247,7 +290,18 @@ static void ke_utama(GSourceFunc f, gpointer data)
 static gboolean kabar_jalan(gpointer data)
 {
     Kabar *k = data;
-    k->p->kabar(k->apa, k->n, k->teks, k->p->user);
+    Penulis *p = k->p;
+    if (k->apa == TULIS_JADI) {
+        char *nama = p->ditahan ? g_strdup(p->nama) : g_path_get_basename(k->teks);
+        p->kabar(k->apa, k->n, nama, p->user);
+        if (p->ditahan)
+            tinjau_masuk(k->teks, p->nama, p->dari, k->n);
+        else
+            tsunagu_event("berkas", "state", "diterima", "nama", nama, "path", k->teks, "dari", p->dari, NULL);
+        g_free(nama);
+    } else {
+        p->kabar(k->apa, k->n, k->teks, p->user);
+    }
     g_free(k->teks);
     g_free(k);
     return G_SOURCE_REMOVE;
@@ -271,6 +325,7 @@ static gboolean penulis_unref(gpointer data)
     p->bebas(p->user);
     g_async_queue_unref(p->antre);
     g_free(p->nama);
+    g_free(p->dari);
     g_free(p->sha256);
     g_free(p);
     return G_SOURCE_REMOVE;
@@ -299,7 +354,7 @@ static void penulis_jalan(gpointer data, gpointer tidak_dipakai)
 {
     static GOnce sekali = G_ONCE_INIT;
     Penulis *p = data;
-    char *folder = berkas_folder();
+    char *folder = p->ditahan ? tinjau_folder() : berkas_folder();
     g_once(&sekali, sapu, folder);
     char *acak = g_strdup_printf(".tsunagupad-%08x%08x.part", g_random_int(), g_random_int());
     char *sementara = g_build_filename(folder, acak, NULL);
@@ -334,9 +389,9 @@ static void penulis_jalan(gpointer data, gpointer tidak_dipakai)
     if (out)
         g_output_stream_close(G_OUTPUT_STREAM(out), NULL, e ? NULL : &e);
     gboolean rusak = lengkap && !e && hash && g_ascii_strcasecmp(g_checksum_get_string(hash), p->sha256) != 0;
-    char *akhir = lengkap && !e && !rusak ? simpan(sementara, folder, p->nama, &e) : NULL;
+    char *akhir = !lengkap || e || rusak ? NULL :
+                  p->ditahan ? tinjau_tahan(sementara, p->nama, p->dari, n, &e) : berkas_simpan(sementara, p->nama, &e);
     if (akhir) {
-        g_chmod(akhir, 0644);
         kabari(p, TULIS_JADI, n, akhir);
     } else {
         if (out)
@@ -362,7 +417,8 @@ static void penulis_jalan(gpointer data, gpointer tidak_dipakai)
     ke_utama(penulis_unref, p);     /* sesudah semua kabarnya */
 }
 
-Penulis *penulis_new(const char *nama, const char *sha256, PenulisKabar kabar, gpointer user, GDestroyNotify bebas)
+Penulis *penulis_new(const char *nama, const char *dari, const char *sha256, PenulisKabar kabar, gpointer user,
+                     GDestroyNotify bebas)
 {
     /* Yang melebihi batas menunggu giliran; pengirimnya tertahan oleh jendelanya. */
     static GThreadPool *kolam;
@@ -371,6 +427,8 @@ Penulis *penulis_new(const char *nama, const char *sha256, PenulisKabar kabar, g
     Penulis *p = g_new0(Penulis, 1);
     p->ref = 2;
     p->nama = berkas_nama_aman(nama);
+    p->dari = g_strdup(dari ? dari : "");
+    p->ditahan = tinjau_aktif();
     p->sha256 = g_strdup(sha256);
     p->antre = g_async_queue_new_full((GDestroyNotify) g_bytes_unref);
     p->kabar = kabar;
@@ -436,10 +494,7 @@ static void masuk_kabar(TulisKabar apa, guint64 n, const char *teks, gpointer da
         guint64 le = GUINT64_TO_LE(n);
         kirim(m->b, TERIMA, m->id, &le, 8);
     } else if (apa == TULIS_JADI) {
-        char *nama = g_path_get_basename(teks);
-        kirim_json(m->b, SELESAI, m->id, nama, -1);
-        berkas_kabar(teks, m->b->dari);
-        g_free(nama);
+        kirim_json(m->b, SELESAI, m->id, teks, -1);
     } else {
         kirim(m->b, GAGAL, m->id, teks, strlen(teks));
         tsunagu_event("berkas", "state", "gagal", "message", teks, "dari", m->b->dari, NULL);
@@ -471,21 +526,14 @@ static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
         }
     }
     /* Ruang disk dicek di depan supaya kiriman besar tidak gagal di ujung. */
-    char *folder = berkas_folder();
-    GFile *f = g_file_new_for_path(folder);
-    GFileInfo *fs = g_file_query_filesystem_info(f, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, NULL, NULL);
-    guint64 bebas = fs ? g_file_info_get_attribute_uint64(fs, G_FILE_ATTRIBUTE_FILESYSTEM_FREE) : G_MAXUINT64;
-    g_clear_object(&fs);
-    g_object_unref(f);
-    g_free(folder);
-    if (ukuran > 0 && bebas && (guint64) ukuran > bebas) {
+    if (ukuran > 0 && !berkas_muat((guint64) ukuran)) {
         static const char sesak[] = "Ruang penyimpanan laptop tidak cukup";
         kirim(b, GAGAL, id, sesak, sizeof sesak - 1);
     } else {
         Masuk *m = g_new0(Masuk, 1);
         m->b = berkas_ref(b);
         m->id = id;
-        m->p = penulis_new(nama, NULL, masuk_kabar, m, masuk_free);
+        m->p = penulis_new(nama, b->dari, NULL, masuk_kabar, m, masuk_free);
         g_hash_table_insert(b->masuk, GUINT_TO_POINTER(id), m->p);
     }
     g_object_unref(p);

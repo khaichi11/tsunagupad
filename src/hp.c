@@ -160,7 +160,7 @@ void hp_jendela(Hp *hp)
     char *url = g_strdup_printf("http://127.0.0.1:%u/hp.html#%s", hp->app->port, hp->karcis);
     GError *e = NULL;
     int t = 860, l = hp->h > 0 ? CLAMP(t * hp->w / hp->h, 320, 1200) : 420;
-    hp->jendela = jendela_buka(url, "hp", l, t, jendela_selesai, hp, &e);
+    hp->jendela = jendela_buka(url, "hp", l, t, NULL, jendela_selesai, hp, &e);
     if (!hp->jendela) {
         tsunagu_event("error", "message", e->message, NULL);
         g_error_free(e);

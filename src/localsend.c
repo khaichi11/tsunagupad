@@ -659,14 +659,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     g_object_unref(p);
 
     guint n = g_hash_table_size(s->item);
-    char *folder = berkas_folder();
-    GFile *gf = g_file_new_for_path(folder);
-    GFileInfo *fs = g_file_query_filesystem_info(gf, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, NULL, NULL);
-    guint64 bebas = fs ? g_file_info_get_attribute_uint64(fs, G_FILE_ATTRIBUTE_FILESYSTEM_FREE) : G_MAXUINT64;
-    g_clear_object(&fs);
-    g_object_unref(gf);
-    g_free(folder);
-    if (!n || (bebas && total > bebas)) {
+    if (!n || !berkas_muat(total)) {
         if (n)
             tsunagu_event("berkas", "state", "gagal", "message", "Ruang penyimpanan laptop tidak cukup", "dari", s->alias, NULL);
         soup_server_message_set_status(m, n ? SOUP_STATUS_INTERNAL_SERVER_ERROR : SOUP_STATUS_BAD_REQUEST, NULL);
@@ -725,7 +718,6 @@ static void unggah_kabar(TulisKabar apa, guint64 n, const char *teks, gpointer d
     } else if (apa == TULIS_JADI) {
         u->status = SOUP_STATUS_OK;
         u->it->selesai = TRUE;
-        berkas_kabar(teks, s->alias);
         gboolean lengkap = TRUE;
         GHashTableIter it;
         gpointer v;
@@ -811,7 +803,7 @@ static void unggah(Localsend *l, SoupServerMessage *m, GHashTable *q, const char
     s->jalan++;
     u->it = it;
     u->m = m;
-    u->p = penulis_new(it->nama, it->sha256 && strlen(it->sha256) == 64 ? it->sha256 : NULL, unggah_kabar, u, unggah_unref);
+    u->p = penulis_new(it->nama, s->alias, it->sha256 && strlen(it->sha256) == 64 ? it->sha256 : NULL, unggah_kabar, u, unggah_unref);
     g_signal_connect(m, "got-chunk", G_CALLBACK(unggah_isi), u);
     g_signal_connect(m, "disconnected", G_CALLBACK(unggah_putus), u);
     g_signal_connect_data(m, "got-body", G_CALLBACK(unggah_habis), u, unggah_pergi, 0);

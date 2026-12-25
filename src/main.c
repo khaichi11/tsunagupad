@@ -33,6 +33,7 @@
 #include "hp.h"
 #include "jetson.h"
 #include "localsend.h"
+#include "tinjau.h"
 #include "tsunagupad.h"
 #include "kabel.h"
 #ifdef _WIN32
@@ -470,6 +471,8 @@ static void mulai_localsend(App *app)
     }
 }
 
+#define REVIEW_KET "Tahan berkas yang datang sampai ditinjau lewat panel"
+
 /* ---------- perintah ---------- */
 
 #ifndef G_OS_WIN32
@@ -585,7 +588,7 @@ static int cmd_share(int argc, char **argv)
     static ScreenWatch screen_watch;
 #endif
     char *monitor = NULL, *region = NULL, *second = NULL, *cursor = NULL, *web_dir = NULL, *scale = NULL;
-    gboolean no_input = FALSE, reset_token = FALSE, no_files = FALSE;
+    gboolean no_input = FALSE, reset_token = FALSE, no_files = FALSE, review = FALSE;
     app.quality = "lancar";
     app.encoder = "auto";
     app.pen_mode = "auto";
@@ -625,6 +628,7 @@ static int cmd_share(int argc, char **argv)
         { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable,
           "Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin", NULL },
         { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
+        { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
         { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, "Pola uji, bukan layar asli", NULL },
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
@@ -864,6 +868,8 @@ static int cmd_share(int argc, char **argv)
     app.loop = g_main_loop_new(NULL, FALSE);
     if (!server_start(&app, &err))
         return fail(err->message);
+    if (review)
+        tinjau_mulai(&app);
 
     if (!no_files)
         mulai_localsend(&app);
@@ -871,6 +877,7 @@ static int cmd_share(int argc, char **argv)
     Siap siap = { .app = &app };
     siap_hitung(&siap);
     siap_kabari(&siap);
+    tinjau_kabari();
     guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
     g_printerr("Tsunagu-Pad siap. Buka di Safari iPad: %s\n", siap.pertama);
 
@@ -889,6 +896,7 @@ static int cmd_share(int argc, char **argv)
     server_stop(&app);
     share_stop(&app);
     penulis_henti();
+    tinjau_henti();
     input_free(app.input);
     vdisp_close(app.vdisp);
     g_free(app.monitor);
@@ -906,6 +914,7 @@ static int cmd_share(int argc, char **argv)
     server_stop(&app);
     share_stop(&app);
     penulis_henti();
+    tinjau_henti();
     if (screen_watch.dpy)
         XCloseDisplay(screen_watch.dpy);
     input_free(app.input);
@@ -941,7 +950,7 @@ static int cmd_receive(int argc, char **argv)
 #else
     AirplayOpsi airplay = { .nama = "Tsunagu-Pad Ubuntu", .fps = 60 };
 #endif
-    gboolean no_airplay = FALSE, no_window = FALSE, no_files = FALSE, reset_token = FALSE;
+    gboolean no_airplay = FALSE, no_window = FALSE, no_files = FALSE, review = FALSE, reset_token = FALSE;
     char *web_dir = NULL;
 
     GOptionEntry entries[] = {
@@ -954,6 +963,7 @@ static int cmd_receive(int argc, char **argv)
         { "port", 'p', 0, G_OPTION_ARG_INT, &port, "Port untuk HP dan pengiriman berkas (bawaan 8765)", "PORT" },
         { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable, "Abaikan HP dan Jetson yang ditancapkan ke USB", NULL },
         { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
+        { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
         { "no-window", 0, 0, G_OPTION_ARG_NONE, &no_window, "Jangan membuka jendela (untuk uji)", NULL },
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
           "Terima HP dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
@@ -989,6 +999,8 @@ static int cmd_receive(int argc, char **argv)
     app.hp = hp_new(&app, !app.no_cable, !no_window);
     if (!server_start(&app, &err))
         return fail(err->message);
+    if (review)
+        tinjau_mulai(&app);
     if (!no_files)
         mulai_localsend(&app);
     app.jetson = app.no_cable ? NULL : jetson_new(!no_window);
@@ -1019,6 +1031,7 @@ static int cmd_receive(int argc, char **argv)
     Siap siap = { .app = &app };
     siap_hitung(&siap);
     siap_kabari(&siap);
+    tinjau_kabari();
     guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
     g_printerr("Tsunagu-Pad siap. Tancapkan HP atau Jetson, pilih %s di Screen Mirroring iPad, atau buka %s\n",
                airplay.nama, siap.pertama);
@@ -1041,6 +1054,7 @@ static int cmd_receive(int argc, char **argv)
     hp_free(g_steal_pointer(&app.hp));
     server_stop(&app);
     penulis_henti();
+    tinjau_henti();
     g_main_loop_unref(app.loop);
     g_free(siap.urls);
     g_free(siap.pertama);

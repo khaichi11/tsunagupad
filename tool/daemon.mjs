@@ -32,7 +32,7 @@ fs.mkdirSync(path.join(rumah, 'unduhan'));
 fs.writeFileSync(path.join(rumah, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${rumah}/unduhan"\n`);
 
 export const lingkungan = {
-  ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), LOCALAPPDATA: rumah,
+  ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), XDG_DATA_HOME: path.join(rumah, 'data'), LOCALAPPDATA: rumah,
   TSUNAGUPAD_BROWSER: cariPeramban(false) ?? 'tanpa-peramban',   // tidak semua uji membuka jendela
   TSUNAGUPAD_BROWSER_ARGS: `--headless=new --remote-debugging-port=${portJendela}${process.env.CI && !windows ? ' --no-sandbox' : ''}`,
 };
@@ -63,7 +63,7 @@ export function jalankan(program, argumen, tambahan = {}) {
   /* Perintah panel: lewat D-Bus di Linux, lewat stdin di Windows. */
   const panel = (perintah, ...isi) => {
     if (windows) {
-      const kata = { KirimBerkas: 'kirim', Jendela: 'jendela', Jawab: 'izin', JawabKiriman: 'kiriman' }[perintah];
+      const kata = { KirimBerkas: 'kirim', Jendela: 'jendela', Jawab: 'izin', JawabKiriman: 'kiriman', Tinjau: 'tinjau' }[perintah];
       p.stdin.write(`${[kata, ...isi.map((x) => (x === true ? 1 : x === false ? 0 : x))].join(' ')}\n`);
       return;
     }

@@ -241,7 +241,7 @@ void ipad_mulai(Ipad *p)
         tsunagu_event("ipad", "state", "buka", "url", url, NULL);
     } else {
         GError *e = NULL;
-        p->jendela = jendela_buka(url, "ipad", 480, 420, jendela_selesai, p, &e);
+        p->jendela = jendela_buka(url, "ipad", 480, 420, NULL, jendela_selesai, p, &e);
         if (!p->jendela) {
             tsunagu_event("error", "message", e->message, NULL);
             g_error_free(e);

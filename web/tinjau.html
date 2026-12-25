@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="tinjau.css">
+<title>Tsunagu-Pad</title>
+</head>
+<body>
+<main>
+  <nav id="sisi">
+    <ul id="daftar" role="listbox" tabindex="0"></ul>
+    <div class="tombol"><button id="buang-semua"></button><button id="simpan-semua" class="utama"></button></div>
+  </nav>
+  <section id="pratinjau"></section>
+</main>
+<footer id="bilah">
+  <div id="info"><strong id="nama"></strong><span id="ket"></span></div>
+  <ul id="tanda"></ul>
+  <div class="tombol"><button id="buang"></button><button id="simpan" class="utama"></button></div>
+</footer>
+<section id="habis" hidden>
+  <h1 id="habis-judul"></h1>
+  <p id="habis-isi"></p>
+  <div class="tombol"><button id="folder"></button><button id="tutup" class="utama"></button></div>
+</section>
+<output id="kabar" hidden></output>
+<script src="periksa.js"></script>
+<script src="tinjau.js"></script>
+</body>
+</html>

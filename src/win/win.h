@@ -9,6 +9,7 @@
  *   hotspot.c  Mobile Hotspot Windows
  *   service.c  layanan Windows untuk layar login dan sesi berikutnya
  *   setup.c    pembantu pemasang: driver layar virtual, PATH
+ *   lampiran.c pemeriksaan antivirus untuk berkas yang diterima
  *
  * SPDX-License-Identifier: MIT
  */
@@ -65,6 +66,12 @@ gboolean win_run(const char *const *argv, const char *input, char **output, int 
 char *win_quote_args(const char *const *argv);
 wchar_t *win_utf16(const char *utf8);
 char *win_utf8(const wchar_t *utf16);
+
+/* ---------- lampiran.c ---------- */
+
+/* Menandai berkas sebagai unduhan dan memeriksanya dengan antivirus Windows. FALSE bila
+ * Windows menolaknya; berkasnya sudah dihapus. */
+gboolean win_tandai_unduhan(const char *path, GError **error);
 
 /* ---------- display.c ---------- */
 

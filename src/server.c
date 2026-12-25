@@ -38,6 +38,7 @@
 #include "jetson.h"
 #include "kabel.h"
 #include "localsend.h"
+#include "tinjau.h"
 #include "tsunagupad.h"
 
 /* Percobaan kode akses yang salah: setelah AUTH_MAX_FAILS dalam AUTH_WINDOW
@@ -263,7 +264,8 @@ static void auth_succeeded(const char *addr)
 
 /* ---------- HTTP ---------- */
 
-static void security_headers(SoupServerMessage *msg)
+/* blob = TRUE: halaman ini menampilkan berkas yang sudah ia ambil sendiri (web/tinjau.js). */
+static void security_headers(SoupServerMessage *msg, gboolean blob)
 {
     SoupMessageHeaders *h = soup_server_message_get_response_headers(msg);
     const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
@@ -272,10 +274,10 @@ static void security_headers(SoupServerMessage *msg)
     for (const char *p = host; host_ok && *p; p++)
         host_ok = g_ascii_isalnum(*p) || strchr(".-:[]", *p);
     char *csp = g_strdup_printf(
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-        "media-src 'self' blob:; connect-src 'self'%s%s; frame-ancestors 'none'; "
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:%s; "
+        "media-src 'self' blob:; frame-src %s; connect-src 'self'%s%s; frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'; object-src 'none'",
-        host_ok ? " ws://" : "", host_ok ? host : "");
+        blob ? " blob:" : "", blob ? "blob:" : "'none'", host_ok ? " ws://" : "", host_ok ? host : "");
     soup_message_headers_replace(h, "Content-Security-Policy", csp);
     soup_message_headers_replace(h, "X-Content-Type-Options", "nosniff");
     soup_message_headers_replace(h, "X-Frame-Options", "DENY");
@@ -292,7 +294,7 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
     App *app = user_data;
     const char *method = soup_server_message_get_method(msg);
 
-    security_headers(msg);
+    security_headers(msg, g_strcmp0(path, "/tinjau.html") == 0);
     if (!client_allowed(app, msg)) {
         soup_server_message_set_status(msg, SOUP_STATUS_FORBIDDEN, NULL);
         return;
@@ -305,6 +307,14 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
         path = app->hp ? "/pasang.html" : "/index.html";
     if (strstr(path, "..") || strchr(path, '\\') || strchr(path, ':')) {
         soup_server_message_set_status(msg, SOUP_STATUS_FORBIDDEN, NULL);
+        return;
+    }
+
+    if (g_str_has_prefix(path, "/tinjau/")) {
+        if (tinjau_aktif() && dari_mesin_ini(msg) && host_alamat_ip(msg) && origin_ok(msg))
+            tinjau_isi(msg, path + strlen("/tinjau/"), query);
+        else
+            soup_server_message_set_status(msg, SOUP_STATUS_NOT_FOUND, NULL);
         return;
     }
 
@@ -1247,6 +1257,8 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
         jendela_lagi();
     } else if (g_strcmp0(method, "KendaliIpad") == 0) {
         ipad_mulai(izin_app->ipad);
+    } else if (g_strcmp0(method, "Tinjau") == 0) {
+        tinjau_buka();
     } else if (g_strcmp0(method, "KirimBerkas") == 0) {
         const char **daftar;
         g_variant_get(params, "(^a&s)", &daftar);
@@ -1275,6 +1287,7 @@ static const char izin_xml[] =
     "<method name='LupakanSemua'/>"
     "<method name='Jendela'/>"
     "<method name='KendaliIpad'/>"
+    "<method name='Tinjau'/>"
     "<method name='KirimBerkas'><arg type='as' name='path' direction='in'/></method>"
     "<method name='JawabKiriman'><arg type='s' name='id' direction='in'/><arg type='b' name='terima' direction='in'/></method>"
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
@@ -1321,6 +1334,8 @@ static gboolean izin_baris(gpointer data)
         izin_lupakan();
     else if (w[0] && g_str_equal(w[0], "jendela"))
         jendela_lagi();
+    else if (w[0] && g_str_equal(w[0], "tinjau"))
+        tinjau_buka();
     else if (w[0] && g_str_equal(w[0], "kiriman") && w[1] && w[2])
         localsend_jawab(izin_app->localsend, w[1], g_str_equal(w[2], "1"));
     g_strfreev(w);
@@ -1744,6 +1759,15 @@ static void lihat_handler(SoupServer *server, SoupServerMessage *msg, const char
         soup_websocket_connection_close(conn, 4003, "forbidden");
 }
 
+static void tinjau_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
+                           SoupWebsocketConnection *conn, gpointer user_data)
+{
+    if (halaman_sendiri(msg) && tinjau_kode_halaman(g_uri_get_query(soup_server_message_get_uri(msg))))
+        tinjau_halaman(conn);
+    else
+        soup_websocket_connection_close(conn, 4003, "forbidden");
+}
+
 #ifndef G_OS_WIN32
 static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
                          SoupWebsocketConnection *conn, gpointer user_data)
@@ -1847,6 +1871,7 @@ gboolean server_start(App *app, GError **error)
     soup_server_add_websocket_handler(app->server, "/ws", NULL, NULL, ws_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/aliran", NULL, NULL, kabel_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/lihat", NULL, NULL, lihat_handler, app, NULL);
+    soup_server_add_websocket_handler(app->server, "/tahanan", NULL, NULL, tinjau_handler, app, NULL);
 #ifndef G_OS_WIN32
     soup_server_add_websocket_handler(app->server, "/kendali", NULL, NULL, ipad_handler, app, NULL);
 #endif

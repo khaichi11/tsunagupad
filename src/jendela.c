@@ -1,4 +1,4 @@
-/* Jendela tanpa bilah alamat untuk layar HP dan Jetson, memakai Chrome, Chromium,
+/* Jendela tanpa bilah alamat untuk layar HP, Jetson, dan berkas yang ditinjau, memakai Chrome, Chromium,
  * atau Edge yang sudah terpasang (Firefox sebagai cadangan, dengan jendela biasa).
  * Browser sudah punya dekoder video dan gambar yang ringan, dan sama di Linux dan
  * Windows, jadi tidak perlu membawa pustaka tampilan sendiri.
@@ -144,14 +144,14 @@ static void anak(gpointer data)
 }
 #endif
 
-Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi, JendelaTutup tutup, gpointer user,
-                      GError **error)
+Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi, const char *tambahan,
+                      JendelaTutup tutup, gpointer user, GError **error)
 {
     gboolean chromium;
     char *browser = cari_browser(&chromium);
     if (!browser) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                            "Pasang Google Chrome, Chromium, atau Edge untuk menampilkan layarnya.");
+                            "Pasang Google Chrome, Chromium, atau Edge untuk membuka jendelanya.");
         return NULL;
     }
     char *folder = folder_profil(browser, profil);
@@ -172,6 +172,8 @@ Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi
         };
         for (guint i = 0; i < G_N_ELEMENTS(lain); i++)
             g_ptr_array_add(a, g_strdup(lain[i]));
+        if (tambahan)
+            g_ptr_array_add(a, g_strdup(tambahan));
         const char *uji = g_getenv("TSUNAGUPAD_BROWSER_ARGS");
         if (uji) {
             char **t = g_strsplit(uji, " ", -1);

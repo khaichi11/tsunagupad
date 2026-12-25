@@ -31,7 +31,7 @@ TRAY_LIBS     := $(shell $(PKG_CONFIG) --libs glib-2.0 json-glib-1.0) \
                  -liphlpapi -lshell32 -luser32 -lgdi32 -lws2_32 -ladvapi32 -lcomdlg32 -lole32 -luuid
 
 WIN_SRC := src/main.c src/server.c src/share.c src/encoder.c src/playout.c src/qr.c src/crypto.c \
-           src/kabel.c src/hp.c src/berkas.c src/jendela.c src/jetson.c src/localsend.c src/airplay.c src/cari.c \
+           src/kabel.c src/hp.c src/berkas.c src/tinjau.c src/jendela.c src/jetson.c src/localsend.c src/airplay.c src/cari.c \
            $(wildcard src/win/*.c)
 WIN_OBJ := $(WIN_SRC:src/%.c=build/win/%.o)
 comma := ,

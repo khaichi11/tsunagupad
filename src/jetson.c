@@ -242,7 +242,7 @@ static void tampilkan(Jetson *j)
     char *url = g_strdup_printf("http://127.0.0.1:%u/", j->port);
     if (j->pakai_jendela && !j->jendela) {
         GError *e = NULL;
-        j->jendela = jendela_buka(url, "jetson", 1280, 760, ditutup, j, &e);
+        j->jendela = jendela_buka(url, "jetson", 1280, 760, NULL, ditutup, j, &e);
         if (!j->jendela) {
             tsunagu_event("error", "message", e->message, NULL);
             g_error_free(e);

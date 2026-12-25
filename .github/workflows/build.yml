@@ -159,6 +159,9 @@ jobs:
       - name: Uji berkas (LocalSend, disk tersendat, layanan desktop yang bisu)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_berkas.mjs "$PWD/build/tsunagupad"
+      - name: Uji peninjauan berkas (ditahan terpisah, dilihat, baru disimpan)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_tinjau.mjs "$PWD/build/tsunagupad"
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"
@@ -179,7 +182,7 @@ jobs:
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
-          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin adwaita-icon-theme
+          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin adwaita-icon-theme librsvg2-common
           gnome-shell --version
           dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
       - name: Uji Ubuntu ke iPad ujung ke ujung (GNOME Shell tanpa layar, halaman iPad di peramban)
@@ -344,6 +347,12 @@ jobs:
         shell: pwsh
         run: |
           node tool/uji_berkas.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Uji peninjauan berkas (ditahan terpisah, dilihat, baru disimpan)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node tool/uji_tinjau.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
