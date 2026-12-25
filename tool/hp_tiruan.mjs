@@ -49,8 +49,8 @@ function hpBaru(kirimMentah) {
   return hp;
 }
 
-/* Lewat Wi-Fi. */
-export async function hpJaringan(tuju = port) {
+/* Lewat Wi-Fi. tundaKunci: jaringan lambat, kunci perangkat baru datang sesudah sekian ms. */
+export async function hpJaringan(tuju = port, tundaKunci = 0) {
   const ws = new WebSocket(`ws://127.0.0.1:${tuju}/ws`);
   ws.binaryType = 'arraybuffer';
   let kanal = null;
@@ -68,7 +68,7 @@ export async function hpJaringan(tuju = port) {
     const isi = Buffer.from(kanal.openBytes(e.data));
     hp.masuk(isi);
     if (isi[0] === 123 && JSON.parse(isi).type === 'menunggu_izin')
-      hp.kirim('', JSON.stringify({ type: 'daftar', secret: Buffer.from(rahasia).toString('base64') }));
+      setTimeout(() => hp.kirim('', JSON.stringify({ type: 'daftar', secret: Buffer.from(rahasia).toString('base64') })), tundaKunci);
   };
   ws.onclose = (e) => { hp.kodeTutup = e.code; };
   await hp.sampai((m) => m.jenis === '{' && ['welcome', 'menunggu_izin'].includes(m.isi.type), 5000);

@@ -1132,6 +1132,12 @@ static void izin_minta(Client *c)
     g_hash_table_insert(menunggu_izin, g_strdup(c->pid), c);
     c->izin_timeout = g_timeout_add_seconds(IZIN_BATAS_DETIK, izin_habis, c);
     send_simple(c, "menunggu_izin", NULL, NULL);
+}
+
+/* Baru ditanyakan sesudah kunci perangkatnya datang, supaya jawaban yang cepat tidak
+ * mendahuluinya di jaringan yang lambat. */
+static void izin_tanya(Client *c)
+{
     tsunagu_event("izin", "id", c->pid, "nama", c->nama ? c->nama : "", "addr", c->addr, NULL);
 #ifndef G_OS_WIN32
     /* Hanya pemilik nama bus yang memancarkan permintaan, karena jawaban panel
@@ -1145,12 +1151,11 @@ static void izin_minta(Client *c)
 static void izin_jawab(const char *pid, gboolean izinkan)
 {
     Client *c = menunggu_izin ? g_hash_table_lookup(menunggu_izin, pid) : NULL;
-    if (!c)
+    if (!c || !c->punya_rahasia)
         return;
     izin_lepas(c);
-    if (!izinkan || !c->punya_rahasia) {
-        reject(c, izinkan ? "Perangkat belum mengirim kuncinya. Muat ulang halaman." :
-                            "Ditolak di komputer.", 4005, "ditolak");
+    if (!izinkan) {
+        reject(c, "Ditolak di komputer.", 4005, "ditolak");
         tsunagu_event("client", "state", "denied", "addr", c->addr, NULL);
         return;
     }
@@ -1175,9 +1180,10 @@ static void handle_daftar(Client *c, JsonObject *o)
     g_checksum_free(ck);
     char hex[65];
     byte_ke_hex(sidik, 32, hex);
-    if (g_strcmp0(hex, c->pid) == 0) {
+    if (!c->punya_rahasia && g_strcmp0(hex, c->pid) == 0) {
         memcpy(c->rahasia, rahasia, 32);
         c->punya_rahasia = TRUE;
+        izin_tanya(c);
     }
     memset(rahasia, 0, sizeof rahasia);
 }

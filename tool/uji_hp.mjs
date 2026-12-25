@@ -12,8 +12,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bersihkan, izinkan, jalankan, kode, port, portJendela, rumah, web } from './daemon.mjs';
-import { hex, hpJaringan, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
+import { bersihkan, jalankan, kode, port, portJendela, rumah, web } from './daemon.mjs';
+import { hpJaringan, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
 import { bukaPeramban, halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const program = process.argv[2];
@@ -32,7 +32,18 @@ try {
   d = jalankan(program, ['receive', '--no-airplay', '--no-cable', '--no-localsend']);
   const siap = await d.sampai((k) => k.event === 'ready');
   harap('receive siap', siap?.mode === 'terima' && siap.urls?.length > 0, siap?.mode);
-  izinkan(sidik, hex(rahasia));
+
+  /* ---------- izin di jaringan yang lambat ---------- */
+  const baru = await hpJaringan(port, 600);
+  harap('belum ditanyakan sebelum kunci HP datang', baru.pesan.some((m) => m.isi.type === 'menunggu_izin') &&
+    !d.kejadian.some((k) => k.event === 'izin'), d.kejadian);
+  const tanya = await d.sampai((k) => k.event === 'izin');
+  d.panel('Jawab', tanya?.id, true);
+  harap('diizinkan seketika: masuk', tanya?.id === sidik && await baru.sampai((m) => m.isi.type === 'welcome', 5000), baru.kodeTutup);
+  baru.tutup();
+  await d.sampai((k) => k.event === 'hp' && k.state === 'putus');
+  d.kejadian.length = 0;
+
   const halaman = await (await fetch(`http://127.0.0.1:${port}/`)).text();
   harap('halaman pemasangan menyebut nama laptop', halaman.toLowerCase().includes(`data-laptop="${os.hostname().toLowerCase()}"`) && !halaman.includes('@'), halaman.slice(0, 160));
 
