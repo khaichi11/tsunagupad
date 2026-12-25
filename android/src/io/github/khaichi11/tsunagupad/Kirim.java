@@ -79,7 +79,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         Laptop l = Laptop.muat(this);
         if (l == null) {
             if (batasUlang == 0)
-                teks.setText(R.string.kirim_belum);
+                berhenti(getString(R.string.kirim_belum));
             else
                 ulangi(R.string.putus);
             return;
@@ -94,7 +94,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
     /** Berkas yang belum selesai dikirim lagi dari awal; sisa potongannya dibuang laptop. */
     private void ulangi(int pesan) {
         if (SystemClock.elapsedRealtime() >= batasUlang) {
-            teks.setText(pesan);
+            berhenti(getString(pesan));
             return;
         }
         teks.setText(R.string.putus_ulang);
@@ -138,7 +138,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             if (kode == Tautan.TUNGGU_IZIN)
                 teks.setText(R.string.tunggu_izin);
             else if (kode == Tautan.DITOLAK && sebab != null && !sebab.isEmpty())
-                teks.setText(sebab);
+                berhenti(sebab);
             else
                 ulangi(kode == Tautan.TAK_SAMPAI ? R.string.gagal_sambung : R.string.putus);
         });
@@ -216,10 +216,15 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         }, "kirim-berkas").start();
     }
 
-    private void selesai(String pesan) {
-        beres = true;
+    /** Tidak ada lagi yang berjalan; pesannya tinggal sampai jendela ditutup. */
+    private void berhenti(String pesan) {
         teks.setText(pesan);
         bilah.setVisibility(android.view.View.GONE);
+    }
+
+    private void selesai(String pesan) {
+        beres = true;
+        berhenti(pesan);
         teks.postDelayed(this::finish, 2500);
     }
 
