@@ -107,6 +107,9 @@ const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsuna
 
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
+  /* Sesudah boot_completed, penyimpanan dan jaringan HP belum tentu siap. */
+  harap('HP selesai menyala', await sampai(() => coba(`getprop sys.boot_completed | grep -q 1 && ping -c 1 -W 1 10.0.2.2 > /dev/null &&
+    ! content query --uri content://media/external/downloads --projection _id 2>&1 | grep -qE 'Error|Exception' && echo siap`) === 'siap', 90000));
   sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 7; input keyevent KEYCODE_HOME');
   await putar(0);
   coba(`pm uninstall ${PAKET}`);
@@ -161,13 +164,19 @@ try {
   /* ---------- kendali lewat Wi-Fi (varian terpisah) ---------- */
   await pasang('tsunagupad-kontrol.apk');
   await d.sampai((k) => k.event === 'hp' && k.state === 'putus');
-  sh(`settings put secure enabled_accessibility_services ${PAKET}/.Kontrol; settings put secure accessibility_enabled 1`);
+  const nyalakanKontrol = () => sh(`settings delete secure enabled_accessibility_services; settings put secure enabled_accessibility_services ${PAKET}/.Kontrol; settings put secure accessibility_enabled 1`);
+  nyalakanKontrol();
   d.kejadian.length = 0;
   sambungkan();
   const tampil = await setujui() && d.kejadian.find((k) => k.event === 'hp' && k.state === 'tampil');
   harap('perangkat yang pernah diizinkan langsung masuk', tampil && !d.kejadian.some((k) => k.event === 'izin'), d.kejadian);
   j = await halamanTerbuka(portJendela, '/hp.html');
-  await j.sampai('statistik.frame > 0 && keadaan.kontrol', 20000);
+  await j.sampai('statistik.frame > 0 && keadaan.kontrol', 8000);
+  /* Android kadang belum mengenali layanan dari paket yang baru saja dipasang. */
+  for (let i = 0; i < 5 && !await j.nilai('keadaan.kontrol'); i++) {
+    nyalakanKontrol();
+    await j.sampai('keadaan.kontrol', 5000);
+  }
   harap('kendali aktif', await j.nilai('keadaan.kontrol && !keadaan.hid'), await j.nilai('JSON.stringify(keadaan)'));
   for (const [nama, arah] of [['tegak', 0], ['rebah', 1]]) {
     await putar(arah);

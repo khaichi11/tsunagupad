@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import dgram from 'node:dgram';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,8 +41,9 @@ try {
   harap('jawaban tidak dijawab lagi', !await tanya(r));
 
   const kelas = path.join(rumah, 'kelas');
+  fs.mkdirSync(kelas);        // javac 8 tidak membuatnya sendiri
   const java = path.join(sini, '..', 'android', 'src', 'io', 'github', 'khaichi11', 'tsunagupad');
-  const bangun = spawnSync('javac', ['-d', kelas, path.join(java, 'Hubung.java'), path.join(java, 'Kanal.java'), path.join(sini, 'UjiHubung.java')], { encoding: 'utf8' });
+  const bangun = spawnSync('javac', ['-encoding', 'UTF-8', '-d', kelas, path.join(java, 'Hubung.java'), path.join(java, 'Kanal.java'), path.join(sini, 'UjiHubung.java')], { encoding: 'utf8' });
   if (bangun.error) {
     console.log('lewati: javac tidak ada, bagian HP tidak diuji');
   } else {

@@ -110,6 +110,16 @@ try {
   harap('kiriman LocalSend ditanyakan', await sampai('!!t._dialog && t._dialog.state === 0'));
   harap('bisa ditolak', klikDialog('Tolak') === 'Tolak' && await sampai('!t._dialog'));
 
+  /* ---------- Jetson lewat kabel ---------- */
+  const jetson = (state) => js(`t._onLine(t._daemon, 'receive', JSON.stringify({event: 'jetson', state: '${state}'}));
+    return [t.subtitle, t._windowItem.visible, t._windowItem.label.text];`);
+  hp.tutup();
+  await sampai(`t.subtitle === 'Menunggu HP atau iPad…'`);
+  harap('Jetson tampil', jetson('tampil')?.[0] === 'Layar Jetson');
+  const tertutup = jetson('ditutup');
+  harap('jendela Jetson bisa dibuka lagi', tertutup?.[1] && tertutup[2] === 'Tampilkan layar Jetson', tertutup);
+  harap('Jetson dicabut', jetson('dicabut')?.[1] === false);
+
   /* ---------- layar terkunci ---------- */
   js(`Main.extensionManager.disableExtension('${UUID}');`);
   await tunggu(1500);

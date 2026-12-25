@@ -22,6 +22,7 @@ const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
 const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113 };   // enum di tray/tray.c
 
+/* Judul kosong ditulis [NullString]::Value: PowerShell mengubah $null menjadi teks kosong. */
 function powershell(isi) {
   const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -34,7 +35,7 @@ ${isi}`, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 });
   if (r.stderr.trim()) console.error(r.stderr.slice(0, 600));
   return r.stdout.trim();
 }
-const perintah = (nama) => powershell(`[Uji.W]::PostMessageW([Uji.W]::FindWindowW('TsunaguPadTray', $null), 0x111, [IntPtr]${PERINTAH[nama]}, [IntPtr]::Zero)`);
+const perintah = (nama) => powershell(`[Uji.W]::PostMessageW([Uji.W]::FindWindowW('TsunaguPadTray', [NullString]::Value), 0x111, [IntPtr]${PERINTAH[nama]}, [IntPtr]::Zero)`);
 /* Menjawab kotak pesan dengan judul itu: 6 = Ya, 7 = Tidak. */
 const jawab = (judul, tombol) => powershell(`for ($i = 0; $i -lt 100; $i++) {
   $h = [Uji.W]::FindWindowW('#32770', '${judul}')
@@ -80,7 +81,7 @@ try {
   /* ---------- panel ---------- */
   perintah('SHOW_PANEL');
   const ukuran = powershell(`Start-Sleep -Milliseconds 800; $r = New-Object 'int[]' 4
-[void][Uji.W]::GetWindowRect([Uji.W]::FindWindowW('TsunaguPadPanel', $null), $r); "$($r[2] - $r[0])x$($r[3] - $r[1])"`);
+[void][Uji.W]::GetWindowRect([Uji.W]::FindWindowW('TsunaguPadPanel', [NullString]::Value), $r); "$($r[2] - $r[0])x$($r[3] - $r[1])"`);
   const [lebar, tinggi] = ukuran.split('x').map(Number);
   harap('panel digambar', lebar >= 340 && tinggi >= 400, ukuran);
   perintah('COPY');

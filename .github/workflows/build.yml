@@ -127,6 +127,7 @@ jobs:
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice
       - name: Build
+        id: build
         run: make -j"$(nproc)"
       - name: Uji kanal aman (kode akses, enkripsi, anti-replay, batas percobaan)
         run: |
@@ -134,25 +135,33 @@ jobs:
           for i in $(seq 1 60); do grep -q '"ready"' share.log && break; sleep 0.5; done
           node tool/test_channel.mjs 18765 "$HOME/.config/tsunagupad/token"
           kill %1
-      # Uji di bawah ini memakai browser; di runner arm64 tidak ada Chrome.
+      # Setiap uji tetap dijalankan walau uji sebelumnya gagal. Yang memakai browser hanya di
+      # x64; di runner arm64 tidak ada Chrome.
       - name: Uji jalur kabel USB-C (pola uji dan layar X11 sungguhan)
-        if: runner.arch == 'X64'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
           node tool/uji_kabel.mjs "$PWD/build/tsunagupad"
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             node tool/uji_kabel.mjs "$PWD/build/tsunagupad" layar "--warna=#3366cc"
       - name: Uji HP lewat Wi-Fi (gambar, kontrol, berkas, izin)
-        if: runner.arch == 'X64'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_hp.mjs "$PWD/build/tsunagupad"
       - name: Uji HP menemukan laptop yang alamatnya berubah
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"
+      - name: Uji Jetson lewat kabel USB-C (Jetson tiruan)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dbus-run-session -- node tool/uji_jetson.mjs "$PWD/build/tsunagupad"
+      - name: Uji penerima AirPlay dinyalakan lagi bila mati (UxPlay tiruan)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dbus-run-session -- node tool/uji_airplay.mjs "$PWD/build/tsunagupad"
       - name: Uji HP lewat kabel USB (libusb tiruan)
-        if: runner.arch == 'X64'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
           dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
       - name: Uji panel di GNOME Shell tanpa layar
-        if: runner.arch == 'X64'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
           sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin
           gnome-shell --version
@@ -226,6 +235,7 @@ jobs:
       - name: Build dan pemasang
         run: windows/build.sh
       - name: Pasang tanpa tampilan
+        id: pasang
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist/windows/Tsunagu-Pad-*-setup.exe | Select-Object -First 1
@@ -273,6 +283,7 @@ jobs:
           & $exe service status
           Get-NetFirewallRule -DisplayName 'Tsunagu-Pad*' | Format-Table DisplayName, Enabled, Direction
       - name: Uji kanal aman pada program yang terpasang
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           $exe = "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
@@ -288,26 +299,37 @@ jobs:
           Stop-Process -Id $p.Id -Force
           exit $rc
       - name: Uji jalur kabel USB-C pada program yang terpasang
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           node tool/uji_kabel.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji HP lewat Wi-Fi pada program yang terpasang
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           node tool/uji_hp.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji HP menemukan laptop yang alamatnya berubah
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           node tool/uji_cari.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
+      - name: Uji Jetson lewat kabel USB-C (Jetson tiruan)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node tool/uji_jetson.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
       - name: Uji panel di samping jam
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           node tool/uji_tray.mjs "$env:ProgramFiles\Tsunagu-Pad\bin"
           exit $LASTEXITCODE
       - name: Uji layar kedua (monitor virtual disambungkan lalu dilepas)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           $exe = "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
@@ -326,6 +348,7 @@ jobs:
           if (-not $placed) { throw "monitor virtual tidak disambungkan" }
           if (-not ($monitors -match '"virtual":true')) { throw "monitor virtual tidak muncul di daftar monitor" }
       - name: Uji penerima AirPlay (tetap jalan dan bisa ditemukan lewat mDNS)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
         run: |
           $exe = "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
