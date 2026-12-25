@@ -539,6 +539,8 @@ static void terima(Sesi *s, SoupServerMessage *m)
     if (s->teks) {                  /* pesan teks: cukup ke papan klip, tidak ada yang diunggah */
         tsunagu_klip(s->teks);
         soup_server_message_set_status(m, SOUP_STATUS_NO_CONTENT, NULL);
+        /* libsoup menutup sambungan sesudah 204 tanpa memberitahukannya. */
+        soup_message_headers_replace(soup_server_message_get_response_headers(m), "Connection", "close");
         return;
     }
     jawab_terima(s, m);
@@ -1169,6 +1171,23 @@ static GSocket *buka_udp(GError **error)
     return s;
 }
 
+/* Antrean bawaan GLib hanya 10 sambungan. Windows langsung menolak yang tidak kebagian tempat,
+ * padahal pengirim boleh mengunggah semua berkasnya sekaligus. */
+static gboolean dengarkan(SoupServer *server, guint16 port, GError **error)
+{
+    GInetAddress *mana = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
+    GSocketAddress *a = g_inet_socket_address_new(mana, port);
+    GSocket *s = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_DEFAULT, error);
+    if (s)
+        g_socket_set_listen_backlog(s, 128);
+    gboolean ok = s && g_socket_bind(s, a, TRUE, error) && g_socket_listen(s, error)
+        && soup_server_listen_socket(server, s, SOUP_SERVER_LISTEN_HTTPS, error);
+    g_clear_object(&s);
+    g_object_unref(a);
+    g_object_unref(mana);
+    return ok;
+}
+
 Localsend *localsend_new(App *app, GError **error)
 {
     GTlsCertificate *cert = sertifikat(error);
@@ -1193,8 +1212,8 @@ Localsend *localsend_new(App *app, GError **error)
     soup_server_add_handler(l->server, NULL, permintaan, l, NULL);
     /* Port 53317 bisa sedang dipakai aplikasi LocalSend di laptop ini sendiri. */
     l->port = PORT;
-    if (!soup_server_listen_all(l->server, PORT, SOUP_SERVER_LISTEN_HTTPS | SOUP_SERVER_LISTEN_IPV4_ONLY, NULL)) {
-        if (!soup_server_listen_all(l->server, 0, SOUP_SERVER_LISTEN_HTTPS | SOUP_SERVER_LISTEN_IPV4_ONLY, error)) {
+    if (!dengarkan(l->server, PORT, NULL)) {
+        if (!dengarkan(l->server, 0, error)) {
             localsend_free(l);
             return NULL;
         }

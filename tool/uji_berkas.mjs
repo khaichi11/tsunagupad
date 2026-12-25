@@ -80,7 +80,7 @@ try {
     r.jawaban = new Promise((ok) => {
       r.on('error', (e) => ok({ kode: 0, isi: e.message })).on('response', (j) => {
         const bagian = [];
-        j.on('data', (b) => bagian.push(b)).on('end', () => ok({ kode: j.statusCode, isi: Buffer.concat(bagian).toString() }));
+        j.on('data', (b) => bagian.push(b)).on('end', () => ok({ kode: j.statusCode, isi: Buffer.concat(bagian).toString(), sambungan: j.headers.connection }));
       });
     });
     if (ukuran === tubuh.length) r.end(tubuh); else r.write(tubuh);
@@ -156,6 +156,27 @@ try {
   disk(0);
   harap('potongan dari kiriman yang ditinggalkan dibuang', await sampai(() => !potongan().length, 5000), potongan());
 
+  const catatan = await minta('prepare-upload', Buffer.from(JSON.stringify({ info: saya(jari),
+    files: { t: { id: 't', fileName: 'x.txt', size: 4, fileType: 'text/plain', preview: 'halo' } } })));
+  harap('pesan teks diterima, dan sambungan yang ditutup sesudahnya diberitahukan', catatan.kode === 204 && catatan.sambungan === 'close', catatan);
+
+  /* Antivirus di Windows bisa masih membuka berkas yang baru ditulis, dan selama itu namanya
+   * tidak bisa diganti. */
+  if (!linux) {
+    const dibuka = { nama: 'dibuka.jpg', isi: randomBytes(50000) };
+    sesi = JSON.parse((await tawarkan([dibuka])).isi);
+    const r = buka(alamat(sesi), dibuka.isi.subarray(0, 20000), dibuka.isi.length);
+    await sampai(() => potongan().length === 1, 5000);
+    const lainnya = spawn('powershell', ['-NoProfile', '-Command',
+      `$f = [IO.File]::Open('${path.join(unduhan, potongan()[0])}', 'Open', 'Read', 'ReadWrite'); 'dibuka'; Start-Sleep -Milliseconds 800; $f.Close()`],
+    { stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise((ok) => { lainnya.stdout.once('data', ok); lainnya.once('exit', ok); });
+    const t = Date.now();
+    r.end(dibuka.isi.subarray(20000));
+    const k = await r.jawaban, ms = Date.now() - t;
+    harap('berkas yang masih dibuka program lain tetap tersimpan', k.kode === 200 && ms > 300 && utuh(await masuk('dibuka.jpg'), dibuka.isi), `${k.kode} sesudah ${ms} ms ${k.isi}`);
+  }
+
   /* ---------- banyak berkas sekaligus, namanya sama semua ---------- */
   disk(20);
   const album = Array.from({ length: 60 }, () => ({ nama: 'IMG_0001.jpg', isi: randomBytes(30000) }));
@@ -163,7 +184,7 @@ try {
   const kodeAlbum = await Promise.all(album.map((b, i) => minta(alamat(sesi, i), b.isi)));
   const tersimpan = new Set(fs.readdirSync(unduhan).filter((n) => n.startsWith('IMG_0001')).map((n) => sha(fs.readFileSync(path.join(unduhan, n)))));
   harap('60 foto bernama sama tersimpan semua', kodeAlbum.every((k) => k.kode === 200) && album.every((b) => tersimpan.has(sha(b.isi))),
-    `${tersimpan.size} tersimpan, ${kodeAlbum.filter((k) => k.kode !== 200).length} gagal`);
+    `${tersimpan.size} tersimpan, gagal: ${JSON.stringify(kodeAlbum.filter((k) => k.kode !== 200).map((k) => `${k.kode} ${k.isi}`).slice(0, 3))}`);
 
   disk(0);
 

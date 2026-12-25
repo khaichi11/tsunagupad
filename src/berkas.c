@@ -183,10 +183,23 @@ static char *simpan(const char *sementara, const char *folder, const char *nama,
     /* Dua berkas bernama sama yang selesai bersamaan tidak boleh memilih tempat yang sama:
      * g_file_move() memeriksa tujuannya dulu, baru memindahkan. */
     static GMutex giliran;
-    g_mutex_lock(&giliran);
-    char *path = cari_tempat(sementara, folder, nama, error);
-    g_mutex_unlock(&giliran);
-    return path;
+    for (int i = 0;; i++) {
+        GError *e = NULL;
+        g_mutex_lock(&giliran);
+        char *path = cari_tempat(sementara, folder, nama, &e);
+        g_mutex_unlock(&giliran);
+#ifdef G_OS_WIN32
+        /* Antivirus dan pengindeks bisa masih memegang berkas yang baru ditutup. */
+        if (i < 5 && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED)) {
+            g_error_free(e);
+            g_usleep(100000 << i);
+            continue;
+        }
+#endif
+        if (e)
+            g_propagate_error(error, e);
+        return path;
+    }
 }
 
 void berkas_kabar(const char *path, const char *dari)
