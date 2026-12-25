@@ -153,6 +153,9 @@ jobs:
       - name: Uji HP lewat Wi-Fi (gambar, kontrol, berkas, izin)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_hp.mjs "$PWD/build/tsunagupad"
+      - name: Uji sambungan yang hilang tanpa kabar (HP, halaman iPad, presentasi)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_putus.mjs "$PWD/build/tsunagupad"
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"
@@ -321,6 +324,12 @@ jobs:
         shell: pwsh
         run: |
           node tool/uji_hp.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Uji sambungan yang hilang tanpa kabar (HP, halaman iPad, presentasi)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node tool/uji_putus.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}

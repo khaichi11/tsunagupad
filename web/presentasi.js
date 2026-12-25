@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-21';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-22';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 /* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
@@ -451,6 +451,7 @@ function connect() {
   if (ws) { ws.onclose = null; ws.close(); }
   tutupPeer();
   siap = false;
+  mulaiSambung = Date.now();
   $('titik').classList.remove('ok');
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   sock.binaryType = 'arraybuffer';
@@ -605,8 +606,14 @@ function kirimTombol(kode, urut) {
 
 /* Detak: bila laptop tidak menjawab beberapa detik, sambungan dianggap putus. */
 let pongTerakhir = 0;
+let mulaiSambung = 0;
 setInterval(() => {
-  if (document.visibilityState !== 'visible' || !siap) return;
+  if (document.visibilityState !== 'visible') return;
+  if (!siap) {
+    /* Percobaan yang menggantung karena Wi-Fi belum kembali; menunggu izin tidak diganggu. */
+    if (ws && !kanal && Date.now() - mulaiSambung > 6000) connect();
+    return;
+  }
   if (Date.now() - pongTerakhir > 5000) { connect(); return; }
   send({ type: 'ping', t: performance.now() });
 }, 1500);

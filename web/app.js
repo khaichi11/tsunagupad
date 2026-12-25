@@ -221,6 +221,7 @@ function connect() {
   }
   closePeer();
   showKey('connecting', { spinner: true });
+  denyut.kabar();
 
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   sock.binaryType = 'arraybuffer';
@@ -230,6 +231,7 @@ function connect() {
   let lastError = null;
   sock.onmessage = (ev) => {
     if (ws !== sock) return;
+    denyut.kabar();
     if (typeof ev.data === 'string') {
       /* Sebelum login hanya ada dua pesan teks: tantangan dan pesan galat. */
       let msg;
@@ -260,6 +262,7 @@ function connect() {
     if (msg.type === 'menunggu_izin') {
       /* Perangkat baru: kirim kuncinya, lalu tunggu izin di layar komputer. */
       sock.send(channel.seal(TsunaguSecure.pesanDaftar()));
+      denyut.henti();
       showKey('waiting_approval', { spinner: true });
       return;
     }
@@ -274,6 +277,7 @@ function connect() {
     ws = null;
     channel = null;
     ready = false;
+    denyut.henti();
     berkas.putus();
     closePeer();
     if (ev.code === 4001) {
@@ -347,8 +351,14 @@ async function acceptOffer(sdp) {
       send({ type: 'ice', candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
     }
   };
+  let pernah = false;
   peer.onconnectionstatechange = () => {
-    if (pc === peer && peer.connectionState === 'failed') showKey('ice_failed', { button: 'retry' });
+    if (pc !== peer) return;
+    if (peer.connectionState === 'connected') pernah = true;
+    if (peer.connectionState !== 'failed') return;
+    /* Tadinya bisa, jadi jaringannya yang sempat hilang: cukup diulang. */
+    if (pernah) connect();
+    else showKey('ice_failed', { button: 'retry' });
   };
 
   await peer.setRemoteDescription({ type: 'offer', sdp });
@@ -440,7 +450,7 @@ async function pollStats() {
 }
 
 setInterval(() => { pollStats().catch(() => {}); }, 1000);
-setInterval(() => send({ type: 'ping', t: performance.now() }), 2000);
+const denyut = new TsunaguDenyut((t) => send({ type: 'ping', t }), connect);
 
 /* ---------- koordinat ---------- */
 

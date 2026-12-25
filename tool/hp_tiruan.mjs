@@ -50,8 +50,8 @@ function hpBaru(kirimMentah) {
 }
 
 /* Lewat Wi-Fi. */
-export async function hpJaringan() {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+export async function hpJaringan(tuju = port) {
+  const ws = new WebSocket(`ws://127.0.0.1:${tuju}/ws`);
   ws.binaryType = 'arraybuffer';
   let kanal = null;
   const hp = hpBaru((b) => ws.send(kanal.sealBytes(new Uint8Array(b))));
@@ -153,6 +153,13 @@ export function terimaBerkas(hp) {
       }
     };
   });
+}
+
+/* HP baru sempat mengirim sepotong berkas. */
+export async function kirimSebagian(hp, id, nama, isi) {
+  hp.kirim('F', Buffer.concat([kepalaF(1, id), Buffer.from(JSON.stringify({ nama, ukuran: isi.length * 9 }))]));
+  await hp.sampai((m) => m.jenis === 'F' && m.isi[0] === 4 && m.isi.readUInt32LE(1) === id);
+  hp.kirim('F', Buffer.concat([kepalaF(2, id), isi]));
 }
 
 /* HP mengirim satu berkas, menunggu laporan laptop seperti aplikasinya. */

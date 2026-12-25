@@ -5,6 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -83,6 +84,46 @@ export function jalankan(program, argumen, tambahan = {}) {
     return windows ? 0 : p.exitCode ?? p.signalCode;
   };
   return { p, kejadian, sampai, panel, berhenti };
+}
+
+/* Perantara di depan daemon, supaya uji bisa memutus sambungan atau membekukannya tanpa
+ * kabar seperti Wi-Fi yang hilang. sesudah(n, f): f dipanggil saat n byte lewat ke daemon. */
+export async function perantara() {
+  const jalan = new Set(), semua = new Set();
+  let sisa = Infinity, lalu = null, mati = false;
+  const s = net.createServer((a) => {
+    if (mati) {     // tersambung, tetapi tidak pernah dijawab
+      semua.add([a, a]);
+      a.on('error', () => {}).pause();
+      return;
+    }
+    const b = net.connect(port, '127.0.0.1');
+    const p = [a, b];
+    jalan.add(p);
+    semua.add(p);
+    const tutup = () => { jalan.delete(p); semua.delete(p); a.destroy(); b.destroy(); };
+    for (const x of p) x.setNoDelay(true).on('error', tutup).on('close', tutup);
+    a.pipe(b);
+    b.pipe(a);
+    a.on('data', (d) => {
+      sisa -= d.length;
+      if (sisa <= 0) { sisa = Infinity; lalu(); }
+    });
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  return {
+    port: s.address().port,
+    sesudah(n, f) { sisa = n; lalu = f; },
+    putuskan() { for (const [a, b] of [...jalan]) { a.destroy(); b.destroy(); } },
+    /* selamanya untuk sambungan yang sudah ada; yang baru dijawab lagi sesudah pulih() */
+    bekukan(baruJuga = false) {
+      mati = baruJuga;
+      for (const p of jalan) for (const x of p) { x.unpipe(); x.pause(); }
+      jalan.clear();
+    },
+    pulih() { mati = false; },
+    tutup() { for (const [a, b] of [...semua]) { a.destroy(); b.destroy(); } s.close(); },
+  };
 }
 
 export const kode = () => fs.readFileSync(path.join(setelan, 'token'), 'utf8').trim();

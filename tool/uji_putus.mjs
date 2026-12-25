@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+/* Uji sambungan yang hilang tanpa kabar: Wi-Fi mati, laptop tidur, HP dibawa pergi.
+ * Kedua sisi harus sadar sendiri, lalu halamannya tersambung lagi tanpa disentuh.
+ *
+ *   node tool/uji_putus.mjs PROGRAM
+ *
+ * Di Linux jalankan di dalam dbus-run-session.
+ * SPDX-License-Identifier: MIT
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { bersihkan, izinkan, jalankan, kode, perantara, rumah } from './daemon.mjs';
+import { hex, hpJaringan, kirimSebagian, rahasia, sidik } from './hp_tiruan.mjs';
+import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
+
+const program = process.argv[2];
+const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+const peramban = await bukaPeramban();
+const jalur = [];
+const perantaraBaru = async () => { const p = await perantara(); jalur.push(p); return p; };
+let d = null;
+try {
+  d = jalankan(program, ['receive', '--no-airplay', '--no-cable', '--no-localsend', '--no-window']);
+  await d.sampai((k) => k.event === 'ready');
+  izinkan(sidik, hex(rahasia));
+
+  /* HP dibawa pergi di tengah kiriman: sambungannya tidak pernah ditutup dari sana. */
+  const hpHilang = async () => {
+    const lewat = await perantaraBaru();
+    const hp = await hpJaringan(lewat.port);
+    hp.info(false);
+    await kirimSebagian(hp, 9, 'separuh.bin', randomBytes(60000));
+    await tunggu(500);
+    lewat.bekukan();
+    const mulai = Date.now();
+    const putus = await d.sampai((k) => k.event === 'hp' && k.state === 'putus', 30000);
+    const ms = Date.now() - mulai;
+    harap('HP yang hilang diketahui dalam 10 sampai 25 detik', putus && ms > 10000 && ms < 25000, ms);
+  };
+
+  /* Wi-Fi hilang 12 detik di tengah unggahan: sambungan baru pun belum dijawab. */
+  const unggahan = async () => {
+    const lewat = await perantaraBaru();
+    const p = await peramban.halaman(`http://127.0.0.1:${lewat.port}/#k=${kode()}`, AWAL);
+    harap('halaman berkas tersambung', await p.sampai('siap'), await p.nilai('$("status").textContent'));
+    const isi = randomBytes(6 * 1024 * 1024 + 5);
+    const asal = path.join(rumah, 'liburan.bin');
+    fs.writeFileSync(asal, isi);
+    let beku = 0;
+    lewat.sesudah(2 * 1024 * 1024, () => {
+      beku = Date.now();
+      lewat.bekukan(true);
+      setTimeout(() => lewat.pulih(), 12000);
+    });
+    await p.kirim('DOM.enable');
+    const { result: akar } = await p.kirim('DOM.getDocument');
+    const { result: pilih } = await p.kirim('DOM.querySelector', { nodeId: akar.root.nodeId, selector: '#pilih' });
+    await p.kirim('DOM.setFileInputFiles', { nodeId: pilih.nodeId, files: [asal] });
+    const masuk = await d.sampai((k) => k.event === 'berkas' && k.state === 'diterima', 40000);
+    harap('unggahan yang terputus dilanjutkan sendiri dan sampai utuh', beku && masuk && sha(fs.readFileSync(masuk.path)) === sha(isi),
+      `${Date.now() - beku} ms, ${await p.nilai('$("status").textContent')}`);
+    harap('tidak ada galat di halaman berkas', p.catatan.length === 0, p.catatan);
+    return { p, folder: path.dirname(masuk.path) };
+  };
+
+  const [{ p, folder }] = await Promise.all([unggahan(), hpHilang()]);
+  const sebagian = () => fs.readdirSync(folder).filter((n) => n.endsWith('.part'));
+  for (let i = 0; i < 100 && sebagian().length; i++) await tunggu(100);
+  harap('potongan berkas yang tidak selesai dibuang', sebagian().length === 0, sebagian());
+  await p.tutup();
+  harap('receive berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
+
+  d = jalankan(program, ['share', '--test-source', '--encoder', 'cpu', '--no-input', '--no-localsend']);
+  await d.sampai((k) => k.event === 'ready');
+  const kembali = async (nama, alamat, tampil) => {
+    const lewat = await perantaraBaru();
+    const h = await peramban.halaman(`http://127.0.0.1:${lewat.port}/${alamat}#k=${kode()}`, AWAL);
+    harap(`${nama} tersambung`, await h.sampai(tampil, 20000), await h.nilai('document.body.innerText.slice(0, 200)'));
+    d.kejadian.length = 0;
+    const mulai = Date.now();
+    lewat.bekukan();
+    const lagi = await d.sampai((k) => k.event === 'client' && k.state === 'connected', 20000);
+    harap(`${nama} tersambung lagi sendiri`, lagi && await h.sampai(tampil, 10000), `${Date.now() - mulai} ms`);
+    harap(`tidak ada galat di ${nama}`, h.catatan.length === 0, h.catatan);
+    await h.tutup();
+  };
+  await kembali('layar iPad', '', 'ready && kabel && kabel.hidup && kabel.frame > 3 && overlay.hidden');
+  await kembali('mode presentasi', 'presentasi.html', 'siap && $("titik").classList.contains("ok")');
+  harap('share berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
+} catch (e) {
+  harap(`terhenti: ${e.stack}`, false);
+} finally {
+  await peramban.tutup();
+  for (const x of jalur) x.tutup();
+  await d?.berhenti();
+}
+await bersihkan();
+process.exit(lulus() ? 0 : 1);

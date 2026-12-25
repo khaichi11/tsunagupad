@@ -94,15 +94,21 @@ let ws = null, kanal = null, siap = false, ulang = 0;
 const berkas = new TsunaguBerkas.Berkas((p) => { if (siap) ws.send(kanal.sealBytes(p)); },
   TsunaguBerkas.daftar($('daftar'), () => STRINGS[lang]));
 
+const denyut = new TsunaguDenyut((t) => { if (siap) ws.send(kanal.seal({ type: 'ping', t })); },
+  () => { const s = ws; s.close(); s.onclose({ code: 0 }); });
+
 function sambung() {
   clearTimeout(ulang);
   if (ws) return;
   if (!kode) { tampil('kode'); return; }
   tampil('sambung');
+  denyut.kabar();
   const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   s.binaryType = 'arraybuffer';
   ws = s;
   s.onmessage = (e) => {
+    if (ws !== s) return;
+    denyut.kabar();
     if (typeof e.data === 'string') {
       const m = JSON.parse(e.data);
       if (m.type === 'challenge' && !kanal) {
@@ -118,6 +124,7 @@ function sambung() {
     const m = JSON.parse(new TextDecoder().decode(d));
     if (m.type === 'menunggu_izin') {
       s.send(kanal.seal(TsunaguSecure.pesanDaftar()));
+      denyut.henti();
       tampil('izin');
     } else if (m.type === 'welcome') {
       siap = true;
@@ -126,8 +133,10 @@ function sambung() {
     }
   };
   s.onclose = (e) => {
+    if (ws !== s) return;
     ws = kanal = null;
     siap = false;
+    denyut.henti();
     berkas.putus();
     const berhenti = { 4001: 'kode', 4003: 'alamat', 4004: 'terkunci', 4005: 'ditolak_laptop' }[e.code];
     tampil(berhenti || 'putus');

@@ -69,6 +69,9 @@ struct _Client {
     guint tombol_ke;
     gint64 klik_terakhir;    /* klik mouse terakhir dari mode presentasi (ms) */
     guint auth_timeout;
+    GSocket *soket;
+    guint hidup_timer;
+    guint diam;              /* denyut berturut-turut tanpa kabar apa pun dari sana */
     gboolean usb;            /* datang lewat kabel USB-C yang ditancapkan ke mesin ini */
     gboolean bisa_kabel;     /* sambungannya cukup lega untuk jalur kabel */
     gboolean kabel;          /* halaman memilih jalur kabel */
@@ -101,7 +104,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-21"
+#define VERSI_WEB_PRESENTASI "presentasi-22"
 
 static char *contekan_path(const char *name)
 {
@@ -471,6 +474,9 @@ static void client_free(Client *c)
     berkas_free(c->berkas);
     if (c->auth_timeout)
         g_source_remove(c->auth_timeout);
+    if (c->hidup_timer)
+        g_source_remove(c->hidup_timer);
+    g_clear_object(&c->soket);
     g_free(c->nama);
     memset(c->rahasia, 0, sizeof c->rahasia);
     g_signal_handlers_disconnect_by_data(c->conn, c);
@@ -1519,6 +1525,18 @@ static void handle_message(Client *c, JsonObject *o)
             handle_daftar(c, o);
         return;
     }
+    if (g_str_equal(type, "ping")) {
+        JsonBuilder *b = json_builder_new();
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "type");
+        json_builder_add_string_value(b, "pong");
+        json_builder_set_member_name(b, "t");
+        json_builder_add_double_value(b, json_object_get_double_member_with_default(o, "t", 0));
+        json_builder_end_object(b);
+        send_builder(c, b);
+        g_object_unref(b);
+        return;
+    }
     if (app->client != c)
         return;
 
@@ -1546,16 +1564,6 @@ static void handle_message(Client *c, JsonObject *o)
         save_gambar(o);
     } else if (g_str_equal(type, "keyframe")) {
         share_keyframe(app);
-    } else if (g_str_equal(type, "ping")) {
-        JsonBuilder *b = json_builder_new();
-        json_builder_begin_object(b);
-        json_builder_set_member_name(b, "type");
-        json_builder_add_string_value(b, "pong");
-        json_builder_set_member_name(b, "t");
-        json_builder_add_double_value(b, json_object_get_double_member_with_default(o, "t", 0));
-        json_builder_end_object(b);
-        send_builder(c, b);
-        g_object_unref(b);
     } else if (g_str_equal(type, "stats")) {
         char *fps = g_strdup_printf("%.0f", json_object_get_double_member_with_default(o, "fps", 0));
         char *delay = g_strdup_printf("%.0f", json_object_get_double_member_with_default(o, "delay", 0));
@@ -1591,6 +1599,7 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
     gsize len;
     const guint8 *data = g_bytes_get_data(bytes, &len);
     JsonParser *parser = json_parser_new_immutable();
+    c->diam = 0;
 
     if (!c->authed) {
         /* Sebelum lolos hanya satu pesan teks yang berarti: jawaban tantangan. */
@@ -1714,6 +1723,28 @@ static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char 
 }
 #endif
 
+/* Perangkat yang hilang begitu saja (Wi-Fi mati, dibawa pergi, baterai habis) tidak pernah
+ * menutup sambungannya, dan TCP baru menyerah sesudah belasan menit. Yang dihitung denyut
+ * yang tidak dibalas, bukan jam, supaya laptop yang baru bangun dari tidur tidak keliru. */
+#define DENYUT_DETIK 5
+#define DENYUT_BATAS 4
+
+static void on_pong(SoupWebsocketConnection *conn, GBytes *isi, gpointer user_data)
+{
+    ((Client *) user_data)->diam = 0;
+}
+
+static gboolean periksa_hidup(gpointer user_data)
+{
+    Client *c = user_data;
+    if (++c->diam < DENYUT_BATAS)
+        return G_SOURCE_CONTINUE;
+    c->hidup_timer = 0;
+    /* Pesan penutup tidak akan sampai; memutus soketnya memicu on_closed. */
+    g_socket_shutdown(c->soket, TRUE, TRUE, NULL);
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean auth_expired(gpointer user_data)
 {
     Client *c = user_data;
@@ -1729,7 +1760,9 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
     Client *c = g_new0(Client, 1);
     c->app = app;
     c->conn = g_object_ref(conn);
-    c->addr = g_strdup(soup_server_message_get_remote_host(msg));
+    /* Kosong bila yang menyambung sudah pergi sebelum sempat dilayani. */
+    const char *alamat = soup_server_message_get_remote_host(msg);
+    c->addr = g_strdup(alamat ? alamat : "?");
 
     g_signal_connect(conn, "message", G_CALLBACK(on_message), c);
     g_signal_connect(conn, "closed", G_CALLBACK(on_closed), c);
@@ -1750,11 +1783,15 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 
     /* Matikan algoritma Nagle: event Pencil harus langsung terkirim. */
     GSocket *sock = soup_server_message_get_socket(msg);
-    if (sock)
+    if (sock) {
         g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
+        c->soket = g_object_ref(sock);
+        g_signal_connect(conn, "pong", G_CALLBACK(on_pong), c);
+        c->hidup_timer = g_timeout_add_seconds(DENYUT_DETIK, periksa_hidup, c);
+    }
 
     soup_websocket_connection_set_max_incoming_payload_size(conn, MAX_MESSAGE);
-    soup_websocket_connection_set_keepalive_interval(conn, 5);
+    soup_websocket_connection_set_keepalive_interval(conn, DENYUT_DETIK);
     c->auth_timeout = g_timeout_add_seconds(15, auth_expired, c);
 
     char *nonce = g_base64_encode(c->server_nonce, sizeof c->server_nonce);
