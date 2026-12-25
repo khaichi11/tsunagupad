@@ -1332,6 +1332,8 @@ static gboolean izin_baris(gpointer data)
         izin_lupakan();
     else if (w[0] && g_str_equal(w[0], "jendela"))
         jendela_lagi();
+    else if (w[0] && g_str_equal(w[0], "ipad"))
+        ipad_mulai(izin_app->ipad);
     else if (w[0] && g_str_equal(w[0], "tinjau"))
         tinjau_buka();
     else if (w[0] && g_str_equal(w[0], "kiriman") && w[1] && w[2])

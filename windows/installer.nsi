@@ -140,6 +140,8 @@ LangString ShortcutUninstall ${LANG_INDONESIAN} "Hapus Tsunagu-Pad"
   Pop $0
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM uxplay.exe'
   Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM tsunagupad-bluetooth.exe'
+  Pop $0
 !macroend
 
 Section "$(SecCoreName)" SecCore

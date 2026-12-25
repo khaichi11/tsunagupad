@@ -688,6 +688,11 @@ void bthid_jawab(Bthid *b, gboolean cocok)
         b->kabar(cocok ? BTHID_MULAI : BTHID_MENUNGGU, cocok ? "" : NAMA_IKLAN, b->user);
 }
 
+const char *bthid_nama(void)
+{
+    return NAMA_IKLAN;
+}
+
 const char *bthid_alias(Bthid *b)
 {
     return b && b->alias ? b->alias : "";

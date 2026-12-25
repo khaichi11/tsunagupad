@@ -202,6 +202,8 @@ kali 800 titik; `1.5` membuat tulisan lebih besar dengan ruang dua pertiganya;
 muat, beri layar yang lebih luas (`--second 1640x1024`), bukan skala yang lebih
 besar.
 
+<a id="ipad"></a>
+
 ### Tampilkan dan kendalikan layar iPad
 
 1. Pilih mode **HP/iPad ke Ubuntu** lalu ketuk tombolnya.
@@ -211,9 +213,10 @@ besar.
 Layar iPad terbuka di jendela sendiri. Untuk mengendalikannya dari jendela itu:
 
 1. Klik **Kendalikan iPad** di bilah bawahnya.
-2. Di iPad, buka Pengaturan, Bluetooth, lalu ketuk **Tsunagu-Pad**, bukan yang
-   bernama laptop Anda. Cocokkan kodenya. Cukup sekali; berikutnya iPad
-   menyambung sendiri.
+2. Di iPad, buka Pengaturan, Bluetooth, lalu ketuk nama yang ditulis jendela itu:
+   di Ubuntu **Tsunagu-Pad**, bukan yang bernama laptop Anda; di Windows nama
+   komputernya sendiri. Cocokkan kodenya; Windows menanyakannya lewat notifikasi.
+   Cukup sekali; berikutnya iPad menyambung sendiri.
 3. Klik gambarnya. Ada dua cara, dipilih di bilah bawah:
 
 | Cara | Yang terjadi | Setelan di iPad |
@@ -227,9 +230,15 @@ Beranda.
 AirPlay hanya membawa gambar dan suara, dan iPadOS tidak membuka jalan lain untuk
 mengendalikannya. Karena itu laptop ini menjadi mouse, keyboard, dan layar sentuh
 Bluetooth, yang hidup hanya selama jendela itu memakainya. Kendalinya sudah
-diperiksa dengan BlueZ dan pembaca HID Android, tetapi belum di iPad sungguhan.
+diperiksa dengan iPad tiruan di sistem Bluetooth Ubuntu yang asli, dengan pembaca
+HID Android, dan di Windows dengan radio tiruan, tetapi belum di iPad sungguhan.
 Bila browser di komputer ini tidak bisa menampilkan gambarnya, layarnya tampil di
 jendela UxPlay sendiri, tanpa kendali.
+
+Di Windows, komputernya kadang muncul dua kali di daftar iPad; sambungkan
+keduanya. Komputernya perlu radio Bluetooth yang bisa berperan sebagai aksesori,
+seperti kebanyakan radio bawaan laptop; bila tidak bisa, tombol **Kendalikan
+iPad** tidak ditampilkan.
 
 <a id="hp"></a>
 
@@ -437,7 +446,7 @@ Windows 11, 64-bit. Setiap fitur versi Ubuntu punya padanannya di Windows:
 | HP Android lewat mode aksesori USB | HP Android lewat *tethering* USB atau Wi-Fi |
 | Jetson lewat kabel USB-C | Sama |
 | `tsunagupad send` | **Kirim ke** di File Explorer |
-| Kendali iPad lewat Bluetooth | Belum ada; layarnya tampil di jendela yang sama |
+| Kendali iPad lewat Bluetooth, melalui BlueZ | Jendela dan dua caranya sama, melalui API Bluetooth milik Windows sendiri; tidak ada driver yang ditambahkan |
 | `tsunagupad-login-setup`, service systemd pengguna | Layanan Tsunagu-Pad: layar login dan sesi berikutnya di iPad |
 | Aturan UFW | Aturan Windows Firewall untuk subnet lokal dan Tailscale saja |
 
@@ -519,6 +528,8 @@ dipakai Tsunagu-Pad.
 - **AirPlay.** Pilih *HP/iPad ke Windows*, lalu di iPad buka Pusat Kontrol,
   Pencerminan Layar, dan pilih **Tsunagu-Pad Windows**. Selama hotspot
   menyala, penerimanya diumumkan di hotspot, tempat iPad tersambung.
+- **Kendalikan iPad.** Klik **Kendalikan iPad** di jendela layarnya atau di
+  panel, lalu sambungkan sekali seperti [di atas](#ipad).
 - **Jaringan kampus.** eduroam dan jaringan sejenis memisahkan perangkat satu
   sama lain, jadi iPad tidak bisa menyambung ke laptop walau di Wi-Fi yang
   sama. Panel memberi tahu bila laptop ada di jaringan seperti itu: nyalakan
@@ -565,10 +576,11 @@ Skrip itu membangun program dan UxPlay, mengumpulkan plugin GStreamer dan
 DLL-nya, lalu menjalankan NSIS. Driver layar kedua dibangun lebih dulu dengan
 Visual Studio dan WDK (`windows/driver/TsunaguPadDisplay.vcxproj`), dan
 berkasnya ditaruh di `dist/windows/driver`; tanpa berkas itu pemasang dibuat
-tanpa layar kedua.
+tanpa layar kedua. Program Bluetooth kecil untuk mengendalikan iPad dikompilasi
+dengan kompilator C# bawaan Windows; yang dibutuhkannya hanya Windows SDK
+(10.0.22000 atau lebih baru) untuk keterangan API Bluetooth-nya.
 GitHub Actions menjalankan skrip yang sama di setiap push, memasang hasilnya
-tanpa tampilan di Windows yang bersih, lalu menguji kanal terenkripsi pada
-program yang terpasang.
+tanpa tampilan di Windows yang bersih, lalu menguji program yang terpasang.
 
 ### Penyelesaian masalah di Windows
 
@@ -690,7 +702,8 @@ Perlindungan yang sama berlaku di Ubuntu dan Windows.
 - **HP dan jendelanya.** Gambar HP hanya dilihat jendela yang dibuka program ini
   di komputer ini sendiri, dengan karcis sekali pakai. HP yang mencari laptop
   hanya dijawab bila bisa membuktikan kode aksesnya.
-- **Bluetooth** untuk kendali iPad hanya hidup selama jendelanya terbuka.
+- **Bluetooth** untuk kendali iPad hanya hidup selama jendelanya terbuka (di
+  Windows paling lama 15 detik sesudahnya).
   Laporan mouse dan keyboard hanya diterima perangkat yang sudah dipasangkan,
   lewat sambungan yang dienkripsi.
 - Kata sandi hotspot di Ubuntu disimpan di `/etc/tsunagupad/hotspot.conf`, hanya

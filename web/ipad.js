@@ -12,18 +12,21 @@ const $ = (id) => document.getElementById(id);
 const bidang = $('bidang'), kanvas = $('layar');
 
 const ID = (navigator.language || '').toLowerCase().startsWith('id');
-/* Isi kartu: judul, isi, catatan. @ = nama iPad, # = nama laptop ini di Bluetooth,
- * % = nama laptop ini di Pencerminan Layar. */
+/* Isi kartu: judul, isi, catatan. @ = nama iPad, atau yang harus diketuk di iPad selama
+ * belum tersambung; # = nama lain laptop ini di Bluetooth; % = namanya di Pencerminan
+ * Layar. Yang berakhiran W berlaku di Windows. */
 const KATA = ID ? {
   diam: ['Tampilkan layar iPad', 'Di iPad, buka Pusat Kontrol, ketuk Pencerminan Layar, lalu pilih “%”.', ''],
   mulai: ['Menyiapkan Bluetooth…', '', ''],
   menunggu: ['Sambungkan iPad', 'Di iPad, buka Pengaturan, Bluetooth, lalu ketuk “@”.', 'Cukup sekali; berikutnya iPad menyambung sendiri. Yang bernama “#” bukan yang ini.'],
+  menungguW: ['Sambungkan iPad', 'Di iPad, buka Pengaturan, Bluetooth, lalu ketuk “@”. Setujui juga pemberitahuan yang muncul di Windows.', 'Cukup sekali; berikutnya iPad menyambung sendiri. Bila “@” tampil dua kali, sambungkan keduanya.'],
   kembali: ['Menunggu iPad…', 'Buka kunci iPad. Bila belum menyambung, ketuk “@” di Pengaturan, Bluetooth.', ''],
   kode: ['Kodenya sama?', 'Cocokkan dengan kode yang tampil di iPad.', ''],
   izin: ['Izinkan iPad ini?', 'Izinkan hanya bila Anda baru saja mengetuknya di iPad.', ''],
   ketik: ['Ketik kode ini di iPad', '', ''],
   hampir: ['Hampir selesai…', '@ sudah terhubung dan sedang menyiapkan mouse dan keyboard.', ''],
   lupa: ['Pasangkan ulang', 'Di iPad, buka Pengaturan, Bluetooth, ketuk ⓘ di sebelah “@”, lalu Lupakan Perangkat Ini. Sesudah itu ketuk “@” lagi.', 'iPad masih menyimpan sambungan yang lama.'],
+  lupaW: ['Pasangkan ulang', 'Di iPad, buka Pengaturan, Bluetooth, ketuk ⓘ di sebelah “@”, lalu Lupakan Perangkat Ini. Sesudah itu ketuk “@” lagi.', 'Bila tetap tidak bisa, hapus juga iPad itu di Pengaturan Windows, Bluetooth.'],
   tersambung: ['@', 'Klik di sini untuk mengendalikannya.', 'Supaya layarnya tampil di sini: Pusat Kontrol, Pencerminan Layar, “%”.'],
   dipakai: ['Mengendalikan @', 'Tekan Esc untuk kembali ke laptop.', 'Ctrl berlaku sebagai ⌘.'],
   zoom: ['Nyalakan Zoom di iPad', 'Pengaturan, Aksesibilitas, Zoom. Cukup dinyalakan, tidak perlu diperbesar.', 'iPad hanya menerima sentuhan dari laptop bila Zoom menyala. Kalau tidak mau, pakai Mouse.'],
@@ -46,12 +49,14 @@ const KATA = ID ? {
   diam: ['Show the iPad’s screen', 'On the iPad, open Control Center, tap Screen Mirroring, then choose “%”.', ''],
   mulai: ['Preparing Bluetooth…', '', ''],
   menunggu: ['Connect the iPad', 'On the iPad, open Settings, Bluetooth, then tap “@”.', 'Only once; after that the iPad connects by itself. The one named “#” is not it.'],
+  menungguW: ['Connect the iPad', 'On the iPad, open Settings, Bluetooth, then tap “@”. Also accept the notification that appears in Windows.', 'Only once; after that the iPad connects by itself. If “@” is listed twice, connect both.'],
   kembali: ['Waiting for the iPad…', 'Unlock the iPad. If it doesn’t connect, tap “@” in Settings, Bluetooth.', ''],
   kode: ['Same code?', 'Compare it with the code shown on the iPad.', ''],
   izin: ['Allow this iPad?', 'Only allow it if you just tapped it on the iPad.', ''],
   ketik: ['Type this code on the iPad', '', ''],
   hampir: ['Almost there…', '@ is connected and is setting up the mouse and keyboard.', ''],
   lupa: ['Pair again', 'On the iPad, open Settings, Bluetooth, tap ⓘ next to “@”, then Forget This Device. After that tap “@” again.', 'The iPad still remembers the old connection.'],
+  lupaW: ['Pair again', 'On the iPad, open Settings, Bluetooth, tap ⓘ next to “@”, then Forget This Device. After that tap “@” again.', 'If it still doesn’t work, also remove that iPad in Windows Settings, Bluetooth.'],
   tersambung: ['@', 'Click here to control it.', 'To see its screen here: Control Center, Screen Mirroring, “%”.'],
   dipakai: ['Controlling @', 'Press Esc to return to this computer.', 'Ctrl works as ⌘.'],
   zoom: ['Turn on Zoom on the iPad', 'Settings, Accessibility, Zoom. Just turn it on, no need to zoom in.', 'The iPad only accepts touches from a computer while Zoom is on. If you’d rather not, use Mouse.'],
@@ -86,7 +91,7 @@ const ingat = (k, v) => { try { if (v === undefined) return localStorage.getItem
 
 /* ---------- sambungan ke program ---------- */
 
-let ws = null, keadaan = '', teks = '', alias = '', airplay = '', layar = false, bisa = false;
+let ws = null, keadaan = '', teks = '', nama = '', alias = '', airplay = '', layar = false, bisa = false, windows = false;
 let putusSejak = 0, tutupTimer = 0, tua = false, otomatis = ingat('kendali');
 let karenaGambar = null;        // jendela ini dibuka karena iPad mencerminkan layarnya
 
@@ -133,7 +138,7 @@ function terapkan(k) {
   kunci = k.kunci;
   try { sessionStorage.setItem('kunci', kunci); } catch { /* hanya untuk muat ulang */ }
   if (keadaan === 'tersambung' && k.state !== 'tersambung') lepas();
-  ({ state: keadaan, teks, alias, airplay, bisa } = k);
+  ({ state: keadaan, teks, nama, alias, airplay, bisa, windows } = k);
   karenaGambar ??= k.layar;
   if (keadaan === 'tersambung') { ingat('kendali', true); ingat('pernah', true); }
   if (keadaan === 'diam' && k.layar && bisa && otomatis) kirim('K', [1]);
@@ -197,9 +202,10 @@ function segarkan() {
   const k = kartu(), hidup = keadaan === 'tersambung';
   $('kartu').hidden = !k;
   if (k) {
-    const isi = { '@': KATA.sebab[teks] ?? (keadaan === 'menunggu' || keadaan === 'lupa' ? 'Tsunagu-Pad' : teks || 'iPad'), '#': alias, '%': airplay };
+    const isi = { '@': keadaan === 'menunggu' || keadaan === 'lupa' ? nama : (keadaan === 'gagal' && KATA.sebab[teks]) || teks || 'iPad', '#': alias, '%': airplay };
+    const kata = (windows && KATA[`${k[0]}W`]) || KATA[k[0]];
     ['judul', 'isi', 'catatan'].forEach((id, i) => {
-      const t = KATA[k[0]][i], kosong = (/#/.test(t) && !alias) || (/%/.test(t) && !airplay);
+      const t = kata[i], kosong = (/#/.test(t) && !alias) || (/%/.test(t) && !airplay);
       $(id).textContent = kosong ? '' : t.replace(/[@#%]/g, (x) => isi[x]);
     });
     const kode = keadaan === 'kode' || keadaan === 'ketik' ? teks : '';

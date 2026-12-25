@@ -76,7 +76,11 @@ static void kabari_halaman(Ipad *p)
     json_object_set_string_member(o, "t", "ipad");
     json_object_set_string_member(o, "state", p->bt ? nama_keadaan[p->keadaan] : "diam");
     json_object_set_string_member(o, "teks", p->teks ? p->teks : "");
+    json_object_set_string_member(o, "nama", bthid_nama());
     json_object_set_string_member(o, "alias", bthid_alias(p->bt));
+#ifdef G_OS_WIN32
+    json_object_set_boolean_member(o, "windows", TRUE);
+#endif
     json_object_set_string_member(o, "airplay", p->app->airplay && p->app->nama_airplay ? p->app->nama_airplay : "");
     json_object_set_boolean_member(o, "layar", p->layar);
     json_object_set_boolean_member(o, "bisa", p->bisa_kendali);

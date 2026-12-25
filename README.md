@@ -200,6 +200,8 @@ of room, `1.5` for larger text in two thirds of the room, or `ikut` to match
 the scale of the main monitor. If an application refuses to fit, give it a
 larger screen (`--second 1640x1024`) rather than a larger scale.
 
+<a id="ipad"></a>
+
 ### Show and control the iPad screen
 
 1. Select **HP/iPad ke Ubuntu** (phone/iPad to Ubuntu) and tap the button.
@@ -209,9 +211,10 @@ larger screen (`--second 1640x1024`) rather than a larger scale.
 The iPad's screen opens in its own window. To control it from that window:
 
 1. Click **Control the iPad** in the bar at the bottom.
-2. On the iPad, open Settings, Bluetooth, and tap **Tsunagu-Pad**, not the entry
-   named after your laptop. Compare the code. This is needed once; after that the
-   iPad connects by itself.
+2. On the iPad, open Settings, Bluetooth, and tap the name the window shows: on
+   Ubuntu **Tsunagu-Pad**, not the entry named after your laptop; on Windows the
+   name of the computer itself. Compare the code; Windows asks for it in a
+   notification. This is needed once; after that the iPad connects by itself.
 3. Click the picture. There are two ways, chosen in the bar:
 
 | Way | What happens | Setting on the iPad |
@@ -224,9 +227,13 @@ The laptop's keyboard types on the iPad, with `Ctrl` as `⌘`. Middle click = Ho
 AirPlay carries picture and sound only, and iPadOS leaves no other way open to
 control it. So this laptop becomes a Bluetooth mouse, keyboard, and touch screen,
 only while that window uses it. The control has been checked with a simulated iPad
-on Ubuntu's real Bluetooth system and with Android's HID reader, but not yet on a
-real iPad. If the browser on this computer cannot show the picture, the screen
-appears in UxPlay's own window, without control.
+on Ubuntu's real Bluetooth system, with Android's HID reader, and on Windows with a
+simulated radio, but not yet on a real iPad. If the browser on this computer cannot
+show the picture, the screen appears in UxPlay's own window, without control.
+
+On Windows the iPad sometimes lists the computer twice; connect both. The computer
+needs a Bluetooth radio that can act as an accessory, as most built in ones can; if
+it cannot, the **Control the iPad** button is not shown.
 
 <a id="hp"></a>
 
@@ -406,7 +413,7 @@ The same program runs on Windows 10 (version 1809 or newer) and Windows 11,
 | Android phone through USB accessory mode | Android phone over USB tethering or Wi-Fi |
 | Jetson over USB-C | The same |
 | `tsunagupad send` | **Send to** in File Explorer |
-| Controlling the iPad over Bluetooth | Not available; its screen shows in the same window |
+| Controlling the iPad over Bluetooth, through BlueZ | The same window and the same two ways, through the Bluetooth API of Windows itself; no driver is added |
 | `tsunagupad-login-setup`, systemd user service | The Tsunagu-Pad service: the sign-in screen and the next session on the iPad |
 | UFW rules | Windows Firewall rules for the local subnet and Tailscale only |
 
@@ -483,6 +490,9 @@ has in Quick Settings controls the same hotspot that Tsunagu-Pad uses.
 - **AirPlay.** Choose *HP/iPad ke Windows*, then on the iPad open Control Center,
   Screen Mirroring, and pick **Tsunagu-Pad Windows**. While the hotspot is on,
   the receiver is announced on the hotspot, where the iPad is.
+- **Controlling the iPad.** Click **Control the iPad** in the window with its
+  screen, or **Kendalikan iPad** in the panel, and connect it once as
+  [above](#ipad).
 - **Campus networks.** eduroam and similar networks keep devices apart, so the
   iPad cannot reach the laptop even on the same Wi-Fi. The panel says so when
   the laptop is on such a network: turn on the hotspot and join it from the
@@ -528,9 +538,11 @@ The script builds the program and UxPlay, collects the GStreamer plugins and
 DLLs, and runs NSIS. The second screen driver is built before that with
 Visual Studio and the WDK (`windows/driver/TsunaguPadDisplay.vcxproj`), and
 its files go into `dist/windows/driver`; without them the installer is built
-without the second screen. GitHub Actions runs the same script on every push, installs the result
-silently on a clean Windows machine, and tests the encrypted channel against
-the installed program.
+without the second screen. The small Bluetooth program for controlling the iPad
+is compiled with the C# compiler that is part of Windows; it needs the Windows SDK
+(10.0.22000 or newer) for the descriptions of the Bluetooth API. GitHub Actions
+runs the same script on every push, installs the result silently on a clean
+Windows machine, and tests the installed program.
 
 ### Troubleshooting on Windows
 
@@ -654,8 +666,8 @@ The same protections apply on Ubuntu and on Windows.
   this program opened on this computer, using a one time ticket. A phone looking
   for the laptop is only answered if it proves the access key.
 - **Bluetooth.** An iPad can only find this laptop, or be connected to it, while
-  the control window is open. Mouse and keyboard reports only reach a paired
-  device, over an encrypted connection.
+  the control window is open (on Windows up to 15 seconds longer). Mouse and
+  keyboard reports only reach a paired device, over an encrypted connection.
 - The hotspot password is stored in `/etc/tsunagupad/hotspot.conf` on Ubuntu,
   readable only by root and the user who installed the program. On Windows it is
   the Mobile Hotspot setting of Windows itself.

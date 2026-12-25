@@ -63,6 +63,7 @@ say "Menyusun isi pemasang"
 rm -rf "$stage"
 mkdir -p "$stage"/{bin,lib/gstreamer-1.0,lib/gio/modules,libexec/gstreamer-1.0,share/tsunagupad/web,drivers/display,licenses}
 cp build/tsunagupad.exe build/tsunagupad-tray.exe "$work/uxplay/build/uxplay.exe" "$stage/bin/"
+windows/bluetooth/bangun.sh "$stage/bin/tsunagupad-bluetooth.exe"
 cp web/* "$stage/share/tsunagupad/web/"
 # Aplikasi Android (android/bangun.sh dist/android), diunduh HP langsung dari laptop.
 if compgen -G 'dist/android/*.apk' >/dev/null; then

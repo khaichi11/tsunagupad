@@ -38,7 +38,7 @@ enum {
     ID_TOGGLE = 100, ID_MODE_SHARE, ID_MODE_RECEIVE, ID_SECOND, ID_FULLSCREEN, ID_SHOW_PANEL,
     ID_COPY, ID_RESET_TOKEN, ID_LUPAKAN, ID_HOTSPOT, ID_HOTSPOT_CONFIG, ID_BOOT, ID_AUTOSTART, ID_EXIT,
     ID_SETTINGS, ID_KIRIM, ID_JENDELA, ID_QR_LAIN, ID_AUTO_TERIMA, ID_LANGKAH_WIFI, ID_LANGKAH_BUKA,
-    ID_BUKA_LAYAR, ID_BUKA_KUALITAS, ID_BUKA_TULISAN, ID_BUKA_LAIN, ID_TINJAU, ID_TINJAU_DULU,
+    ID_BUKA_LAYAR, ID_BUKA_KUALITAS, ID_BUKA_TULISAN, ID_BUKA_LAIN, ID_TINJAU, ID_TINJAU_DULU, ID_IPAD,
     ID_MONITOR_PRIMARY = 300, ID_MONITOR_BASE = 301,
     ID_SIZE_BASE = 400, ID_SCALE_BASE = 420, ID_QUALITY_BASE = 440,
     ID_HOTSPOT_SAVE = 500, ID_HOTSPOT_CANCEL,
@@ -118,7 +118,7 @@ static gboolean panel_wanted;
 static int menunggu;            /* berkas masuk yang belum ditinjau */
 
 /* kemampuan */
-static gboolean caps_second, caps_service, caps_known;
+static gboolean caps_second, caps_service, caps_ipad, caps_known;
 static char *caps_hotspot;  /* yes | no | unknown */
 
 /* hotspot */
@@ -855,14 +855,25 @@ static void ke_depan(const char *judul, const char *atau)
     SetTimer(main_hwnd, TIMER_DEPAN, 150, NULL);
 }
 
+/* Panel ini sendiri juga bernama Tsunagu-Pad, jadi miliknya dilewati. */
+static HWND jendela_bernama(const char *judul)
+{
+    wchar_t *w = W(judul);
+    HWND h = NULL;
+    for (DWORD pid = 0; (h = FindWindowExW(NULL, h, NULL, w)); ) {
+        GetWindowThreadProcessId(h, &pid);
+        if (pid != GetCurrentProcessId())
+            break;
+    }
+    g_free(w);
+    return h;
+}
+
 static void depan_cari(void)
 {
     HWND h = NULL;
-    for (char **j = depan_judul; *j && !h; j++) {
-        wchar_t *w = W(*j);
-        h = FindWindowW(NULL, w);
-        g_free(w);
-    }
+    for (char **j = depan_judul; *j && !h; j++)
+        h = jendela_bernama(*j);
     if (!h && --depan_sisa > 0)
         return;
     KillTimer(main_hwnd, TIMER_DEPAN);
@@ -1677,6 +1688,7 @@ static void on_task_done(Task *t)
             caps_known = TRUE;
             caps_second = g_strcmp0(json_object_get_string_member_with_default(o, "second", ""), "yes") == 0;
             caps_service = g_strcmp0(json_object_get_string_member_with_default(o, "service", ""), "yes") == 0;
+            caps_ipad = g_strcmp0(json_object_get_string_member_with_default(o, "ipad", ""), "yes") == 0;
             set_str(&caps_hotspot, json_object_get_string_member_with_default(o, "hotspot", "unknown"));
             if (caps_service)
                 task_run(TASK_SERVICE_STATUS, NULL, NULL, NULL);
@@ -2127,6 +2139,8 @@ static void build_rows(void)
         if (hp_tutup || jetson_tutup)
             add_row(ROW_ACTION, ID_JENDELA, !jetson_tutup ? "Tampilkan layar HP" : !hp_tutup ? "Tampilkan layar Jetson"
                     : "Tampilkan layar HP dan Jetson", NULL, FALSE, TRUE);
+        if (!share && caps_ipad)
+            add_row(ROW_ACTION, ID_IPAD, "Kendalikan iPad", NULL, FALSE, TRUE);
     }
     if (buka) {
         Row *b = add_row(ROW_BUTTONS, 0, NULL, NULL, FALSE, TRUE);
@@ -3143,6 +3157,9 @@ static void on_command(UINT id)
     } else if (id == ID_JENDELA) {
         kirim_ke_anak("jendela\n");
         ke_depan(hp_nama, "Jetson");
+    } else if (id == ID_IPAD) {
+        kirim_ke_anak("ipad\n");
+        ke_depan("Tsunagu-Pad", NULL);
     } else if (id == ID_TINJAU || (id == ID_TINJAU_DULU && config.tinjau && menunggu)) {
         /* Dimatikan selagi masih ada yang ditahan: yang itu ditinjau dulu. */
         tinjau();

@@ -937,6 +937,14 @@ static int cmd_share(int argc, char **argv)
     return 0;
 }
 
+#ifdef G_OS_WIN32
+/* Jawabannya perlu sampai sedetik, jadi dicari sebelum jendela iPad membutuhkannya. */
+static gpointer bluetooth_cek(gpointer data)
+{
+    return GINT_TO_POINTER(bthid_ada());
+}
+#endif
+
 /* Layar perangkat lain di komputer ini: iPad lewat AirPlay (src/airplay.c), HP
  * Android lewat kabel USB atau Wi-Fi (src/hp.c), dan Jetson lewat kabel USB-C
  * (src/jetson.c). Semuanya siap sekaligus; yang datang langsung ditampilkan. */
@@ -1007,6 +1015,7 @@ static int cmd_receive(int argc, char **argv)
     airplay.gambar = ipad_port_gambar(app.ipad);
 
 #ifdef G_OS_WIN32
+    g_thread_unref(g_thread_new("bluetooth-cek", bluetooth_cek, NULL));
     char *uxplay = no_airplay ? NULL : win_find_uxplay();
     if (uxplay)
         win_stop_stale_uxplay(uxplay);
@@ -1071,7 +1080,7 @@ static int cmd_capabilities(void)
                   "hotspot", caps_hotspot(), "pencil", caps_has_uinput() ? "tablet" : "mouse",
                   "second", vdisp_available() ? "yes" : "no",
                   "service", win_service_installed() ? "yes" : "no",
-                  "os", "windows", NULL);
+                  "ipad", bthid_ada() ? "yes" : "no", "os", "windows", NULL);
 #else
     tsunagu_event("capabilities", "model", model, "jetson", caps_is_jetson() ? "yes" : "no",
                   "hotspot", caps_hotspot(), "pencil", caps_has_uinput() ? "tablet" : "mouse",

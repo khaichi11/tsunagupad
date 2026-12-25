@@ -29,7 +29,8 @@ extern const gsize bthid_ukuran[BTHID_JUMLAH + 1];
 
 gboolean bthid_ada(void);                       /* Bluetooth komputer ini bisa dipakai begini */
 Bthid *bthid_new(BthidKabar kabar, gpointer user);
-const char *bthid_alias(Bthid *b);              /* nama komputer ini di daftar Bluetooth iPad */
+const char *bthid_nama(void);                   /* yang diketuk di daftar Bluetooth iPad */
+const char *bthid_alias(Bthid *b);              /* nama komputer ini di sana, bila berbeda */
 void bthid_jawab(Bthid *b, gboolean cocok);     /* sesudah BTHID_KODE */
 void bthid_kirim(Bthid *b, int laporan, const guint8 *isi);     /* bthid_ukuran[laporan] byte */
 void bthid_istirahat(Bthid *b);                 /* kendali dimatikan; bthid_new berikutnya bisa melanjutkannya */

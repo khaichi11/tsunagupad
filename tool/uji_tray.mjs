@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Uji panel Windows (ikon di samping jam) pada program yang terpasang, dengan setelan di
  * folder sementara: siap sejak masuk Windows, izin HP baru lewat kotak pesan, "Kirim ke"
- * dari File Explorer, berkas masuk yang ditinjau dulu, pulih sesudah programnya mati mendadak, dan keluar.
+ * dari File Explorer, berkas masuk yang ditinjau dulu, jendela kendali iPad, pulih sesudah
+ * programnya mati mendadak, dan keluar.
  *
  *   node tool/uji_tray.mjs "C:\Program Files\Tsunagu-Pad\bin"
  * SPDX-License-Identifier: MIT
@@ -20,7 +21,7 @@ const { halamanTerbuka, harap, lulus, tunggu } = await import('./peramban.mjs');
 
 const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
-const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, TINJAU: 125, TINJAU_DULU: 126, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
+const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, TINJAU: 125, TINJAU_DULU: 126, IPAD: 127, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
 
 /* Judul kosong ditulis [NullString]::Value: PowerShell mengubah $null menjadi teks kosong. */
 function powershell(isi) {
@@ -122,6 +123,15 @@ try {
   harap('sesudah disimpan ada di Unduhan', await sampai(tersimpan), simpanan);
   try { fs.unlinkSync(simpanan); } catch { /* tidak ada */ }
   await tinjau.tutup();
+
+  /* ---------- kendali iPad: mesin uji tidak punya Bluetooth, dan jendelanya mengatakannya ---------- */
+  perintah('IPAD');
+  const ipad = await halamanTerbuka(portJendela, '/ipad.html', 30000);
+  harap('panel membuka jendela kendali iPad', !!ipad && await ipad.sampai(`keadaan === 'gagal' && teks === 'tidak-ada'`, 20000),
+    ipad && await ipad.nilai('[keadaan, teks]'));
+  harap('sebabnya tertulis di sana', /Bluetooth/.test(await ipad.nilai(`$('isi').textContent`)));
+  await ipad.tutup();
+
   hp.tutup();
   const sebelum = pidProgram();
   perintah('TINJAU_DULU');

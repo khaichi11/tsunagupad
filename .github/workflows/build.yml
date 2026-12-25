@@ -313,6 +313,13 @@ jobs:
           & $exe probe
           & $exe hotspot status
           "hotspot status: kode $LASTEXITCODE"
+          # Program Bluetooth yang asli: mesin ini tidak punya radio, dan ia harus mengatakannya.
+          $bt = "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad-bluetooth.exe"
+          $cek = & $bt --cek
+          if ($cek -ne 'ada tidak') { throw "tsunagupad-bluetooth --cek: $cek" }
+          $jalan = 'peta 0501' | & $bt
+          if ($jalan -ne 'gagal tidak-ada') { throw "tsunagupad-bluetooth: $jalan" }
+          if ($caps.ipad -ne 'no') { throw "kendali iPad ditawarkan tanpa Bluetooth" }
           # Panel di area notifikasi harus tetap hidup setelah dimulai.
           $tray = Start-Process -FilePath "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad-tray.exe" `
                     -ArgumentList '--autostart' -PassThru
@@ -386,6 +393,18 @@ jobs:
           $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
           $env:UXPLAY_MDNS_IPV4 = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
           node tool/uji_layar_ipad.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Program Bluetooth dengan radio dan iPad tiruan
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        run: windows/bluetooth/bangun.sh dist/windows/bluetooth-tiruan.exe --tiruan
+      - name: Uji kendali iPad lewat Bluetooth
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $tiruan = "$PWD\dist\windows\bluetooth-tiruan.exe"
+          node tool/uji_bluetooth.mjs $tiruan
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tool/uji_ipad_windows.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe" $tiruan
           exit $LASTEXITCODE
       - name: Uji panel di samping jam
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}

@@ -84,11 +84,17 @@ design and the code in this repository.
 The touch screen report in `src/bthid_laporan.c`, two fingers in absolute
 coordinates that iPadOS accepts as touches while Zoom is on, follows the report
 of [IceScreenTouch](https://github.com/shinplaster/IceScreenTouch), whose author
-found out that this works:
+found out that this works. The Windows program in `windows/bluetooth/` publishes
+the mouse, keyboard, and touch screen through the Bluetooth API of Windows in the
+order that IceScreenTouch and
+[windows-ble-hid](https://github.com/abhishek-raj/windows-ble-hid) found to work.
+Both are under this license:
 
 > MIT License
 >
-> Copyright (c) 2026 Shin-plaster
+> Copyright (c) 2026 Shin-plaster (IceScreenTouch)
+>
+> Copyright (c) 2026 Abhishek Raj (windows-ble-hid)
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy
 > of this software and associated documentation files (the "Software"), to deal
