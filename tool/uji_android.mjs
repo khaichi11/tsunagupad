@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { adb, bukaKolom, bukaSetelan, coba, fokus, KOLOM, LAYAR, MENU, putar, sampai, sh, tangkapLayar, unsur } from './android.mjs';
-import { bersihkan, jalankan, kode, port, portJendela, rumah } from './daemon.mjs';
+import { bersihkan, jalankan, kode, perantara, portJendela, rumah } from './daemon.mjs';
 import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const [, , program, folder] = process.argv;
@@ -21,6 +21,7 @@ const PAKET = 'io.github.khaichi11.tsunagupad';
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
 const d = jalankan(program, ['receive', '--no-airplay', '--no-cable', '--no-localsend']);
+const jalan = await perantara();
 let j = null;
 
 /* Klik di jendela laptop pada titik 0..1 layar HP. */
@@ -64,7 +65,7 @@ async function setujui() {
   }, 60000);
   return tampil() ? ditekan.trim() || 'tanpa jendela' : null;
 }
-const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.99,10.0.2.2&p=${port}&n=Laptop&k=${kode()}'`);
+const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.99,10.0.2.2&p=${jalan.port}&n=Laptop&k=${kode()}'`);
 
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
@@ -121,6 +122,16 @@ try {
   /* Selagi jendela "Terkirim" yang pertama masih tampak. */
   bagikan();
   harap('dibagikan lagi langsung: sampai juga', await sampai(() => diterima().length === 2, 10000), diterima());
+  for (const [nama, putuskan] of [['terputus', () => jalan.putuskan()], ['hilang tanpa kabar', () => jalan.bekukan()]]) {
+    let putus = false;
+    d.kejadian.length = 0;
+    jalan.sesudah(2 * 1024 * 1024, () => { putus = true; putuskan(); });
+    bagikan();
+    const lanjut = await sampai(() => diterima()[0], 60000);
+    harap(`sambungan ${nama} di tengah kiriman: berkasnya tetap sampai utuh`, putus && lanjut && sha(fs.readFileSync(lanjut.path)) === sha(isi), [putus, d.kejadian]);
+    harap(`sambungan ${nama}: layarnya kembali tanpa ditanya lagi`, await d.sampai((k) => k.event === 'hp' && k.state === 'tampil', 30000) &&
+      !d.kejadian.some((k) => k.event === 'izin'), d.kejadian);
+  }
 
   /* ---------- hemat daya: jendela ditutup, pengodean berhenti ---------- */
   d.kejadian.length = 0;
@@ -145,6 +156,13 @@ try {
     await j.sampai('keadaan.kontrol', 5000);
   }
   harap('kendali aktif', await j.nilai('keadaan.kontrol && !keadaan.hid'), await j.nilai('JSON.stringify(keadaan)'));
+  /* unsur() memakai uiautomator, yang menghentikan layanan aksesibilitas aplikasi lain
+   * selama ia membaca layar. Kendalinya baru dipakai sesudah layanan itu dipasang lagi. */
+  const siapKendali = async () => {
+    await sampai(() => /Bound services:\{Service/.test(coba('dumpsys accessibility')));
+    await tunggu(500);
+    await j.sampai('keadaan.kontrol', 10000);
+  };
   for (const [nama, arah] of [['tegak', 0], ['rebah', 1]]) {
     await putar(arah);
     bukaSetelan();
@@ -152,6 +170,7 @@ try {
     await tunggu(1500);
     const awal = fokus();
     const menu = await sampai(() => unsur(MENU));
+    await siapKendali();
     await klik(menu.x, menu.y);
     const pindah = await sampai(() => { const f = fokus(); return f !== awal && f; }, 8000);
     harap(`klik membuka menu yang ditunjuk, layar ${nama}`, pindah, [menu.simpul.slice(0, 200), awal, fokus()]);
@@ -163,23 +182,36 @@ try {
   await tunggu(1000);
   bukaKolom();
   const kolom = await sampai(() => unsur(KOLOM));
-  await tunggu(800);
+  await siapKendali();
   await klik(kolom.x, kolom.y);
   await sampai(() => /focused="true"/.test(unsur(KOLOM)?.simpul));
+  await siapKendali();
   await j.nilai('bidang.focus()');
   for (const h of 'wifi') await j.kirim('Input.dispatchKeyEvent', { type: 'keyDown', key: h, code: `Key${h.toUpperCase()}`, text: h });
   harap('ketikan laptop masuk ke kolom di HP', await sampai(() => unsur(KOLOM)?.simpul.includes('text="wifi"')), [unsur(KOLOM)?.simpul, fokus()]);
+  await siapKendali();
   await j.nilai('$("beranda").click()');
   harap('tombol Beranda', await sampai(() => /launcher/i.test(fokus()) || null, 8000), fokus());
 
   harap('tidak ada galat di jendela', j.catatan.length === 0, j.catatan);
   sh(`am force-stop ${PAKET}`);
   harap('laptop tahu HP terputus', await d.sampai((k) => k.event === 'hp' && k.state === 'putus', 15000));
+
+  /* ---------- kiriman pertama dari HP yang belum diizinkan, tanpa menampilkan layar ---------- */
+  d.panel('LupakanSemua');
+  d.kejadian.length = 0;
+  bagikan();
+  const tanya = await d.sampai((k) => k.event === 'izin' && k.state !== 'selesai' && k.state !== 'forgotten', 20000);
+  harap('kiriman dari HP yang belum dikenal ditanyakan dulu', tanya && !diterima().length, d.kejadian);
+  if (tanya) d.panel('Jawab', tanya.sidik ?? tanya.id, true);
+  const pertama = await sampai(() => diterima()[0]);
+  harap('sesudah diizinkan berkasnya sampai utuh', pertama && sha(fs.readFileSync(pertama.path)) === sha(isi), d.kejadian);
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
   coba('cmd window user-rotation lock 0; settings delete secure enabled_accessibility_services');
   harap('receive berhenti rapi', await d.berhenti() === 0);
+  jalan.tutup();
 }
 await bersihkan();
 process.exit(lulus() ? 0 : 1);

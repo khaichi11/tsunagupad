@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -25,13 +26,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class Kirim extends Activity implements Tautan.Pendengar {
+    /** Selama ini kiriman yang terputus di tengah masih dicoba lagi. */
+    private static final long BATAS_ULANG = 30_000;
+
     private TextView teks;
     private ProgressBar bilah;
     private final List<Uri> daftar = new ArrayList<>();
     private String tulisan;
-    private Tautan sendiri;         // sambungan yang dibuka khusus untuk kiriman ini
-    private Berkas berkas;
+    private volatile Tautan sendiri;    // sambungan yang dibuka khusus untuk kiriman ini
+    private volatile Berkas berkas;
     private volatile boolean batal;
+    private volatile int terkirim;      // banyaknya berkas yang sudah sampai
+    private volatile int putusKe;       // terputus berapa kali selama berkas yang sama
+    private long batasUlang;            // 0 selama belum pernah terputus di tengah kiriman
+    private boolean mengirim, beres;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -57,7 +65,12 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             finish();
             return;
         }
+        mulai();
+    }
 
+    private void mulai() {
+        if (batal)
+            return;
         Berkas k = Layanan.berkasAktif();
         if (k != null) {
             jalan(k, Layanan.tautanAktif());
@@ -65,13 +78,28 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         }
         Laptop l = Laptop.muat(this);
         if (l == null) {
-            teks.setText(R.string.kirim_belum);
+            if (batasUlang == 0)
+                teks.setText(R.string.kirim_belum);
+            else
+                ulangi(R.string.putus);
             return;
         }
         teks.setText(getString(R.string.menyambung, l.nama));
-        sendiri = new TautanJaringan(this, l, "berkas", Laptop.namaHp(), Laptop.rahasia(this), this);
-        berkas = new Berkas(this, sendiri, n -> { });
-        sendiri.mulai();
+        Tautan t = new TautanJaringan(this, l, "berkas", Laptop.namaHp(), Laptop.rahasia(this), this);
+        berkas = new Berkas(this, t, n -> { });
+        sendiri = t;
+        t.mulai();
+    }
+
+    /** Berkas yang belum selesai dikirim lagi dari awal; sisa potongannya dibuang laptop. */
+    private void ulangi(int pesan) {
+        if (SystemClock.elapsedRealtime() >= batasUlang) {
+            teks.setText(pesan);
+            return;
+        }
+        teks.setText(R.string.putus_ulang);
+        bilah.setIndeterminate(true);
+        teks.postDelayed(this::mulai, 1000);
     }
 
     @Override
@@ -86,28 +114,35 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
 
     @Override
     public void siap(Tautan t) {
-        runOnUiThread(() -> jalan(berkas, t));
+        runOnUiThread(() -> {
+            if (t == sendiri && !batal)
+                jalan(berkas, t);
+        });
     }
 
     @Override
     public void pesan(Tautan t, byte jenis, byte[] b, int off, int len) {
-        if (jenis == Tautan.BERKAS)
+        if (jenis == Tautan.BERKAS && t == sendiri)
             berkas.pesan(b, off, len);
     }
 
     @Override
     public void kabar(Tautan t, int kode, String sebab) {
-        berkas.putus();
+        if (t != sendiri)
+            return;
+        if (kode != Tautan.TUNGGU_IZIN)
+            berkas.putus();
         runOnUiThread(() -> {
+            if (batal || beres || mengirim)
+                return;     /* kiriman yang sedang jalan tahu sendiri kalau sambungannya hilang */
             if (kode == Tautan.TUNGGU_IZIN)
                 teks.setText(R.string.tunggu_izin);
-            else if (!batal && !beres)
-                teks.setText(kode == Tautan.TAK_SAMPAI ? getString(R.string.gagal_sambung)
-                        : sebab == null || kode == Tautan.PUTUS ? getString(R.string.putus) : sebab);
+            else if (kode == Tautan.DITOLAK && sebab != null && !sebab.isEmpty())
+                teks.setText(sebab);
+            else
+                ulangi(kode == Tautan.TAK_SAMPAI ? R.string.gagal_sambung : R.string.putus);
         });
     }
-
-    private boolean beres;
 
     private void jalan(Berkas k, Tautan t) {
         if (tulisan != null) {
@@ -115,13 +150,14 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             selesai(getString(R.string.klip_terkirim));
             return;
         }
+        mengirim = true;
         new Thread(() -> {
             String gagal = null;
-            int n = 0;
-            for (Uri u : daftar) {
-                n++;
+            boolean putus = false;
+            while (gagal == null && !putus && terkirim < daftar.size()) {
                 if (batal)
                     return;
+                Uri u = daftar.get(terkirim);
                 String nama = "berkas";
                 long ukuran = -1;
                 try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE },
@@ -133,7 +169,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
                 } catch (RuntimeException e) {
                     /* penyedia yang tidak mendukung pertanyaan ini */
                 }
-                String judul = getString(R.string.kirim_jalan, nama, n, daftar.size());
+                String judul = getString(R.string.kirim_jalan, nama, terkirim + 1, daftar.size());
                 long total = ukuran;
                 runOnUiThread(() -> {
                     teks.setText(judul);
@@ -153,15 +189,30 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
                             runOnUiThread(() -> bilah.setProgress(p));
                         }
                     });
+                    terkirim++;
+                    putusKe = 0;
+                } catch (Berkas.Putus e) {
+                    putus = true;
                 } catch (IOException | RuntimeException e) {
                     if (batal)
                         return;
                     gagal = getString(R.string.kirim_gagal, nama);
-                    break;
                 }
             }
             String hasil = gagal == null ? getString(R.string.kirim_selesai) : gagal;
-            runOnUiThread(() -> selesai(hasil));
+            boolean lagi = putus;
+            runOnUiThread(() -> {
+                mengirim = false;
+                if (batal)
+                    return;
+                if (!lagi) {
+                    selesai(hasil);
+                    return;
+                }
+                if (++putusKe < 5)
+                    batasUlang = SystemClock.elapsedRealtime() + BATAS_ULANG;
+                ulangi(R.string.putus);
+            });
         }, "kirim-berkas").start();
     }
 

@@ -28,7 +28,7 @@ abstract class Tautan {
 
     static final int PUTUS = 0, TAK_SAMPAI = 1, DITOLAK = 2, TUNGGU_IZIN = 3;
 
-    static final class Paket {
+    static class Paket {
         final byte[] b;
         final int len;          // panjang isi mulai DEPAN, termasuk byte jenis
         final boolean kunci;    // gambar utuh, bisa dibuka tanpa gambar sebelumnya
@@ -71,9 +71,17 @@ abstract class Tautan {
     }
 
     final void kirim(byte jenis, byte[] isi) {
-        Paket p = paket(jenis, isi, isi.length);
+        antre(jenis == BERKAS ? berkas : kendali, paket(jenis, isi, isi.length));
+    }
+
+    /** Mendahului gambar dan berkas. */
+    final void kirimKendali(Paket p) {
+        antre(kendali, p);
+    }
+
+    private void antre(ArrayDeque<Paket> tempat, Paket p) {
         synchronized (gembok) {
-            (jenis == BERKAS ? berkas : kendali).add(p);
+            tempat.add(p);
             gembok.notifyAll();
         }
     }

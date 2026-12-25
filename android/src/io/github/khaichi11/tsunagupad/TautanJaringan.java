@@ -199,7 +199,11 @@ final class TautanJaringan extends Tautan {
             case 8:
                 throw new IOException("ditutup");
             case 9:
-                bingkai(10, isi, 0, n);
+                Pong p = new Pong(isi, n);
+                if (siap)
+                    kirimKendali(p);
+                else
+                    tulis(p);
                 break;
             default:
                 break;
@@ -207,6 +211,14 @@ final class TautanJaringan extends Tautan {
     }
 
     private boolean siap;
+
+    /** Balasan ping lewat antrean pengirim: benang penerima tidak boleh ikut tertahan saat
+     *  jalurnya penuh, karena dari sanalah diamnya laptop ketahuan. */
+    private static final class Pong extends Paket {
+        Pong(byte[] isi, int len) {
+            super(java.util.Arrays.copyOf(isi, len), len, false);
+        }
+    }
 
     /** Sebelum kode terbukti, pesan laptop masih teks biasa. */
     private void terbuka(JSONObject o) throws JSONException, GeneralSecurityException, IOException {
@@ -260,6 +272,10 @@ final class TautanJaringan extends Tautan {
 
     @Override
     void tulis(Paket p) throws IOException {
+        if (p instanceof Pong) {
+            bingkai(10, p.b, 0, p.len);
+            return;
+        }
         int o = DEPAN - Kanal.KEPALA;
         try {
             kanal.segel(p.b, o, p.len);
@@ -270,9 +286,7 @@ final class TautanJaringan extends Tautan {
         /* Isinya sudah acak, jadi topeng WebSocket cukup nol: server menerimanya
          * dan HP tidak perlu menulis ulang setiap byte. */
         int k = kepalaBingkai(p.b, o, 2, len);
-        synchronized (keluar) {
-            keluar.write(p.b, k, o - k + len);
-        }
+        keluar.write(p.b, k, o - k + len);
     }
 
     /** Menulis kepala bingkai tepat sebelum b[o]; mengembalikan awalnya. */
@@ -299,9 +313,7 @@ final class TautanJaringan extends Tautan {
         byte[] b = new byte[16 + len];
         System.arraycopy(d, off, b, 16, len);
         int k = kepalaBingkai(b, 16, op, len);
-        synchronized (keluar) {
-            keluar.write(b, k, 16 - k + len);
-        }
+        keluar.write(b, k, 16 - k + len);
     }
 
     @Override

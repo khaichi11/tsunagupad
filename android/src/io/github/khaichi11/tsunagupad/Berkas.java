@@ -45,6 +45,10 @@ final class Berkas {
         void diterima(String nama);
     }
 
+    /** Sambungannya hilang di tengah kiriman; bukan berkasnya yang bermasalah. */
+    static final class Putus extends IOException {
+    }
+
     private static final class Kirim {
         long diterima = -1;
         String selesai, gagal;
@@ -126,7 +130,7 @@ final class Berkas {
         if (k.gagal != null)
             throw new IOException(k.gagal);
         if (tutup)
-            throw new IOException("putus");
+            throw new Putus();
     }
 
     private static byte[] bungkus(int op, int id, byte[] isi, int len) {

@@ -19,6 +19,7 @@
     <string name="gagal_sambung">Tidak bisa menyambung ke laptop. Pastikan keduanya di Wi-Fi atau hotspot yang sama.</string>
     <string name="ditolak">Laptop tidak menerima sambungan ini. Pindai ulang QR-nya.</string>
     <string name="putus">Sambungan terputus.</string>
+    <string name="putus_ulang">Sambungan terputus, menyambung lagi…</string>
     <string name="kirim_belum">Belum tersambung ke laptop. Colokkan kabel USB atau buka Tsunagu-Pad dulu.</string>
     <string name="kirim_jalan">Mengirim %1$s (%2$d dari %3$d)…</string>
     <string name="kirim_selesai">Terkirim. Berkasnya ada di folder Unduhan laptop.</string>

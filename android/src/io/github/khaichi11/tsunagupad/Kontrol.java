@@ -52,7 +52,9 @@ public final class Kontrol extends AccessibilityService {
 
     @Override
     public void onDestroy() {
-        kini = null;
+        /* Layanan yang baru bisa sudah tersambung sebelum yang lama dibuang. */
+        if (kini == this)
+            kini = null;
         Layanan.kontrolBerubah();
         super.onDestroy();
     }
