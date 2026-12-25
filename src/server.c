@@ -1058,6 +1058,16 @@ static void izin_bus_dapat(GDBusConnection *conn, const char *name, gpointer dat
     g_dbus_node_info_unref(info);
 }
 
+static void izin_nama_dapat(GDBusConnection *conn, const char *name, gpointer data)
+{
+    izin_milik = TRUE;
+}
+
+static void izin_nama_hilang(GDBusConnection *conn, const char *name, gpointer data)
+{
+    izin_milik = FALSE;
+}
+
 #else
 /* Windows: panel tray menulis "izin SIDIK 1|0" atau "lupakan" ke stdin. */
 static gboolean izin_baris(gpointer data)
@@ -1081,16 +1091,6 @@ static gpointer izin_baca(gpointer data)
     return NULL;
 }
 #endif
-
-static void izin_nama_dapat(GDBusConnection *conn, const char *name, gpointer data)
-{
-    izin_milik = TRUE;
-}
-
-static void izin_nama_hilang(GDBusConnection *conn, const char *name, gpointer data)
-{
-    izin_milik = FALSE;
-}
 
 static void izin_mulai(App *app)
 {
