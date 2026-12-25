@@ -195,7 +195,8 @@ try {
 
   harap('tidak ada galat di jendela', j.catatan.length === 0, j.catatan);
   sh(`am force-stop ${PAKET}`);
-  harap('laptop tahu HP terputus', await d.sampai((k) => k.event === 'hp' && k.state === 'putus', 15000));
+  /* Kabar penutup dari HP yang dimatikan paksa kadang tidak sampai; laptop lalu tahu dari denyutnya. */
+  harap('laptop tahu HP terputus', await d.sampai((k) => k.event === 'hp' && k.state === 'putus', 30000));
 
   /* ---------- kiriman pertama dari HP yang belum diizinkan, tanpa menampilkan layar ---------- */
   d.panel('LupakanSemua');
