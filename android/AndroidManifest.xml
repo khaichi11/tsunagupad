@@ -54,9 +54,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Menu Bagikan: kirim foto dan berkas ke laptop. -->
+        <!-- Menu Bagikan: kirim foto dan berkas ke laptop. Tiap kiriman punya jendela sendiri:
+             tanpa "always", kiriman kedua hilang selama jendela yang pertama belum tertutup. -->
         <activity
             android:name=".Kirim"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:documentLaunchMode="always"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/kirim_ke_laptop"

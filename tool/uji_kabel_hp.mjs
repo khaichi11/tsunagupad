@@ -10,10 +10,11 @@
  * membacanya dengan benar.
  * SPDX-License-Identifier: MIT
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ADB, ARG_ADB, bukaKolom, bukaSetelan, fokus, KOLOM, MENU, putar, sampai, sh, unsur } from './android.mjs';
 import { bersihkan, izinkan, jalankan, portJendela, rumah } from './daemon.mjs';
 import { hex, hpJaringan, hpKabel, kirimBerkas, kirimGambar, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
 import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
@@ -174,10 +175,8 @@ await bersihkan();
 process.exit(lulus() ? 0 : 1);
 
 async function diAndroid() {
-  const [ADB, ...ARG] = process.env.ADB.split(' ');
-  const sh = (c) => execFileSync(ADB, [...ARG, 'shell', c], { encoding: 'utf8', timeout: 60000 }).trim();
   const [lebar, tinggi] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
-  const hid = spawn(ADB, [...ARG, 'shell', 'hid', '-'], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const hid = spawn(ADB, [...ARG_ADB, 'shell', 'hid', '-'], { stdio: ['pipe', 'inherit', 'inherit'] });
   const perintah = (o) => hid.stdin.write(`${JSON.stringify(o)}\n`);
   const deskriptor = new Map();
   hp.pantau = (jenis, b) => {
@@ -191,39 +190,29 @@ async function diAndroid() {
   for (const h of hp.hid.concat(daftarAwal)) if (h.minta === 56) deskriptor.set(h.nilai, [...h.isi]);
   for (const [id, data] of deskriptor) perintah({ id, command: 'register', name: `Tsunagu-Pad ${id}`, vid: 0x18d1, pid: 0x2d00 + id, bus: 'usb', descriptor: data });
   await tunggu(1500);
-  const fokus = () => (sh('dumpsys activity activities').match(/topResumedActivity=.*?([\w.]+\/[\w.]+)/) || ['', ''])[1];
-  const unsur = (cocok) => {
-    const xml = sh('uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml');
-    const [, l, t] = xml.match(/bounds="\[0,0\]\[(\d+),(\d+)\]"/);
-    const m = [...xml.matchAll(/<node [^>]*>/g)].map((x) => x[0]).find((x) => cocok.test(x));
-    if (!m) return null;
-    const [, a, b, c, e] = m.match(/bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/).map(Number);
-    return { x: (a + c) / 2 / l, y: (b + e) / 2 / t, simpul: m };
-  };
-  const cari = async (cocok, ms = 15000) => { for (const b = Date.now() + ms; Date.now() < b; await tunggu(300)) { const u = unsur(cocok); if (u) return u; } return null; };
-  const berubah = async (awal, ms = 8000) => { for (const b = Date.now() + ms; Date.now() < b; await tunggu(300)) { const f = fokus(); if (f && f !== awal) return f; } return ''; };
-  sh('settings put system accelerometer_rotation 0; input keyevent KEYCODE_WAKEUP');
+  sh('input keyevent KEYCODE_WAKEUP');
   for (const [nama, rot] of [['tegak', 0], ['rebah', 1], ['rebah terbalik', 3]]) {
-    sh(`settings put system user_rotation ${rot}; am force-stop com.android.settings; am start -W -a android.settings.SETTINGS`);
+    await putar(rot);
+    bukaSetelan();
     hp.info(true, rot & 1 ? { rot, w: tinggi, h: lebar } : { rot, w: lebar, h: tinggi });
     await tunggu(1500);
     const awal = fokus();
-    const menu = await cari(/text="(Network|Connected|Apps|Notifications)[^"]*"/);
+    const menu = await sampai(() => unsur(MENU));
     await klik(menu.x, menu.y);
-    harap(`Android: klik membuka menu yang ditunjuk, layar ${nama}`, await berubah(awal), [awal, menu.simpul.slice(0, 160)]);
+    const pindah = await sampai(() => { const f = fokus(); return f !== awal && f; }, 8000);
+    harap(`Android: klik membuka menu yang ditunjuk, layar ${nama}`, pindah, [awal, fokus(), menu.simpul.slice(0, 160)]);
     await j.nilai('$("kembali").click()');
-    await tunggu(300);
-    harap(`Android: tombol Kembali, layar ${nama}`, await (async () => { for (let i = 0; i < 20; i++) { if (fokus() === awal) return true; await tunggu(300); } return false; })(), fokus());
+    harap(`Android: tombol Kembali, layar ${nama}`, await sampai(() => fokus() === awal, 8000), fokus());
   }
-  sh('settings put system user_rotation 0');
+  await putar(0);
+  bukaKolom();
   hp.info(true, { w: lebar, h: tinggi });
   await tunggu(1500);
-  const kolom = await cari(/(text|content-desc)="Search[^"]*"/i);
+  const kolom = await sampai(() => unsur(KOLOM));
   await klik(kolom.x, kolom.y);
-  await cari(/class="android.widget.EditText"/);
-  await tunggu(800);
+  await sampai(() => /focused="true"/.test(unsur(KOLOM)?.simpul));
   await tempel('Wi-Fi 5');
-  harap('Android: ketikan keyboard USB masuk', await cari(/class="android.widget.EditText"[^>]*|text="Wi-Fi 5"/) && await cari(/text="Wi-Fi 5"/, 6000), unsur(/EditText/)?.simpul);
+  harap('Android: ketikan keyboard USB masuk', await sampai(() => unsur(KOLOM)?.simpul.includes('text="Wi-Fi 5"')), unsur(KOLOM)?.simpul);
   await j.nilai('$("terkini").click()');
   await tunggu(1500);
   /* Bagi Android laptop adalah keyboard fisik, jadi yang muncul pemilih aplikasi milik launcher. */

@@ -15,6 +15,13 @@ import { cariPeramban, portBebas, tunggu } from './peramban.mjs';
 export const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const windows = process.platform === 'win32';
 
+/* Di bus sesi pengguna, panel dan layanan yang sedang dipakai bisa ikut tersentuh. */
+if (!windows && spawnSync('gdbus', ['call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus',
+  '--method', 'org.freedesktop.DBus.NameHasOwner', 'org.gnome.Shell'], { encoding: 'utf8' }).stdout?.includes('true')) {
+  console.error('Jalankan di bus terpisah: dbus-run-session -- node …');
+  process.exit(2);
+}
+
 export const rumah = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-uji-hp-'));
 export const port = Number(process.env.TSUNAGUPAD_UJI_PORT) || await portBebas();
 export const portJendela = await portBebas();
