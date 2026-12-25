@@ -205,6 +205,17 @@ async function waylandOutputs() {
     return {outputs: JSON.parse(res.stdout).monitors.map(m => ({...m, name: m.device, label: m.name}))};
 }
 
+/* Keluaran program masuk ke catatan sistem supaya yang gagal bisa ditelusuri:
+ * journalctl --user -t tsunagupad. Kode akses, kode QR, dan isi papan klip tidak
+ * ikut, dan statistik yang datang tiap dua detik cukup sesekali. */
+let hitungStatistik = 0;
+function catat(baris) {
+    if (baris.startsWith('{"event":"stats"') && hitungStatistik++ % 30)
+        return;
+    const isi = baris.replace(/"(qr|teks)":"(?:[^"\\]|\\.)*"/g, '"$1":"…"').replace(/#k=[^\s"&]+/g, '#k=…');
+    GLib.log_structured('Tsunagu-Pad', GLib.LogLevelFlags.LEVEL_MESSAGE, {MESSAGE: isi, SYSLOG_IDENTIFIER: 'tsunagupad'});
+}
+
 /* Proses `tsunagupad` yang berjalan di belakang; keluarannya dibaca per baris. */
 class Daemon {
     constructor(argv, onLine, onExit) {
@@ -218,6 +229,7 @@ class Daemon {
         });
         this._onLine = onLine;
         this._onExit = onExit;
+        catat(`mulai: ${argv.slice(1).join(' ')}`);
         this._readNext();
     }
 
@@ -230,9 +242,14 @@ class Daemon {
                 return; // dibatalkan karena stop()
             }
             if (line === null) {
-                this._proc.wait_async(null, () => this._onExit(this._proc.get_if_exited() && this._proc.get_exit_status() === 0));
+                this._proc.wait_async(null, () => {
+                    catat(this._proc.get_if_exited() ? `berhenti dengan kode ${this._proc.get_exit_status()}`
+                        : `mati oleh sinyal ${this._proc.get_term_sig()}`);
+                    this._onExit(this._proc.get_if_exited() && this._proc.get_exit_status() === 0);
+                });
                 return;
             }
+            catat(line);
             this._onLine(line);
             this._readNext();
         });

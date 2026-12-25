@@ -212,10 +212,14 @@ try {
    * memunculkan peringatan nama pustaka lama dari GJS sendiri; itu bukan galat. */
   let pesan = '';
   const galat = baris.flatMap((b, i) => {
+    if (b.startsWith('Tsunagu-Pad-Message:')) return [];        // catatan dari catat()
     if (/\*\*:|JS ERROR|-Message:/.test(b)) pesan = b;
     return /JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) && !pesan.includes('platform-specific library') ? [i] : [];
   });
   harap('tidak ada galat JavaScript', galat.length === 0);
+  const catatan = baris.filter((x) => x.startsWith('Tsunagu-Pad-Message:'));
+  harap('jejaknya tercatat tanpa kode akses', catatan.some((x) => x.includes('mulai: share')) && catatan.some((x) => x.includes('"event":"ready"'))
+    && catatan.every((x) => !/#k=[^…]|"qr":"[^…]/.test(x)), catatan.slice(0, 3));
   if (galat.length) console.log(baris.slice(Math.max(0, galat[0] - 12), galat[0] + 12).join('\n'));
   harap('argumen program', fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').includes('receive --name Tsunagu-Pad Ubuntu'));
 } catch (e) {

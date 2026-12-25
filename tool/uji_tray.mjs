@@ -129,6 +129,9 @@ try {
   perintah('EXIT');
   harap('keluar rapi', await sampai(() => p.exitCode !== null) && p.exitCode === 0, p.exitCode);
   harap('programnya ikut berhenti', await sampai(async () => !await terbuka()));
+  const catatan = fs.readFileSync(path.join(setelan, 'catatan.txt'), 'utf8');
+  harap('jejaknya tercatat tanpa kode akses', /mulai: .*receive/.test(catatan) && catatan.includes('"event":"ready"')
+    && !catatan.includes(kode()) && !/#k=[^.]|"qr":"[^.]/.test(catatan), catatan.slice(0, 300).replaceAll(kode(), 'KODE'));
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {

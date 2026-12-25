@@ -179,7 +179,7 @@ jobs:
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
-          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin
+          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin adwaita-icon-theme
           gnome-shell --version
           dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
       - name: Uji Ubuntu ke iPad ujung ke ujung (GNOME Shell tanpa layar, halaman iPad di peramban)

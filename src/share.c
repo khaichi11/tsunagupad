@@ -594,6 +594,30 @@ static void meter_attach(GstElement *pipeline, const char *name, Meter *m)
 }
 
 #ifndef G_OS_WIN32
+/* videorate di GStreamer 1.24 (Ubuntu 24.04) menghentikan seluruh program bila menerima
+ * frame tanpa durasi, dan frame dari GNOME memang tidak membawanya. */
+static GstPadProbeReturn beri_durasi(GstPad *pad, GstPadProbeInfo *info, gpointer fps)
+{
+    GstBuffer *b = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (b && (!GST_BUFFER_DURATION_IS_VALID(b) || GST_BUFFER_DURATION(b) == 0)) {
+        b = gst_buffer_make_writable(b);
+        GST_BUFFER_DURATION(b) = GST_SECOND / (guint) MAX(1, GPOINTER_TO_INT(fps));
+        GST_PAD_PROBE_INFO_DATA(info) = b;
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+static void durasi_attach(GstElement *pipeline, int fps)
+{
+    GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "laju");
+    if (!el)
+        return;
+    GstPad *pad = gst_element_get_static_pad(el, "sink");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, beri_durasi, GINT_TO_POINTER(fps), NULL);
+    gst_object_unref(pad);
+    gst_object_unref(el);
+}
+
 /* Layar yang diam tidak perlu di-encode ulang 30 kali per detik. Frame identik
  * dibuang sebelum sampai ke encoder, kecuali beberapa frame pertama dan satu
  * dari tiap IDLE_EVERY: itu menjaga gambar tetap menajam, dan iPad tidak
@@ -1047,7 +1071,7 @@ gboolean share_start(App *app, GError **error)
         } else {
             src = g_strdup_printf(
                 "pipewiresrc %s do-timestamp=true keepalive-time=500 ! "
-                "capsfilter caps=\"%s\" ! videorate drop-only=true max-rate=%d ! "
+                "capsfilter caps=\"%s\" ! videorate name=laju drop-only=true max-rate=%d ! "
                 "video/x-raw(ANY)",
                 sumber, caps, app->fps);
         }
@@ -1100,6 +1124,7 @@ gboolean share_start(App *app, GError **error)
     app->offer_sent = FALSE;
 #ifndef G_OS_WIN32
     tunggu_gambar_pertama(pipeline);
+    durasi_attach(pipeline, app->fps);
     if (app->virtmon) {
         GstElement *feedsrc = gst_bin_get_by_name(GST_BIN(pipeline), "feed");
         if (feedsrc) {

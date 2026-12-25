@@ -23,7 +23,8 @@ export async function bukaGnome({ ukuran = '1280x800', setelan = [], pipewire = 
   env.DBUS_SYSTEM_BUS_ADDRESS = alamatBus;
   for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'GNOME_SETUP_DISPLAY', 'PIPEWIRE_REMOTE', 'PIPEWIRE_RUNTIME_DIR']) delete env[k];
   for (const [skema, kunci, nilai] of [['org.gnome.shell', 'welcome-dialog-last-shown-version', "'99'"],
-    ['org.gnome.desktop.session', 'idle-delay', '0'], ...setelan])
+    ['org.gnome.desktop.session', 'idle-delay', '0'],
+    ['org.gnome.mutter', 'experimental-features', "['scale-monitor-framebuffer']"], ...setelan])     // skala 133% sebelum GNOME 50
     spawnSync('gsettings', ['set', skema, kunci, nilai], { env, stdio: 'inherit' });
 
   const anak = [];

@@ -900,10 +900,49 @@ static void lupakan_perangkat(void)
     notify("Semua perangkat tepercaya dilupakan. Perangkat berikutnya harus diizinkan lagi.");
 }
 
+/* Keluaran program disimpan di catatan.txt supaya yang gagal bisa ditelusuri. Kode akses,
+ * kode QR, dan isi papan klip tidak ikut, dan statistik tiap dua detik cukup sesekali. */
+static void catat(const char *baris)
+{
+    static guint statistik;
+    static GRegex *rahasia, *kode;
+    if (g_str_has_prefix(baris, "{\"event\":\"stats\"") && statistik++ % 30)
+        return;
+    if (!rahasia) {
+        rahasia = g_regex_new("\"(qr|teks)\":\"(?:[^\"\\\\]|\\\\.)*\"", 0, 0, NULL);
+        kode = g_regex_new("#k=[^\\s\"&]+", 0, 0, NULL);
+    }
+    char *a = g_regex_replace_literal(kode, baris, -1, 0, "#k=...", 0, NULL);
+    char *b = a ? g_regex_replace(rahasia, a, -1, 0, "\"\\1\":\"...\"", 0, NULL) : NULL;
+    char *path = g_build_filename(g_get_user_config_dir(), "tsunagupad", "catatan.txt", NULL);
+    GStatBuf st;
+    if (g_stat(path, &st) == 0 && st.st_size > 512 * 1024) {
+        char *lama = g_strconcat(path, ".lama", NULL);
+        g_remove(lama);
+        g_rename(path, lama);
+        g_free(lama);
+    }
+    FILE *f = b ? g_fopen(path, "ab") : NULL;
+    if (f) {
+        GDateTime *t = g_date_time_new_now_local();
+        char *jam = g_date_time_format(t, "%Y-%m-%d %H:%M:%S");
+        fprintf(f, "%s %s\n", jam, b);
+        fclose(f);
+        g_free(jam);
+        g_date_time_unref(t);
+    }
+    g_free(path);
+    g_free(a);
+    g_free(b);
+}
+
 static gboolean child_spawn(GPtrArray *args, const char *kind)
 {
     g_ptr_array_add(args, NULL);
     char *cmd = quote_args((const char *const *) args->pdata);
+    char *mulai = g_strdup_printf("mulai: %s", cmd);
+    catat(mulai);
+    g_free(mulai);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE out_r, out_w;
     if (!CreatePipe(&out_r, &out_w, &sa, 0)) {
@@ -3087,14 +3126,20 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CHILD_LINE: {
         char *line = (char *) lp;
-        if ((guint) wp == child_id && child)
+        if ((guint) wp == child_id && child) {
+            catat(line);
             on_child_line(line);
+        }
         g_free(line);
         return 0;
     }
     case WM_CHILD_EXIT:
-        if ((guint) wp == child_id)
+        if ((guint) wp == child_id) {
+            char *akhir = g_strdup_printf("berhenti dengan kode %lu", (unsigned long) lp);
+            catat(akhir);
+            g_free(akhir);
             on_child_exit((DWORD) lp);
+        }
         return 0;
     case WM_TASK_DONE:
         on_task_done((Task *) lp);
