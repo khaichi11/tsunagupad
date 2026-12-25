@@ -315,6 +315,7 @@ Section "Uninstall"
   ; Pengaturan pengguna yang menghapus (sama seperti uninstall.sh di Linux).
   SetShellVarContext current
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Tsunagu-Pad"
+  Delete "$SENDTO\Tsunagu-Pad.lnk"
   RMDir /r "$LOCALAPPDATA\tsunagupad"
 
   DeleteRegKey HKLM "${UNINST_KEY}"

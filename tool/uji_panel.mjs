@@ -100,6 +100,8 @@ try {
   await kirimBerkas(hp, 3, 'foto <1>.jpg', isi);
   await kirimBerkas(hp, 4, 'foto & dua.jpg', isi);
   harap('berkas beruntun jadi satu pemberitahuan', await sampai(`${kabar}.some((x) => x.startsWith('2 berkas diterima dari HP Uji|'))`), js(`return ${kabar};`));
+  js(`for (const nama of ['satu.pdf', 'dua.pdf', 'tiga.pdf']) t._onLine(t._daemon, 'receive', JSON.stringify({event: 'berkas', state: 'terkirim', nama}));`);
+  harap('berkas terkirim juga satu pemberitahuan', await sampai(`${kabar}.some((x) => x === '3 berkas terkirim|tiga.pdf dan 2 lainnya')`), js(`return ${kabar};`));
   hp.kirim('C', 'teks dari HP ✓');
   harap('teks dari HP masuk papan klip', await sampai(`(() => { const {St} = imports.gi; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, x) => { t._uji = x; });
     return t._uji === 'teks dari HP ✓'; })()`), js('return String(t._uji);'));
@@ -123,8 +125,10 @@ try {
   harap('pindah mode', await sampai(`t._daemonKind === 'share' && t._qrRows.length > 100 && t.subtitle === 'Menunggu iPad…'`), js('return [t._daemonKind, t.subtitle];'));
   js('t._stopDaemon();');
   harap('berhenti', await sampai('!t.checked && !t._infoItem.visible'));
-  const galat = fs.readFileSync(log, 'utf8').split('\n').filter((b) => /JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b));
-  harap('tidak ada galat JavaScript', galat.length === 0, galat.slice(0, 4));
+  const baris = fs.readFileSync(log, 'utf8').split('\n');
+  const galat = baris.flatMap((b, i) => (/JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) ? [i] : []));
+  harap('tidak ada galat JavaScript', galat.length === 0);
+  if (galat.length) console.log(baris.slice(Math.max(0, galat[0] - 12), galat[0] + 12).join('\n'));
   harap('argumen program', fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').includes('receive --name Tsunagu-Pad Ubuntu'));
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);

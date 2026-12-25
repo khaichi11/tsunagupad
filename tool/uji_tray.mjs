@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+/* Uji panel Windows (ikon di samping jam) pada program yang terpasang, dengan setelan di
+ * folder sementara: siap sejak masuk Windows, izin HP baru lewat kotak pesan, "Kirim ke"
+ * dari File Explorer, berkas masuk, pulih sesudah programnya mati mendadak, dan keluar.
+ *
+ *   node tool/uji_tray.mjs "C:\Program Files\Tsunagu-Pad\bin"
+ * SPDX-License-Identifier: MIT
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.TSUNAGUPAD_UJI_PORT = '8765';       // panel memakai port bawaan
+const { bersihkan, kode, lingkungan, rumah } = await import('./daemon.mjs');
+const { hpJaringan, kirimBerkas, terimaBerkas } = await import('./hp_tiruan.mjs');
+const { harap, lulus, tunggu } = await import('./peramban.mjs');
+
+const bin = process.argv[2];
+const tray = path.join(bin, 'tsunagupad-tray.exe');
+const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113 };   // enum di tray/tray.c
+
+function powershell(isi) {
+  const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -Namespace Uji -Name W -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kelas, string judul);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+'@
+${isi}`, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 });
+  if (r.stderr.trim()) console.error(r.stderr.slice(0, 600));
+  return r.stdout.trim();
+}
+const perintah = (nama) => powershell(`[Uji.W]::PostMessageW([Uji.W]::FindWindowW('TsunaguPadTray', $null), 0x111, [IntPtr]${PERINTAH[nama]}, [IntPtr]::Zero)`);
+/* Menjawab kotak pesan dengan judul itu: 6 = Ya, 7 = Tidak. */
+const jawab = (judul, tombol) => powershell(`for ($i = 0; $i -lt 100; $i++) {
+  $h = [Uji.W]::FindWindowW('#32770', '${judul}')
+  if ($h -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 300; [Uji.W]::PostMessageW($h, 0x111, [IntPtr]${tombol}, [IntPtr]::Zero); break }
+  Start-Sleep -Milliseconds 200 }`);
+const terbuka = () => new Promise((ok) => {
+  const s = net.connect(8765, '127.0.0.1');
+  s.on('connect', () => { s.destroy(); ok(true); });
+  s.on('error', () => ok(false));
+});
+const sampai = async (f, ms = 15000) => {
+  for (const batas = Date.now() + ms; Date.now() < batas; await tunggu(200)) {
+    const v = await f();
+    if (v) return v;
+  }
+  return null;
+};
+const pidProgram = () => powershell(`(Get-Process tsunagupad -ErrorAction SilentlyContinue).Id -join ' '`);
+
+harap('port 8765 kosong sebelum diuji', !await terbuka());
+const setelan = path.join(rumah, 'tsunagupad');
+fs.writeFileSync(path.join(setelan, 'panel.json'), JSON.stringify({ mode: 'receive', autoReceive: true }));
+for (const tanda of ['autostart-asked', 'tray-promoted']) fs.writeFileSync(path.join(setelan, tanda), '');
+
+const p = spawn(tray, ['--autostart'], { env: lingkungan, stdio: 'ignore' });
+let hp = null;
+try {
+  harap('siap menerima sejak masuk Windows', await sampai(terbuka, 40000));
+  const simpan = JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8'));
+  harap('setelan tetap tersimpan', simpan.autoReceive === true && simpan.mode === 'receive', simpan);
+  const tautan = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'SendTo', 'Tsunagu-Pad.lnk');
+  harap('pintasan "Kirim ke" dibuat', await sampai(() => fs.existsSync(tautan)));
+  const tujuan = powershell(`$l = (New-Object -ComObject WScript.Shell).CreateShortcut('${tautan}'); $l.TargetPath + '|' + $l.Arguments`);
+  harap('pintasannya menunjuk ke panel', tujuan.toLowerCase() === `${tray}|--kirim`.toLowerCase(), tujuan);
+
+  /* ---------- HP baru ---------- */
+  hp = await hpJaringan();
+  harap('HP baru menunggu izin', hp.pesan.some((m) => m.isi.type === 'menunggu_izin'));
+  harap('kotak izin dijawab Ya', jawab('Tsunagu-Pad: izinkan perangkat?', 6) === 'True');
+  harap('HP masuk sesudah diizinkan', await hp.sampai((m) => m.isi.type === 'welcome', 8000), hp.kodeTutup);
+  hp.info(false);
+
+  /* ---------- panel ---------- */
+  perintah('SHOW_PANEL');
+  const ukuran = powershell(`Start-Sleep -Milliseconds 800; $r = New-Object 'int[]' 4
+[void][Uji.W]::GetWindowRect([Uji.W]::FindWindowW('TsunaguPadPanel', $null), $r); "$($r[2] - $r[0])x$($r[3] - $r[1])"`);
+  const [lebar, tinggi] = ukuran.split('x').map(Number);
+  harap('panel digambar', lebar >= 340 && tinggi >= 400, ukuran);
+  perintah('COPY');
+  const alamat = powershell('Start-Sleep -Milliseconds 500; Get-Clipboard');
+  harap('alamat sambungan di papan klip', /^http:\/\/[\d.]+:8765\/#k=/.test(alamat) && alamat.endsWith(kode()), alamat.replace(kode(), 'KODE'));
+
+  /* ---------- berkas ---------- */
+  const isi = randomBytes(3 * 1024 * 1024 + 11);
+  const asal = path.join(rumah, 'dari laptop ✓ & (1).bin');
+  fs.writeFileSync(asal, isi);
+  const datang = terimaBerkas(hp);
+  spawnSync(tray, ['--kirim', asal], { env: lingkungan });
+  const f = await Promise.race([datang, tunggu(15000)]);
+  harap('"Kirim ke" sampai utuh di HP', f && f.isi.equals(isi) && f.nama === path.basename(asal), f?.nama);
+  const nama = `uji tray ${Date.now()}.bin`;
+  await kirimBerkas(hp, 3, nama, isi);
+  const simpanan = path.join(os.homedir(), 'Downloads', 'Tsunagu-Pad', nama);
+  harap('berkas dari HP tersimpan di Unduhan', await sampai(() => fs.existsSync(simpanan) && fs.readFileSync(simpanan).equals(isi)), simpanan);
+  await tunggu(1500);     // pemberitahuannya sempat tampil
+  harap('panel tetap berjalan', p.exitCode === null);
+  try { fs.unlinkSync(simpanan); } catch { /* tidak ada */ }
+
+  /* ---------- pulih dan berhenti ---------- */
+  hp.tutup();
+  const lama = pidProgram();
+  spawnSync('taskkill', ['/F', '/IM', 'tsunagupad.exe']);
+  harap('dinyalakan lagi sesudah mati mendadak', await sampai(async () => await terbuka() && pidProgram() !== lama, 25000), [lama, pidProgram()]);
+  hp = await hpJaringan();
+  harap('HP yang sudah diizinkan langsung masuk', await hp.sampai((m) => m.isi.type === 'welcome', 8000), hp.pesan.map((m) => m.isi.type));
+  hp.tutup();
+  spawnSync(path.join(bin, 'tsunagupad.exe'), ['off'], { env: lingkungan, stdio: 'inherit' });
+  harap('berhenti dari terminal', await sampai(async () => !await terbuka()));
+  await tunggu(5000);
+  harap('yang dihentikan sengaja tidak dinyalakan lagi', !await terbuka());
+  perintah('TOGGLE');
+  harap('menyala lagi dari panel', await sampai(terbuka, 25000));
+  perintah('EXIT');
+  harap('keluar rapi', await sampai(() => p.exitCode !== null) && p.exitCode === 0, p.exitCode);
+  harap('programnya ikut berhenti', await sampai(async () => !await terbuka()));
+} catch (e) {
+  harap(`terhenti: ${e.stack}`, false);
+} finally {
+  if (p.exitCode === null) p.kill();
+}
+await bersihkan();
+process.exit(lulus() ? 0 : 1);

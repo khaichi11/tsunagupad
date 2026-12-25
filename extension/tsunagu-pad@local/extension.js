@@ -395,10 +395,11 @@ class TanyaDialog extends ModalDialog.ModalDialog {
     }
 });
 
-/* Pemberitahuan berkas yang datang. Lewat D-Bus, bukan Main.notify, karena perlu tombol
- * dan bisa diperbarui di tempat: empat puluh foto cukup satu pemberitahuan. */
+/* Pemberitahuan berkas yang datang atau terkirim. Lewat D-Bus, bukan Main.notify, karena
+ * perlu tombol dan bisa diperbarui di tempat: empat puluh foto cukup satu pemberitahuan. */
 class KabarBerkas {
-    constructor() {
+    constructor(arah) {
+        this._arah = arah;
         this._id = 0;
         this._timer = 0;
         this._berkas = [];
@@ -417,7 +418,7 @@ class KabarBerkas {
         ];
     }
 
-    terima(nama, path, dari) {
+    catat(nama, path = null, dari = '') {
         this._berkas.push({nama, path, dari});
         /* Ditunggu sebentar supaya kiriman beruntun terkumpul. */
         if (!this._timer) {
@@ -431,13 +432,14 @@ class KabarBerkas {
 
     _kabari() {
         const n = this._berkas.length;
-        const {nama, dari} = this._berkas[n - 1];
-        const judul = (n === 1 ? 'Berkas diterima' : `${n} berkas diterima`) + (dari ? ` dari ${dari}` : '');
+        const {nama, path, dari} = this._berkas[n - 1];
+        const judul = `${n === 1 ? 'Berkas' : `${n} berkas`} ${this._arah}${dari ? ` dari ${dari}` : ''}`;
         const isi = n === 1 ? nama : `${nama} dan ${n - 1} lainnya`;
         Gio.DBus.session.call('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
             'org.freedesktop.Notifications', 'Notify',
             new GLib.Variant('(susssasa{sv}i)', ['Tsunagu-Pad', this._id, 'folder-download-symbolic', judul,
-                GLib.markup_escape_text(isi, -1), ['default', 'Tampilkan', 'folder', 'Tampilkan di Files'], {}, -1]),
+                GLib.markup_escape_text(isi, -1), path ? ['default', 'Tampilkan', 'folder', 'Tampilkan di Files'] : [],
+                {transient: new GLib.Variant('b', !path)}, -1]),
             new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
                 try {
                     [this._id] = conn.call_finish(res).deepUnpack();
@@ -448,7 +450,9 @@ class KabarBerkas {
     }
 
     _tampilkan() {
-        const uri = this._berkas.slice(-50).map(b => Gio.File.new_for_path(b.path).get_uri());
+        const uri = this._berkas.slice(-50).filter(b => b.path).map(b => Gio.File.new_for_path(b.path).get_uri());
+        if (!uri.length)
+            return;
         Gio.DBus.session.call('org.freedesktop.FileManager1', '/org/freedesktop/FileManager1',
             'org.freedesktop.FileManager1', 'ShowItems', new GLib.Variant('(ass)', [uri, '']),
             null, Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
@@ -580,7 +584,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._copyTimeoutId = 0;
         this._pollId = 0;
         this._destroyed = false;
-        this._kabarBerkas = new KabarBerkas();
+        this._berkasMasuk = new KabarBerkas('diterima');
+        this._berkasKeluar = new KabarBerkas('terkirim');
 
         this.menu.setHeader('video-display-symbolic', 'Tsunagu-Pad', 'Satukan layar Ubuntu, iPad, dan HP');
         this._buildMenu();
@@ -1197,7 +1202,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 this._urls = (ev.urls ?? '').split(' ').filter(Boolean);
                 this._qrRows = ev.qr;
                 this._qrIndex = 0;
-                if (kind === 'share')
+                if (kind === 'share' && ['Menyiapkan…', 'Menunggu izin GNOME…'].includes(this._status))
                     this._status = 'Menunggu iPad…';
                 break;
             case 'hp':
@@ -1208,11 +1213,13 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 break;
             case 'berkas':
                 if (ev.state === 'diterima')
-                    this._kabarBerkas.terima(ev.nama, ev.path, ev.dari);
+                    this._berkasMasuk.catat(ev.nama, ev.path, ev.dari);
                 else if (ev.state === 'gagal')
                     this._notify(ev.message || 'Berkas gagal dikirim.');
                 else if (ev.state === 'terkirim')
-                    this._notify(`Terkirim: ${ev.nama}`);
+                    this._berkasKeluar.catat(ev.nama);
+                else if (ev.state === 'menawarkan')
+                    this._notify(`Terima berkasnya di ${ev.ke}.`);
                 break;
             case 'klip':
                 St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, ev.teks);
@@ -1489,7 +1496,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
         Main.layoutManager.disconnect(this._monitorsChangedId);
         this._langganan.forEach(id => Gio.DBus.session.signal_unsubscribe(id));
         Gio.bus_unwatch_name(this._namaBus);
-        this._kabarBerkas.destroy();
+        this._berkasMasuk.destroy();
+        this._berkasKeluar.destroy();
         this._dialog?.close();
         this._daemon?.stop();
         this._daemon = null;

@@ -34,16 +34,28 @@ const sampai = async (f, ms = 20000) => {
 const d = jalankan(program, ['receive', '--no-airplay', '--no-cable', '--no-localsend']);
 let j = null;
 
-/* Letak satu unsur di layar HP, dalam 0..1. */
+const LAYAR = 'dumpsys window displays | sed -n "/mDisplayId=0/,/cur=/p" | grep -o "cur=[0-9]*x[0-9]*"';
+
+/* Letak satu unsur di layar HP, dalam 0..1. Ukuran layar tidak diambil dari unsur paling
+ * luar: saat HP rebah, bagian di samping kamera depan bisa tidak dipakai aplikasi. */
 function unsur(cocok) {
-  const xml = coba('uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml');
-  const [, lebar, tinggi] = xml.match(/bounds="\[0,0\]\[(\d+),(\d+)\]"/) || [];
+  const xml = coba(`${LAYAR}; rm -f /sdcard/uji.xml; uiautomator dump /sdcard/uji.xml > /dev/null; cat /sdcard/uji.xml`);
+  const [, lebar, tinggi] = xml.match(/cur=(\d+)x(\d+)/) || [];
   for (const m of xml.matchAll(/<node [^>]*>/g)) {
     if (!cocok.test(m[0])) continue;
     const [, a, b, c, e] = m[0].match(/bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/).map(Number);
     return { x: (a + c) / 2 / lebar, y: (b + e) / 2 / tinggi, tengah: `${(a + c) >> 1} ${(b + e) >> 1}`, simpul: m[0] };
   }
   return null;
+}
+/* Memutar layar HP. Lewat layanan jendela langsung: perubahan setelan saja kadang tidak
+ * diikuti Android. Layar utama HP selalu tegak, jadi hasilnya dilihat dari aplikasi. */
+async function putar(n) {
+  sh(`cmd window user-rotation lock ${n}`);
+  await sampai(() => {
+    const [, w, h] = (coba(LAYAR).match(/cur=(\d+)x(\d+)/) || []).map(Number);
+    return n % 2 ? w > h : w < h;
+  }, 5000);
 }
 const fokus = () => (coba('dumpsys activity activities').match(/topResumedActivity=.*?([\w.]+\/[\w.]+)/) || ['', ''])[1];
 
@@ -82,6 +94,8 @@ async function setujui() {
     if (b) {
       ditekan += `${b.simpul.match(/text="([^"]*)"/)[1]} `;
       sh(`input tap ${b.tengah}`);
+    } else if (/^cur=(\d{4})x/.test(coba(LAYAR))) {
+      sh('cmd window user-rotation lock 0');    // rebah: tombolnya di bawah layar
     }
     return tampil();
   }, 60000);
@@ -91,7 +105,8 @@ const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsuna
 
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
-  sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put global stay_on_while_plugged_in 7');
+  sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 7; input keyevent KEYCODE_HOME');
+  await putar(0);
   coba(`pm uninstall ${PAKET}`);
   coba(`content delete --uri content://media/external/downloads --where "_display_name like 'dari laptop%'"; rm -rf /sdcard/Download/Tsunagu-Pad`);
   await pasang('tsunagupad.apk');
@@ -114,11 +129,11 @@ try {
     await j.nilai('`${kanvas.width}x${kanvas.height}`'));
 
   /* ---------- diputar ---------- */
-  sh('settings put system user_rotation 1');
+  await putar(1);
   harap('gambar ikut melebar saat HP diputar', await j.sampai('kanvas.width > kanvas.height && hp.w > hp.h', 15000), await j.nilai('`${kanvas.width}x${kanvas.height} ${hp.w}x${hp.h}`'));
   await tunggu(1200);
   harap('isi jendela tetap sama sesudah diputar', await sampai(async () => (await beda()) < 8), await beda());
-  sh('settings put system user_rotation 0');
+  await putar(0);
   await j.sampai('kanvas.width < kanvas.height', 15000);
 
   /* ---------- berkas ---------- */
@@ -152,9 +167,10 @@ try {
   j = await halamanTerbuka(portJendela, '/hp.html');
   await j.sampai('statistik.frame > 0 && keadaan.kontrol', 20000);
   harap('kendali aktif', await j.nilai('keadaan.kontrol && !keadaan.hid'), await j.nilai('JSON.stringify(keadaan)'));
-  for (const [nama, putar] of [['tegak', 0], ['rebah', 1]]) {
-    sh(`settings put system user_rotation ${putar}; am force-stop com.android.settings; am start -W -a android.settings.SETTINGS`);
-    await j.sampai(`kanvas.width ${putar ? '>' : '<'} kanvas.height`, 15000);
+  for (const [nama, arah] of [['tegak', 0], ['rebah', 1]]) {
+    await putar(arah);
+    sh(`am force-stop com.android.settings; am start -W -a android.settings.SETTINGS`);
+    await j.sampai(`kanvas.width ${arah ? '>' : '<'} kanvas.height`, 15000);
     await tunggu(1500);
     const awal = fokus();
     const menu = await sampai(() => unsur(/text="(Network|Connected|Apps|Notifications)[^"]*"/));
@@ -164,7 +180,7 @@ try {
     await j.nilai('$("kembali").click()');
     harap(`tombol Kembali, layar ${nama}`, await sampai(() => fokus() === awal || null, 8000), fokus());
   }
-  sh('settings put system user_rotation 0');
+  await putar(0);
   await j.sampai('kanvas.width < kanvas.height', 15000);
   await tunggu(1000);
   const cari = await sampai(() => unsur(/(text|content-desc)="Search[^"]*"/i));
@@ -183,7 +199,7 @@ try {
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
-  coba('settings put system user_rotation 0; settings delete secure enabled_accessibility_services');
+  coba('cmd window user-rotation lock 0; settings delete secure enabled_accessibility_services');
   harap('receive berhenti rapi', await d.berhenti() === 0);
 }
 await bersihkan();

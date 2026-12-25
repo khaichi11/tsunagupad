@@ -295,6 +295,11 @@ jobs:
         run: |
           node tool/uji_hp.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
+      - name: Uji panel di samping jam
+        shell: pwsh
+        run: |
+          node tool/uji_tray.mjs "$env:ProgramFiles\Tsunagu-Pad\bin"
+          exit $LASTEXITCODE
       - name: Uji layar kedua (monitor virtual disambungkan lalu dilepas)
         shell: pwsh
         run: |

@@ -16,14 +16,14 @@ export const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 const windows = process.platform === 'win32';
 
 export const rumah = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-uji-hp-'));
-export const port = await portBebas();
+export const port = Number(process.env.TSUNAGUPAD_UJI_PORT) || await portBebas();
 export const portJendela = await portBebas();
 const setelan = path.join(rumah, 'tsunagupad');
 fs.mkdirSync(setelan, { recursive: true });
 fs.mkdirSync(path.join(rumah, 'unduhan'));
 fs.writeFileSync(path.join(rumah, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${rumah}/unduhan"\n`);
 
-const lingkungan = {
+export const lingkungan = {
   ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), LOCALAPPDATA: rumah,
   TSUNAGUPAD_BROWSER: cariPeramban(),
   TSUNAGUPAD_BROWSER_ARGS: `--headless=new --remote-debugging-port=${portJendela}${process.env.CI && !windows ? ' --no-sandbox' : ''}`,
