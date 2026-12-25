@@ -214,13 +214,11 @@ async function diAndroid() {
   await tempel('Wi-Fi 5');
   harap('Android: ketikan keyboard USB masuk', await sampai(() => unsur(KOLOM)?.simpul.includes('text="Wi-Fi 5"')), unsur(KOLOM)?.simpul);
   await j.nilai('$("terkini").click()');
-  await tunggu(1500);
   /* Bagi Android laptop adalah keyboard fisik, jadi yang muncul pemilih aplikasi milik launcher. */
-  const depan = `${fokus()} ${sh('dumpsys window').match(/mCurrentFocus=Window.*/g)}`;
-  harap('Android: tombol Aplikasi terkini', /launcher|recents|taskbar/i.test(depan), depan);
+  const depan = () => `${fokus()} ${sh('dumpsys window').match(/mCurrentFocus=Window.*/g)}`;
+  harap('Android: tombol Aplikasi terkini', await sampai(() => /launcher|recents|taskbar/i.test(depan()), 10000), depan());
   await j.nilai('$("beranda").click()');
-  await tunggu(1200);
-  harap('Android: tombol Beranda', /launcher/i.test(fokus()), fokus());
+  harap('Android: tombol Beranda', await sampai(() => /launcher/i.test(fokus()), 10000), fokus());
   hp.pantau = null;
   hid.stdin.end();
   hp.info(true);

@@ -83,14 +83,17 @@ async function diAndroid(deskriptor) {
   teks = '';
   for (const report of semua) { perintah({ command: 'report', report }); await tunggu(5); }
   await tunggu(800);
-  const tombolnya = [...teks.matchAll(/EV_KEY\s+(\S+)\s+DOWN/g)].map((m) => m[1]);
+  /* Bagi Android mouse dan keyboard dua perangkat: urutannya hanya pasti di dalam masing-masing. */
+  const tombolnya = {};
+  for (const [, alat, tombol] of teks.matchAll(/(\/dev\/input\/\w+): EV_KEY\s+(\S+)\s+DOWN/g))
+    if (!tombol.startsWith('BTN_TOOL')) (tombolnya[alat] ||= []).push(tombol);
   const total = (nama) => [...teks.matchAll(new RegExp(`EV_REL\\s+${nama}\\s+([0-9a-f]{8})`, 'g'))].reduce((n, m) => n + (parseInt(m[1], 16) | 0), 0);
   const dikirim = semua.filter((r) => r[0] === 3).map((r) => mouse(Buffer.from(r.slice(1)).toString('hex')));
   const jumlah = (k) => dikirim.reduce((n, g) => n + g[k], 0);
   harap('Android: gerakan dan roda sama persis', total('REL_X') === jumlah('x') && total('REL_Y') === jumlah('y') && total('REL_WHEEL') === jumlah('roda'),
     [total('REL_X'), total('REL_Y'), total('REL_WHEEL')]);
-  harap('Android: tombol sama', JSON.stringify(tombolnya.filter((x) => !/BTN_TOOL/.test(x))) ===
-    '["BTN_MOUSE","BTN_RIGHT","KEY_MENU","KEY_A","KEY_B","KEY_LEFTMETA","KEY_C","KEY_D","KEY_MENU","KEY_MENU"]', tombolnya);
+  harap('Android: tombol sama', Object.values(tombolnya).map((x) => x.join(' ')).sort().join(' | ') ===
+    'BTN_MOUSE BTN_RIGHT | KEY_MENU KEY_A KEY_B KEY_LEFTMETA KEY_C KEY_D KEY_MENU KEY_MENU', tombolnya);
   hid.stdin.end();
   dengar.kill();
 }
