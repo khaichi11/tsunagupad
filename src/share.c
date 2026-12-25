@@ -644,6 +644,16 @@ static void tanpa_tunda(GstBaseSrc *src, GstBuffer *b, GstClockTime *mulai, GstC
     *mulai = *akhir = GST_CLOCK_TIME_NONE;
 }
 
+/* Begitu WebRTC tersambung, webrtcbin meminta seluruh rantai bernegosiasi ulang. Bagi
+ * pipewiresrc itu berarti alirannya ditutup lalu dibuka lagi, dengan memori frame yang baru:
+ * gambar tersendat tepat di awal, dan di GNOME 46 yang lambat frame sesudahnya datang tanpa
+ * isi. Bentuk gambarnya tidak pernah berubah selama pipeline hidup, jadi tidak diteruskan. */
+static GstPadProbeReturn tanpa_ulang(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    return GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_RECONFIGURE
+        ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+}
+
 static void atur_sumber(GstElement *pipeline, int fps, gboolean kabel)
 {
     GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "layar");
@@ -657,6 +667,11 @@ static void atur_sumber(GstElement *pipeline, int fps, gboolean kabel)
     g_clear_object(&mix);
     GstPad *pad = gst_element_get_static_pad(el, "src");
     gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, batas_laju, d, g_free);
+    /* Dicegat di pad sesudahnya: pad sumber sudah menandai dirinya sebelum probe-nya dipanggil. */
+    GstPad *lanjut = gst_pad_get_peer(pad);
+    if (lanjut)
+        gst_pad_add_probe(lanjut, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, tanpa_ulang, NULL, NULL);
+    g_clear_object(&lanjut);
     gst_object_unref(pad);
     gst_object_unref(el);
     if (!(el = gst_bin_get_by_name(GST_BIN(pipeline), "enc")))

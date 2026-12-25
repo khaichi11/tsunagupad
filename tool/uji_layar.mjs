@@ -27,7 +27,11 @@ const alamat = Object.values(os.networkInterfaces()).flat().find((a) => a.family
 
 const gnome = await bukaGnome({ ukuran: process.env.HZ ? `${ukuran}@${process.env.HZ}` : ukuran, pipewire: true });
 const lingkungan = { ...gnome.env, WAYLAND_DISPLAY: '' };
-const berbagi = (...lain) => jalankan(program, ['share', '--encoder', encoder, '--pen', 'mouse', '--no-localsend', ...lain], lingkungan);
+/* JEJAK=folder: jejak GStreamer dan PipeWire tiap program disimpan, untuk kegagalan yang hanya muncul di CI. */
+let ke = 0;
+const jejak = () => process.env.JEJAK ? { GST_DEBUG: '2,pipewire*:6', GST_DEBUG_NO_COLOR: '1', GST_DEBUG_FILE: path.join(process.env.JEJAK, `gst-${++ke}.log`),
+  PIPEWIRE_DEBUG: '3,pw.stream:4,mod.client-node:4,conn.client-node:4', PIPEWIRE_LOG: path.join(process.env.JEJAK, `pw-${ke}.log`) } : {};
+const berbagi = (...lain) => jalankan(program, ['share', '--encoder', encoder, '--pen', 'mouse', '--no-localsend', ...lain], { ...lingkungan, ...jejak() });
 
 /* Jam dalam bentuk 16 kotak hitam putih di pojok kiri atas, diganti setiap frame. */
 const PASANG_JAM = `const {Clutter, GLib, St} = imports.gi;

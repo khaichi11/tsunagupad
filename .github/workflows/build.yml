@@ -182,14 +182,24 @@ jobs:
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
-          sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin adwaita-icon-theme librsvg2-common
+          sudo apt-get install -y --no-install-recommends gnome-shell gjs gsettings-desktop-schemas libglib2.0-bin adwaita-icon-theme librsvg2-common
           gnome-shell --version
           dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
       - name: Uji Ubuntu ke iPad ujung ke ujung (GNOME Shell tanpa layar, halaman iPad di peramban)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |
           sudo apt-get install -y --no-install-recommends pipewire wireplumber gstreamer1.0-pipewire
+          mkdir -p "$JEJAK"
           dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu
+        env:
+          JEJAK: ${{ runner.temp }}/jejak
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() && runner.arch == 'X64' }}
+        with:
+          name: jejak-layar
+          path: ${{ runner.temp }}/jejak
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Paket .deb
         run: tool/build_deb.sh
       - name: Uji login tanpa monitor dari paket itu (Xorg Tegra dan GDM tiruan)

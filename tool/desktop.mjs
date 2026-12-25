@@ -64,7 +64,8 @@ export async function bukaGnome({ ukuran = '1280x800', setelan = [], pipewire = 
     jalankan: (program, argumen) => mulai(program, argumen, path.basename(program)),
     wayland: () => fs.readdirSync(env.XDG_RUNTIME_DIR).find((n) => /^wayland-\d+$/.test(n)),
     async tutup() {
-      for (const p of anak) p.kill();
+      /* Mutter 50 runtuh saat disuruh berhenti sesudah berbagi layar; desktop uji ini langsung dimatikan. */
+      for (const p of anak) p.kill('SIGKILL');
       await tunggu(800);
       process.kill(Number(pidBus));
     },

@@ -78,6 +78,7 @@ function loadConfig() {
         quality: 'lancar',
         fullscreen: false,
         autoStart: false,
+        tinjau: true,
         tuning: 2,
     };
     let config;
@@ -448,10 +449,12 @@ class TanyaDialog extends ModalDialog.ModalDialog {
 });
 
 /* Pemberitahuan berkas yang datang atau terkirim. Lewat D-Bus, bukan Main.notify, karena
- * perlu tombol dan bisa diperbarui di tempat: empat puluh foto cukup satu pemberitahuan. */
+ * perlu tombol dan bisa diperbarui di tempat: empat puluh foto cukup satu pemberitahuan.
+ * judul(berkas, dari) menyusun judulnya; tombol = [nama, kerja] mengganti "Tampilkan". */
 class KabarBerkas {
-    constructor(arah) {
-        this._arah = arah;
+    constructor(judul, tombol = null) {
+        this._judul = judul;
+        this._tombol = tombol;
         this._id = 0;
         this._timer = 0;
         this._berkas = [];
@@ -462,7 +465,7 @@ class KabarBerkas {
                     kerja();
             });
         this._langganan = [
-            dengar('ActionInvoked', () => this._tampilkan()),
+            dengar('ActionInvoked', () => this._tombol ? this._tombol[1]() : this._tampilkan()),
             dengar('NotificationClosed', () => {
                 this._id = 0;
                 this._berkas = [];
@@ -485,13 +488,14 @@ class KabarBerkas {
     _kabari() {
         const n = this._berkas.length;
         const {nama, path, dari} = this._berkas[n - 1];
-        const judul = `${n === 1 ? 'Berkas' : `${n} berkas`} ${this._arah}${dari ? ` dari ${dari}` : ''}`;
+        const judul = this._judul(n === 1 ? 'Berkas' : `${n} berkas`, dari ? ` dari ${dari}` : '');
         const isi = n === 1 ? nama : `${nama} dan ${n - 1} lainnya`;
+        const aksi = this._tombol ? ['default', this._tombol[0], 'tombol', this._tombol[0]]
+            : path ? ['default', 'Tampilkan', 'folder', 'Tampilkan di Files'] : [];
         Gio.DBus.session.call('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
             'org.freedesktop.Notifications', 'Notify',
             new GLib.Variant('(susssasa{sv}i)', ['Tsunagu-Pad', this._id, 'folder-download-symbolic', judul,
-                GLib.markup_escape_text(isi, -1), path ? ['default', 'Tampilkan', 'folder', 'Tampilkan di Files'] : [],
-                {transient: new GLib.Variant('b', !path)}, -1]),
+                GLib.markup_escape_text(isi, -1), aksi, {transient: new GLib.Variant('b', !aksi.length)}, -1]),
             new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
                 try {
                     [this._id] = conn.call_finish(res).deepUnpack();
@@ -499,6 +503,19 @@ class KabarBerkas {
                     Main.notify(judul, isi);
                 }
             });
+    }
+
+    /* Tidak berlaku lagi: berkasnya sudah diurus. */
+    tutup() {
+        if (this._timer)
+            GLib.Source.remove(this._timer);
+        this._timer = 0;
+        this._berkas = [];
+        if (this._id) {
+            Gio.DBus.session.call('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
+                'org.freedesktop.Notifications', 'CloseNotification', new GLib.Variant('(u)', [this._id]),
+                null, Gio.DBusCallFlags.NONE, -1, null, null);
+        }
     }
 
     _tampilkan() {
@@ -684,8 +701,11 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._copyTimeoutId = 0;
         this._pollId = 0;
         this._destroyed = false;
-        this._berkasMasuk = new KabarBerkas('diterima');
-        this._berkasKeluar = new KabarBerkas('terkirim');
+        this._berkasMasuk = new KabarBerkas((berkas, dari) => `${berkas} diterima${dari}`);
+        this._berkasKeluar = new KabarBerkas(berkas => `${berkas} terkirim`);
+        this._berkasTinjau = new KabarBerkas((berkas, dari) => `${berkas}${dari} menunggu ditinjau`,
+            ['Tinjau', () => this._tinjau()]);
+        this._menunggu = 0;
 
         this.menu.setHeader('video-display-symbolic', 'Tsunagu-Pad', 'Satukan layar Ubuntu, iPad, dan HP');
         this._buildMenu();
@@ -732,7 +752,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 'Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan diingat.',
                 'Izinkan', ya => izinPanggil('Jawab', new GLib.Variant('(sb)', [sidik, ya])))),
             tanya('MintaKiriman', (id, dari, isi) => new TanyaDialog(`Terima berkas dari ${dari}?`,
-                `${isi}\nDisimpan di folder Unduhan. Perangkat yang diterima diingat.`,
+                `${isi}\n${this._config.tinjau ? 'Isinya bisa ditinjau dulu sebelum disimpan.' : 'Disimpan di folder Unduhan.'} ` +
+                'Perangkat yang diterima diingat.',
                 'Terima', ya => izinPanggil('JawabKiriman', new GLib.Variant('(sb)', [id, ya])))),
         ];
         /* Berbagi layar bisa dinyalakan service login; namanya di bus muncul dan hilang
@@ -863,6 +884,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._perangkatItem = this._rowItem(perangkat);
         this._isi.addMenuItem(this._perangkatItem);
 
+        /* Berkas yang ditahan sampai pengguna melihat isinya. */
+        this._tinjauItem = this._isi.addAction('Tinjau berkas', () => this._tinjau());
+        this._tinjauItem.add_style_class_name('tsunagupad-link');
+
         /* Hotspot menyala berarti ada dua kode yang harus dipindai berurutan. Yang tampil
          * satu per satu: dua kode berdampingan membuat kamera memilih yang salah. */
         this._langkahControl = new Segmented([
@@ -940,11 +965,17 @@ class TsunaguPadToggle extends QuickMenuToggle {
         });
 
         /* Jendela HP atau Jetson yang sempat ditutup. */
-        this._windowItem = this._isi.addAction('Tampilkan layar HP', () => izinPanggil('Jendela'));
+        this._windowItem = this._isi.addAction('Tampilkan layar HP', () => {
+            izinPanggil('Jendela');
+            this._keDepan(this._sumber.hp?.nama, 'Jetson', 'Tsunagu-Pad');
+        });
         this._windowItem.add_style_class_name('tsunagupad-link');
 
         /* Laptop menjadi mouse dan keyboard Bluetooth untuk iPad. */
-        this._ipadItem = this._isi.addAction('Kendalikan iPad', () => izinPanggil('KendaliIpad'));
+        this._ipadItem = this._isi.addAction('Kendalikan iPad', () => {
+            izinPanggil('KendaliIpad');
+            this._keDepan('Tsunagu-Pad');
+        });
         this._ipadItem.add_style_class_name('tsunagupad-link');
 
         /* Hotspot hostapd di AP virtual; Wi-Fi utama tetap tersambung. */
@@ -959,6 +990,17 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._autoSwitch = this._sakelar(lain, 'Siap sejak login', this._config.autoStart, state => {
             this._config.autoStart = state;
             saveConfig(this._config);
+        });
+
+        this._tinjauSwitch = this._sakelar(lain, 'Tinjau berkas sebelum disimpan', this._config.tinjau, state => {
+            /* Yang masih ditahan tidak ditinggalkan tanpa tempat untuk melihatnya. */
+            if (!state && this._tinjauItem.visible) {
+                this._tinjauSwitch.atur(true);
+                this._tinjau();
+                return;
+            }
+            this._config.tinjau = state;
+            this._terapkan();
         });
 
         /* Berkas penanda dibaca layar login dan service saat sesi berikutnya mulai. */
@@ -1033,6 +1075,32 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._daemonKind)
             this._restart().catch(e => this._notify(e.message));
         this._sync();
+    }
+
+    /* Berkas yang datang dilihat dulu di jendelanya sendiri, baru disimpan atau dibuang. */
+    _tinjau() {
+        izinPanggil('Tinjau');
+        this._keDepan('Tinjau berkas', 'Review files');
+    }
+
+    /* Jendela yang dibuka program dari belakang hanya memunculkan pemberitahuan "sudah siap".
+     * Yang diminta pengguna dari panel dibawa ke depan begitu ada. */
+    _keDepan(...judul) {
+        Main.panel.closeQuickSettings();
+        if (this._depanId)
+            GLib.Source.remove(this._depanId);
+        let sisa = 50;
+        const cari = () => {
+            const jendela = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+                .find(w => judul.includes(w.get_title()));
+            if (jendela)
+                Main.activateWindow(jendela);
+            if (!jendela && --sisa)
+                return GLib.SOURCE_CONTINUE;
+            this._depanId = 0;
+            return GLib.SOURCE_REMOVE;
+        };
+        this._depanId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, cari);
     }
 
     /* Berkasnya dipilih di jendela bawaan GNOME, lalu ditawarkan ke perangkat yang tersambung. */
@@ -1214,6 +1282,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
             ...this._sumber.hp?.state === 'ditutup' ? ['HP'] : [],
             ...this._sumber.jetson === 'ditutup' ? ['Jetson'] : [],
         ];
+        this._tinjauItem.visible = running && this._menunggu > 0;
+        this._tinjauItem.label.text = `Tinjau ${this._menunggu} berkas yang masuk…`;
         this._windowItem.visible = tertutup.length > 0;
         this._windowItem.label.text = `Tampilkan layar ${tertutup.join(' dan ')}`;
         this._ipadItem.visible = !share && running && this._daemonKind === 'receive' && this._ipadSupported;
@@ -1295,6 +1365,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 if (this._config.fullscreen)
                     argv.push('--fullscreen');
             }
+            if (this._config.tinjau)
+                argv.push('--review');
             if (this._destroyed)
                 return;
 
@@ -1307,6 +1379,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
             this._startedAt = GLib.get_monotonic_time();
             this._status = 'Menyiapkan…';
             this._sumber = {};
+            this._menunggu = 0;
             this._jalur = [];
             this._urls = [];
             this._qrRows = '';
@@ -1441,7 +1514,14 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 this._sumber.jetson = ev.state === 'dicabut' ? null : ev.state;
                 break;
             case 'berkas':
-                if (ev.state === 'diterima')
+                if (ev.jumlah !== undefined) {
+                    this._menunggu = Number(ev.jumlah) || 0;
+                    if (!this._menunggu)
+                        this._berkasTinjau.tutup();
+                }
+                if (ev.state === 'ditahan')
+                    this._berkasTinjau.catat(ev.nama, null, ev.dari);
+                else if (ev.state === 'diterima')
                     this._berkasMasuk.catat(ev.nama, ev.path, ev.dari);
                 else if (ev.state === 'gagal')
                     this._notify(ev.message || 'Berkas gagal dikirim.');
@@ -1729,7 +1809,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._destroyed = true;
         lanjutkan = !!this._daemon || !!this._restartId;
         this._hapusCoretan();
-        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId]) {
+        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId, this._depanId]) {
             if (id)
                 GLib.Source.remove(id);
         }
@@ -1739,6 +1819,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         Gio.bus_unwatch_name(this._namaBus);
         this._berkasMasuk.destroy();
         this._berkasKeluar.destroy();
+        this._berkasTinjau.destroy();
         this._dialog?.close();
         this._daemon?.stop();
         this._daemon = null;

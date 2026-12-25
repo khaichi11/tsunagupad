@@ -11,10 +11,10 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bersihkan, port, rumah, web } from './daemon.mjs';
+import { bersihkan, lingkungan, port, portJendela, rumah, web } from './daemon.mjs';
 import { buat, bukaGnome } from './desktop.mjs';
 import { hpJaringan, kirimBerkas } from './hp_tiruan.mjs';
-import { harap, lulus, tunggu } from './peramban.mjs';
+import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const program = path.resolve(process.argv[2]);
 const UUID = 'tsunagu-pad@local';
@@ -35,6 +35,9 @@ share) exec '${program}' share --test-source --encoder cpu --no-input --no-local
 esac
 exec '${program}' "$@"
 `, { mode: 0o755 });
+/* Jendela peninjau dibuka sungguhan di desktop ini, dan isinya digerakkan dari uji. */
+process.env.TSUNAGUPAD_BROWSER = lingkungan.TSUNAGUPAD_BROWSER;
+process.env.TSUNAGUPAD_BROWSER_ARGS = lingkungan.TSUNAGUPAD_BROWSER_ARGS.replace('--headless=new ', '--ozone-platform=wayland ');
 const gnome = await bukaGnome({ ukuran: process.argv[3], setelan: [['org.gnome.shell', 'enabled-extensions', `['${UUID}']`]] });
 const { env } = gnome;
 
@@ -106,11 +109,37 @@ try {
   harap('penandanya hilang bersama perangkatnya', penanda().length === 0, penanda());
   js('t.menu.close(false); Main.panel.statusArea.quickSettings.menu.close(false); return 1;');
 
-  /* ---------- berkas dan papan klip ---------- */
-  const isi = randomBytes(300000);
+  /* ---------- berkas ditinjau dulu ---------- */
+  const isi = randomBytes(300000), unduhan = path.join(rumah, 'unduhan', 'Tsunagu-Pad');
+  harap('tidak ada yang perlu ditinjau', js('return t._tinjauItem.visible;') === false);
   await kirimBerkas(hp, 3, 'foto <1>.jpg', isi);
   await kirimBerkas(hp, 4, 'foto & dua.jpg', isi);
-  harap('berkas beruntun jadi satu pemberitahuan', await sampai(`${kabar}.some((x) => x.startsWith('2 berkas diterima dari HP Uji|'))`), js(`return ${kabar};`));
+  harap('berkas beruntun jadi satu pemberitahuan', await sampai(`${kabar}.some((x) => x.startsWith('2 berkas dari HP Uji menunggu ditinjau|'))`), js(`return ${kabar};`));
+  harap('barisnya ada di panel', js('return t._tinjauItem.visible && t._tinjauItem.label.text;') === 'Tinjau 2 berkas yang masuk…', js('return t._tinjauItem.label.text;'));
+  harap('belum masuk Unduhan', !fs.existsSync(unduhan));
+  js(`Main.messageTray.getSources().flatMap((s) => s.notifications).find((n) => n.title.includes('menunggu ditinjau')).activate(); return 1;`);
+  harap('pemberitahuannya membuka jendela peninjau di depan', await sampai(`['Tinjau berkas', 'Review files'].includes(global.display.get_focus_window()?.get_title())`, 15000),
+    js('return global.display.get_tab_list(0, null).map((w) => w.get_title());'));
+  const tinjau = await halamanTerbuka(portJendela, '/tinjau.html', 10000);
+  if (!tinjau) {
+    harap('halaman peninjau terbaca', false, [js('return global.display.get_tab_list(0, null).map((w) => w.get_title());'), gnome.log().slice(-1500),
+      await fetch(`http://127.0.0.1:${portJendela}/json`).then((r) => r.text()).catch((e) => String(e.cause ?? e))]);
+  }
+  await tinjau.sampai('berkas.length === 2 && berkas.every((b) => b.hasil)', 10000);
+  await tinjau.nilai(`$('simpan-semua').click(); true`);
+  harap('sesudah disimpan barisnya hilang', await sampai('!t._tinjauItem.visible') && fs.readdirSync(unduhan).length === 2, fs.existsSync(unduhan) && fs.readdirSync(unduhan));
+  harap('pemberitahuannya juga', await sampai(`!${kabar}.some((x) => x.includes('menunggu ditinjau'))`), js(`return ${kabar};`));
+  await tinjau.tutup();
+
+  /* ---------- tanpa ditinjau ---------- */
+  js(`t._tinjauSwitch.toggle(); return 1;`);
+  harap('sakelarnya menyalakan ulang tanpa peninjauan', await sampai(`t._config.tinjau === false && t._daemonKind === 'receive' && t._qrRows.length > 100`, 15000));
+  hp = await hpJaringan();
+  await hp.sampai((m) => m.isi.type === 'welcome', 6000);
+  hp.info(false);
+  await kirimBerkas(hp, 5, 'tiga.jpg', isi);
+  await kirimBerkas(hp, 6, 'empat.jpg', isi);
+  harap('langsung diterima', await sampai(`${kabar}.some((x) => x.startsWith('2 berkas diterima dari HP Uji|'))`) && fs.readdirSync(unduhan).length === 4, js(`return ${kabar};`));
   js(`for (const nama of ['satu.pdf', 'dua.pdf', 'tiga.pdf']) t._onLine(t._daemon, 'receive', JSON.stringify({event: 'berkas', state: 'terkirim', nama}));`);
   harap('berkas terkirim juga satu pemberitahuan', await sampai(`${kabar}.some((x) => x === '3 berkas terkirim|tiga.pdf dan 2 lainnya')`), js(`return ${kabar};`));
   hp.kirim('C', 'teks dari HP ✓');
@@ -221,7 +250,8 @@ try {
   harap('jejaknya tercatat tanpa kode akses', catatan.some((x) => x.includes('mulai: share')) && catatan.some((x) => x.includes('"event":"ready"'))
     && catatan.every((x) => !/#k=[^…]|"qr":"[^…]/.test(x)), catatan.slice(0, 3));
   if (galat.length) console.log(baris.slice(Math.max(0, galat[0] - 12), galat[0] + 12).join('\n'));
-  harap('argumen program', fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').includes('receive --name Tsunagu-Pad Ubuntu'));
+  const argumen = fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').split('\n');
+  harap('argumen program', argumen.includes('receive --name Tsunagu-Pad Ubuntu --review') && argumen.includes('receive --name Tsunagu-Pad Ubuntu'), argumen);
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
