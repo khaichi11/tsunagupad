@@ -141,17 +141,27 @@ namespace System.Runtime.InteropServices.WindowsRuntime
 
 namespace Windows.Foundation
 {
-    public sealed class IAsyncOperation<T>
-    {
-        internal Task<T> Tugas;
-        internal static IAsyncOperation<T> Jadi(T nilai, int ms = 0)
-        {
-            return new IAsyncOperation<T> { Tugas = Task.Run(delegate() { if (ms > 0) Thread.Sleep(ms); return nilai; }) };
-        }
-        public Task<T> AsTask() { return Tugas; }
-        public TaskAwaiter<T> GetAwaiter() { return Tugas.GetAwaiter(); }
-    }
+    /* Kompilator bawaan Windows mengenal nama ini dan mengharuskannya berupa antarmuka. */
+    public interface IAsyncOperation<T> { Task<T> Tugas { get; } }
     public sealed class Deferral { public void Complete() { } }
+
+    static class Operasi
+    {
+        sealed class Isi<T> : IAsyncOperation<T> { public Task<T> Tugas { get; set; } }
+        public static IAsyncOperation<T> Jadi<T>(T nilai, int ms = 0)
+        {
+            return new Isi<T> { Tugas = Task.Run(delegate() { if (ms > 0) Thread.Sleep(ms); return nilai; }) };
+        }
+    }
+}
+
+namespace System
+{
+    public static class OperasiTiruan
+    {
+        public static Task<T> AsTask<T>(this IAsyncOperation<T> o) { return o.Tugas; }
+        public static TaskAwaiter<T> GetAwaiter<T>(this IAsyncOperation<T> o) { return o.Tugas.GetAwaiter(); }
+    }
 }
 
 namespace Windows.Foundation.Metadata
@@ -193,8 +203,8 @@ namespace Windows.Devices.Bluetooth
     {
         public bool IsLowEnergySupported { get { return true; } }
         public bool IsPeripheralRoleSupported { get { return true; } }
-        public static IAsyncOperation<BluetoothAdapter> GetDefaultAsync() { return IAsyncOperation<BluetoothAdapter>.Jadi(Tiruan.Ada ? new BluetoothAdapter() : null); }
-        public IAsyncOperation<Radio> GetRadioAsync() { return IAsyncOperation<Radio>.Jadi(Tiruan.Radio); }
+        public static IAsyncOperation<BluetoothAdapter> GetDefaultAsync() { return Operasi.Jadi<BluetoothAdapter>(Tiruan.Ada ? new BluetoothAdapter() : null); }
+        public IAsyncOperation<Radio> GetRadioAsync() { return Operasi.Jadi<Radio>(Tiruan.Radio); }
     }
 
     public sealed class Pemasangan { public bool IsPaired { get; internal set; } }
@@ -222,11 +232,11 @@ namespace Windows.Devices.Bluetooth
         {
             Tiruan.Data d;
             if (!Tiruan.Alat.TryGetValue(id, out d))
-                return IAsyncOperation<BluetoothLEDevice>.Jadi(null);
+                return Operasi.Jadi<BluetoothLEDevice>(null);
             BluetoothLEDevice a = new BluetoothLEDevice { Data = d, Name = d.Nama, DeviceInformation = new Keterangan { Pairing = new Pemasangan { IsPaired = d.Pasang } } };
             lock (d.Dibuka)
                 d.Dibuka.Add(a);
-            return IAsyncOperation<BluetoothLEDevice>.Jadi(a, 5);
+            return Operasi.Jadi<BluetoothLEDevice>(a, 5);
         }
         internal void Berubah()
         {
@@ -279,7 +289,7 @@ namespace Windows.Devices.Bluetooth.GenericAttributeProfile
         {
             GattServiceProvider p = new GattServiceProvider { Uuid = uuid, Service = new GattLocalService() };
             Tiruan.Layanan.Add(p);
-            return IAsyncOperation<GattServiceProviderResult>.Jadi(new GattServiceProviderResult { ServiceProvider = p });
+            return Operasi.Jadi<GattServiceProviderResult>(new GattServiceProviderResult { ServiceProvider = p });
         }
         internal void Segarkan()
         {
@@ -307,7 +317,7 @@ namespace Windows.Devices.Bluetooth.GenericAttributeProfile
         {
             GattLocalCharacteristic c = new GattLocalCharacteristic { Uuid = uuid, Sifat = p.CharacteristicProperties, Parameter = p };
             Unsur.Add(c);
-            return IAsyncOperation<GattLocalCharacteristicResult>.Jadi(new GattLocalCharacteristicResult { Characteristic = c });
+            return Operasi.Jadi<GattLocalCharacteristicResult>(new GattLocalCharacteristicResult { Characteristic = c });
         }
         /* Yang harus benar supaya iPad mau memakainya: petanya terkirim apa adanya, dan tiap
          * laporan bersandi serta punya rujukannya sendiri. */
@@ -348,12 +358,12 @@ namespace Windows.Devices.Bluetooth.GenericAttributeProfile
         internal GattReadRequest Permintaan = new GattReadRequest();
         public GattSession Session { get; internal set; }
         public Deferral GetDeferral() { return new Deferral(); }
-        public IAsyncOperation<GattReadRequest> GetRequestAsync() { return IAsyncOperation<GattReadRequest>.Jadi(Permintaan); }
+        public IAsyncOperation<GattReadRequest> GetRequestAsync() { return Operasi.Jadi<GattReadRequest>(Permintaan); }
     }
     public sealed class GattWriteRequestedEventArgs
     {
         public Deferral GetDeferral() { return new Deferral(); }
-        public IAsyncOperation<GattWriteRequest> GetRequestAsync() { return IAsyncOperation<GattWriteRequest>.Jadi(new GattWriteRequest()); }
+        public IAsyncOperation<GattWriteRequest> GetRequestAsync() { return Operasi.Jadi<GattWriteRequest>(new GattWriteRequest()); }
     }
 
     public sealed class GattLocalCharacteristic
@@ -371,7 +381,7 @@ namespace Windows.Devices.Bluetooth.GenericAttributeProfile
         public IAsyncOperation<GattLocalDescriptorResult> CreateDescriptorAsync(Guid uuid, GattLocalDescriptorParameters p)
         {
             Rujukan = p.StaticValue.Isi;
-            return IAsyncOperation<GattLocalDescriptorResult>.Jadi(new GattLocalDescriptorResult());
+            return Operasi.Jadi<GattLocalDescriptorResult>(new GattLocalDescriptorResult());
         }
         internal void Langgan(string id, bool ya)
         {
@@ -403,7 +413,7 @@ namespace Windows.Devices.Bluetooth.GenericAttributeProfile
             {
                 Tiruan.Kabar("laporan " + c.Session.DeviceId.Id + " " + Rujukan[0] + " " + Tiruan.Hex(b.Isi));
             }
-            return IAsyncOperation<GattClientNotificationResult>.Jadi(new GattClientNotificationResult { Status = hasil }, Tiruan.Lambat);
+            return Operasi.Jadi<GattClientNotificationResult>(new GattClientNotificationResult { Status = hasil }, Tiruan.Lambat);
         }
     }
 }
