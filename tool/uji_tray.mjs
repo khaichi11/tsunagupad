@@ -108,7 +108,7 @@ try {
   spawnSync(tray, ['--kirim', asal], { env: lingkungan });
   const f = await Promise.race([datang, tunggu(15000)]);
   harap('"Kirim ke" sampai utuh di HP', f && f.isi.equals(isi) && f.nama === path.basename(asal), f?.nama);
-  const nama = `uji tray ${Date.now()}.bin`, simpanan = path.join(os.homedir(), 'Downloads', 'Tsunagu-Pad', nama);
+  const nama = `uji tray ${Date.now()}.dat`, simpanan = path.join(os.homedir(), 'Downloads', 'Tsunagu-Pad', nama);
   const tersimpan = () => fs.existsSync(simpanan) && fs.readFileSync(simpanan).equals(isi);
   await kirimBerkas(hp, 3, nama, isi);
   await tunggu(1500);     // pemberitahuannya sempat tampil
