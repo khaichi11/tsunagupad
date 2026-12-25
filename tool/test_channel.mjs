@@ -40,7 +40,8 @@ const helloPerangkat = (ch, asing) => {
   return { ...ch.hello, pid: hex(T.sha256(r)), pproof: ch.buktiPerangkat(r), nama: 'uji' };
 };
 
-function session(mode) {
+/* putus: tutup sekian milidetik sesudah "welcome". */
+function session(mode, putus = 0) {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     ws.binaryType = 'arraybuffer';
@@ -74,6 +75,7 @@ function session(mode) {
         return;
       }
       if (m && m.type === 'welcome') {
+        if (putus) setTimeout(() => { clearTimeout(timer); finish(); }, putus);
         ws.send(ch.seal({ type: 'ping', t: 1 }));
         if (mode === 'replay') {
           const frame = ch.seal({ type: 'ping', t: 2 });
@@ -81,7 +83,7 @@ function session(mode) {
           ws.send(frame);
         }
       }
-      if (m && m.type === 'offer' && mode === 'good') {
+      if (m && m.type === 'offer' && mode === 'good' && !putus) {
         clearTimeout(timer);
         finish();
       }
@@ -99,6 +101,10 @@ function expect(name, ok, detail) {
 
 const good = await session('good');
 expect('kode benar: welcome dan offer WebRTC terenkripsi', good.includes('bin:welcome') && good.includes('bin:offer'), good);
+/* Memutus tepat saat videonya disiapkan pernah mematikan programnya. */
+for (let i = 0; i < 12; i++) await session('good', 5 + i * 9);
+const lagi = await session('good');
+expect('diputus berkali-kali saat video disiapkan: tetap melayani', lagi.includes('bin:welcome') && lagi.includes('bin:offer'), lagi);
 const bad = await session('bad');
 expect('kode salah ditolak', bad.includes('close:4001') && !bad.some((s) => s.startsWith('bin:')), bad);
 const legacy = await session('legacy');

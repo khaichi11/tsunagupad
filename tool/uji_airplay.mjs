@@ -20,6 +20,7 @@ fs.writeFileSync(path.join(buat('.local', 'bin'), 'uxplay'), `#!/bin/sh
 echo "$$ $*" >>'${catatan}'
 echo "Initialized server socket(s)"
 [ -e '${rusak}' ] && { echo "*** ERROR: port 7100 dipakai program lain"; exit 1; }
+echo "Local : 127.0.0.1"
 echo "connection request from iPad Uji (iPad13,4) with deviceID = 00:11"
 exec sleep 1000
 `, { mode: 0o755 });

@@ -24,3 +24,7 @@ gboolean kabel_x11_bisa(void);          /* layar X11 ini bisa ditangkap langsung
 /* Sambungan ini datang lewat kabel USB dari komputer yang ditancapkan ke port
  * USB-C mesin ini (Jetson sebagai perangkat USB)? */
 gboolean kabel_dari_usb(GSocketAddress *lokal, GSocketAddress *jauh);
+
+/* Antarmuka jaringan ini berada di ujung kabel USB, ke arah mana pun? Hanya untuk
+ * penanda dan urutan alamat; izin masuk memakai kabel_dari_usb. */
+gboolean kabel_antarmuka(const char *nama);

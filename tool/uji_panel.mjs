@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 /* Uji panel GNOME di gnome-shell sungguhan tanpa layar (headless), terpisah dari sesi
- * pengguna: menyala, menampilkan QR, menanyakan izin HP baru, memberi tahu berkas yang
- * datang, berpindah mode, dan pulih sesudah layar terkunci.
+ * pengguna: menyala, menampilkan QR yang selalu terlihat utuh, menanyakan izin HP baru,
+ * memberi tahu berkas yang datang, berpindah mode, dan pulih sesudah layar terkunci.
  *
- *   dbus-run-session -- node tool/uji_panel.mjs PROGRAM
+ *   dbus-run-session -- node tool/uji_panel.mjs PROGRAM [LEBARxTINGGI]
  * SPDX-License-Identifier: MIT
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bersihkan, port, rumah, web } from './daemon.mjs';
+import { buat, bukaGnome } from './desktop.mjs';
 import { hpJaringan, kirimBerkas } from './hp_tiruan.mjs';
 import { harap, lulus, tunggu } from './peramban.mjs';
 
 const program = path.resolve(process.argv[2]);
 const UUID = 'tsunagu-pad@local';
 const sini = path.dirname(fileURLToPath(import.meta.url));
-const buat = (...p) => { const d = path.join(rumah, ...p); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 fs.cpSync(path.join(sini, '..', 'extension', UUID), buat('data', 'gnome-shell', 'extensions', UUID), { recursive: true });
 
 /* Seperti Jetson yang baru dinyalakan: panelnya sudah diatur untuk berbagi layar. */
@@ -35,36 +35,11 @@ share) exec '${program}' share --test-source --encoder cpu --no-input --no-local
 esac
 exec '${program}' "$@"
 `, { mode: 0o755 });
-const env = {
-  ...process.env, HOME: rumah, XDG_CONFIG_HOME: rumah, XDG_DATA_HOME: buat('data'), XDG_CACHE_HOME: buat('cache'),
-  XDG_STATE_HOME: buat('state'), XDG_RUNTIME_DIR: buat('jalan'), GSETTINGS_BACKEND: 'keyfile', XDG_SESSION_TYPE: 'wayland',
-  XDG_CURRENT_DESKTOP: 'GNOME', PATH: `${rumah}/bin:${process.env.PATH}`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
-};
-/* Bus sistem kosong, supaya sesi login pengguna (GDM, logind) tidak ikut tersentuh. */
-const bus = spawnSync('dbus-daemon', ['--session', '--fork', '--print-address=1', '--print-pid=1', '--nosyslog'], { encoding: 'utf8' });
-const [alamatBus, pidBus] = bus.stdout.trim().split('\n');
-env.DBUS_SYSTEM_BUS_ADDRESS = alamatBus;
-for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'GNOME_SETUP_DISPLAY']) delete env[k];
-for (const [skema, kunci, nilai] of [['org.gnome.shell', 'enabled-extensions', `['${UUID}']`],
-  ['org.gnome.shell', 'welcome-dialog-last-shown-version', "'99'"], ['org.gnome.desktop.session', 'idle-delay', '0']])
-  spawnSync('gsettings', ['set', skema, kunci, nilai], { env, stdio: 'inherit' });
+const gnome = await bukaGnome({ ukuran: process.argv[3], setelan: [['org.gnome.shell', 'enabled-extensions', `['${UUID}']`]] });
+const { env } = gnome;
 
-const log = path.join(rumah, 'shell.log');
-const shell = spawn('gnome-shell', ['--headless', '--virtual-monitor', '1280x800', '--no-x11', '--unsafe-mode'],
-  { env, stdio: ['ignore', fs.openSync(log, 'w'), fs.openSync(log, 'a')] });
-shell.on('error', (e) => { console.error(e.message); });
-
-/* Menjalankan JavaScript di dalam gnome-shell. */
-function js(kode) {
-  const r = spawnSync('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell', '--object-path', '/org/gnome/Shell',
-    '--method', 'org.gnome.Shell.Eval', `(() => { const t = Main.extensionManager.lookup('${UUID}')?.stateObj?._indicator?.toggle; ${kode} })()`],
-  { env, encoding: 'utf8' });
-  const m = r.stdout.match(/^\((true|false), (['"])([\s\S]*)\2\)\n$/);
-  if (!m) return undefined;
-  const teks = m[3].replace(/\\(.)/g, '$1');
-  if (m[1] === 'false') return `galat: ${teks}`;
-  return teks === '' ? undefined : JSON.parse(teks);
-}
+/* t: tombol Tsunagu-Pad di Pengaturan Cepat. */
+const js = (kode) => gnome.js(`const t = Main.extensionManager.lookup('${UUID}')?.stateObj?._indicator?.toggle; ${kode}`);
 async function sampai(kode, ms = 12000) {
   for (const batas = Date.now() + ms; Date.now() < batas; await tunggu(150)) if (js(`return ${kode};`) === true) return true;
   return false;
@@ -77,7 +52,7 @@ const kabar = `Main.messageTray.getSources().flatMap((s) => s.notifications).map
 let hp = null;
 try {
   harap('extension menyala tanpa galat', await sampai(`Main.extensionManager.lookup('${UUID}')?.state === 1 && !!t`, 40000),
-    js(`return Main.extensionManager.lookup('${UUID}')?.error ?? '';`) || fs.readFileSync(log, 'utf8').slice(-600));
+    js(`return Main.extensionManager.lookup('${UUID}')?.error ?? '';`) || gnome.log().slice(-600));
 
   /* ---------- siap sejak login ---------- */
   harap('berbagi layar menyala sendiri sesudah login', await sampai(`t._daemonKind === 'share' && t.subtitle === 'Menunggu iPad…'`), js('return [t._daemonKind, t.subtitle];'));
@@ -90,7 +65,7 @@ try {
   harap('siap menerima, QR tampil', await sampai(`t._daemonKind === 'receive' && t._qrRows.length > 100 && t._infoItem.visible`), js('return [t.subtitle, t._urls];'));
   harap('keterangan di tombol', js('return t.subtitle;') === 'Menunggu HP atau iPad…', js('return t.subtitle;'));
   js('t.menu.open(false);');
-  harap('menu terbuka utuh', await sampai('t.menu.isOpen && t._qr.width > 60 && t._autoSwitch.visible && !t._qualityItem.visible'),
+  harap('menu terbuka utuh', await sampai('t.menu.isOpen && t._qr.width > 60 && t._autoSwitch.visible && !t._kualitasMenu.visible'),
     js('return [t._qr.width, t.menu.actor.width, t.menu.actor.height];'));
   const url = js('return t._urls;');
   js(`t._nextAddress();`);
@@ -103,7 +78,33 @@ try {
   harap('tombol Izinkan', klikDialog('Izinkan') === 'Izinkan');
   harap('HP masuk sesudah diizinkan', await hp.sampai((m) => m.isi.type === 'welcome', 6000), hp.kodeTutup);
   hp.info(false);
-  harap('nama HP di tombol', await sampai(`t.subtitle === 'HP Uji tersambung'`), js('return t.subtitle;'));
+  harap('nama HP dan jalurnya di tombol', await sampai(`t.subtitle === 'HP Uji · komputer ini'`), js('return t.subtitle;'));
+
+  /* ---------- penanda kabel USB-C atau tanpa kabel ---------- */
+  const penanda = () => js(`return t._baris.filter((b) => b.actor.mapped && t._perangkatItem.visible).map((b) =>
+    [b._nama.text, b._ket.text, b._jalurNama.text, !!b._jalurIkon.gicon && b._jalurIkon.width > 0]);`);
+  const kabarHp = (kode) => js(`${kode.map((k) => `t._onLine(t._daemon, t._daemonKind, ${JSON.stringify(typeof k === 'string' ? k : JSON.stringify(k))});`).join('')} return t.subtitle;`);
+  js('Main.panel.statusArea.quickSettings.menu.open(false); return 1;');
+  await tunggu(400);
+  js('t.menu.open(false);');
+  await sampai('t.menu.isOpen');
+  for (const [lewat, nama] of [['wifi', 'Wi-Fi'], ['hotspot', 'Hotspot laptop'], ['tailscale', 'Tailscale'], ['usb', 'Kabel USB-C']]) {
+    const tombol = kabarHp([{ event: 'hp', state: 'tampil', nama: 'Galaxy Uji', lewat }]);
+    await tunggu(150);
+    const b = penanda();
+    harap(`penanda ${nama}`, b.length === 1 && b[0].join('|') === `Galaxy Uji|Layarnya tampil di sini|${nama}|true` && tombol.startsWith('Galaxy Uji · '), [tombol, b]);
+  }
+  harap('HP di kabel, aplikasinya belum dibuka', kabarHp([{ event: 'hp', state: 'tertancap', nama: 'Galaxy Uji', lewat: 'usb' }]) === 'Galaxy Uji · USB-C'
+    && penanda()[0]?.[1] === 'Buka Tsunagu-Pad di HP itu', penanda());
+  /* Bentuk log UxPlay; jalurnya dari alamat laptop yang dihubungi iPad. */
+  js(`t._urls = ['http://10.1.2.3:8765/#k=x', 'http://192.168.9.1:8765/#k=x']; t._jalur = ['wifi', 'hotspot']; return 1;`);
+  kabarHp(['Local : 192.168.9.1', 'Remote: 192.168.9.20', 'connection request from iPad Uji (iPad13,4) with deviceID = 00:11', 'Begin streaming to GStreamer video pipeline']);
+  await tunggu(150);
+  harap('layar iPad paling atas, lewat hotspot', penanda().map((b) => `${b[0]}|${b[2]}`).join(' ') === 'iPad Uji|Hotspot laptop Galaxy Uji|Kabel USB-C', penanda());
+  kabarHp(['Connection closed on socket 9', { event: 'hp', state: 'putus' }]);
+  await tunggu(150);
+  harap('penandanya hilang bersama perangkatnya', penanda().length === 0, penanda());
+  js('t.menu.close(false); Main.panel.statusArea.quickSettings.menu.close(false); return 1;');
 
   /* ---------- berkas dan papan klip ---------- */
   const isi = randomBytes(300000);
@@ -125,7 +126,7 @@ try {
     return [t.subtitle, t._windowItem.visible, t._windowItem.label.text];`);
   hp.tutup();
   await sampai(`t.subtitle === 'Menunggu HP atau iPad…'`);
-  harap('Jetson tampil', jetson('tampil')?.[0] === 'Layar Jetson');
+  harap('Jetson tampil', jetson('tampil')?.[0] === 'Jetson · USB-C');
   const tertutup = jetson('ditutup');
   harap('jendela Jetson bisa dibuka lagi', tertutup?.[1] && tertutup[2] === 'Tampilkan layar Jetson', tertutup);
   harap('Jetson dicabut', jetson('dicabut')?.[1] === false);
@@ -149,6 +150,56 @@ try {
   kendali(true);
   harap('pindah mode', await sampai(`t._daemonKind === 'share' && t._qrRows.length > 100 && t.subtitle === 'Menunggu iPad…'`), js('return [t._daemonKind, t.subtitle];'));
   harap('kendali iPad tidak ada saat berbagi', js('return t._ipadItem.visible;') === false);
+
+  /* ---------- kode QR selalu terlihat, tanpa menggulir ---------- */
+  js(`Main.panel.statusArea.quickSettings.menu.open(false); return 1;`);
+  await tunggu(400);
+  js('t.menu.open(false);');
+  await sampai('t.menu.isOpen && t._outputs.length > 0');
+  /* Tepi bawah QR dan menunya harus di dalam layar; isi yang tidak muat digulirkan. */
+  const letak = async (nama, kode) => {
+    js(`${kode} t._sync(); return 1;`);
+    await tunggu(600);
+    const r = js(`const qr = [t._qr, t._hotspotQr].filter((q) => q.mapped); const [, y] = qr[0]?.get_transformed_position() ?? [0, 1e6];
+      const [, my] = t.menu.actor.get_transformed_position(), tinggi = Main.layoutManager.primaryMonitor.height;
+      return {qr: qr.length, bawahQr: Math.round(y + (qr[0]?.height ?? 0)), bawahMenu: Math.round(my + t.menu.actor.height), tinggi};`);
+    harap(nama, r.qr === 1 && r.bawahQr <= r.tinggi && r.bawahMenu <= r.tinggi, r);
+  };
+  js(`t._doRefreshHotspot = async () => {}; t._hotspotQr.setRows(t._qrRows); t._hotspotText = 'uji'; return 1;`);
+  await letak('satu QR terlihat', '');
+  await letak('hotspot menyala: QR Wi-Fi dulu', `t._hotspotActive = true; t._langkah = 'wifi';`);
+  harap('yang tampil QR Wi-Fi', js('return t._hotspotQr.visible && !t._qrButton.visible && t._langkahItem.visible;') === true);
+  await letak('lalu QR alamatnya', `t._langkahControl.emit('selected', 'buka');`);
+  harap('yang tampil QR alamat', js('return !t._hotspotQr.visible && t._qrButton.visible;') === true);
+  harap('hotspot tidak dinyalakan ulang oleh panel sendiri', js('return t._hotspotSwitch.state && !t._hotspotBusy;') === true);
+  js(`t._hotspotActive = false; t._sync(); return 1;`);
+  harap('jalur alamatnya ditulis', js('return t._infoLabel.text;').split('\n').length === 3 && js('return t._jalur.length === t._urls.length;') === true, js('return [t._infoLabel.text.split("#")[0], t._jalur];'));
+
+  harap('iPad tersambung: jalurnya di tombol', kabarHp([{ event: 'client', state: 'connected', addr: '10.1.2.9', lewat: 'wifi' }, { event: 'stats', fps: '60', delay: '9' }]) === 'iPad · Wi-Fi');
+  await letak('satu QR terlihat saat iPad tersambung', '');
+  harap('dan di panel', penanda().map((b) => b.join('|')).join() === 'iPad|Tersambung, 60 fps|Wi-Fi|true', penanda());
+  harap('iPad terputus', kabarHp([{ event: 'client', state: 'disconnected', addr: '10.1.2.9' }]) === 'Menunggu iPad…' && penanda().length === 0, penanda());
+
+  /* ---------- pilihan dengan penjelasannya ---------- */
+  const pilihan = (menu) => js(`return t.${menu}.menu._getMenuItems().filter((i) => i.label_actor).map((i) =>
+    [i.label_actor.text, i.label_actor.get_next_sibling()?.text ?? '', i._ornament === 2]);`);
+  const mutu = pilihan('_kualitasMenu');
+  harap('tiga kualitas, semuanya dijelaskan', mutu.length === 3 && mutu.every(([, jelas]) => jelas.length > 20), mutu);
+  const layarnya = pilihan('_monitorMenu');
+  harap('monitor dan layar tambahan', layarnya.length === 2 && layarnya[1][0] === 'Layar tambahan' && layarnya[0][2], layarnya);
+  const nyalaUlang = async (kode, cari) => { js(`${kode} return 1;`);
+    for (const batas = Date.now() + 8000; Date.now() < batas; await tunggu(200))
+      if (cari.test(fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').trim().split('\n').filter((b) => b.startsWith('share')).at(-1))) return true;
+    return false; };
+  const pilih = (menu, ke) => `t.${menu}.menu._getMenuItems()[${ke}].activate();`;
+  harap('kualitas dipakai', await nyalaUlang(pilih('_kualitasMenu', 2), /--quality tajam/) && js('return t._kualitasMenu.nilai.text;') === 'Tajam');
+  harap('layar tambahan dipakai', await nyalaUlang(pilih('_monitorMenu', 1), /--second 1280x800/)
+    && js('return t._tulisanMenu.visible && !t._kualitasMenu.visible;') === true);
+  harap('ukuran tulisannya juga', await nyalaUlang(pilih('_tulisanMenu', 2), /--second 2360x1640/));
+  harap('kembali ke monitor', await nyalaUlang(pilih('_monitorMenu', 0), /--monitor \S+/));
+  await sampai(`t._daemonKind === 'share' && t._qrRows.length > 100`);
+  js('t.menu.close(false); Main.panel.statusArea.quickSettings.menu.close(false); return 1;');
+
   js('t._stopDaemon();');
   harap('berhenti', await sampai('!t.checked && !t._infoItem.visible'));
   js(`Main.extensionManager.disableExtension('${UUID}');`);
@@ -156,7 +207,7 @@ try {
   js(`Main.extensionManager.enableExtension('${UUID}');`);
   await tunggu(2000);
   harap('yang sudah dimatikan tidak menyala lagi sesudah kunci dibuka', js('return !t._daemon && !t._starting && t._config.autoStart;') === true);
-  const baris = fs.readFileSync(log, 'utf8').split('\n');
+  const baris = gnome.log().split('\n');
   /* Jejak panggilan ditulis sesudah pesannya. Di GNOME 46 pipa keluaran program selalu
    * memunculkan peringatan nama pustaka lama dari GJS sendiri; itu bukan galat. */
   let pesan = '';
@@ -170,9 +221,7 @@ try {
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
-  shell.kill();
-  await tunggu(800);
-  process.kill(Number(pidBus));
+  await gnome.tutup();
 }
 await bersihkan();
 process.exit(lulus() ? 0 : 1);

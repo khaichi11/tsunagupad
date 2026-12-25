@@ -1,6 +1,13 @@
-/* Sesi Wayland: tangkap layar (ScreenCast) dan kendali masukan (RemoteDesktop)
- * lewat xdg-desktop-portal. GNOME menampilkan satu jendela izin; pilihan
- * disimpan dengan restore token sehingga sambungan berikutnya langsung jalan.
+/* Sesi Wayland: tangkap layar (ScreenCast) dan kendali masukan (RemoteDesktop).
+ *
+ * Di GNOME keduanya diminta langsung ke kompositornya, jalur yang juga dipakai
+ * layar kedua (virtmon.c): monitornya dipilih di panel, tidak ada jendela izin,
+ * dan iPad bisa mengendalikan sejak awal. Tanda berbagi layar tetap muncul di bar
+ * atas GNOME, dan berhentinya bisa dari sana.
+ *
+ * Di desktop lain, atau dengan --backend portal, dipakai xdg-desktop-portal.
+ * Desktop menampilkan satu jendela izin; pilihan disimpan dengan restore token
+ * sehingga sambungan berikutnya langsung jalan.
  * SPDX-License-Identifier: MIT
  */
 #include <gio/gio.h>
@@ -17,6 +24,7 @@
 #define IFACE_SC      "org.freedesktop.portal.ScreenCast"
 #define IFACE_REQUEST "org.freedesktop.portal.Request"
 #define IFACE_SESSION "org.freedesktop.portal.Session"
+#define MUTTER_RD     "org.gnome.Mutter.RemoteDesktop"
 
 #define DEVICE_KEYBOARD 1
 #define DEVICE_POINTER  2
@@ -38,6 +46,13 @@ struct _Portal {
     int pw_fd;
     guint node;
     int x, y, w, h;         /* posisi dan ukuran logis layar yang dipilih */
+    int pw, ph;             /* ukuran gambarnya; koordinat pointer Mutter memakai satuan ini */
+    double hz;
+    MutterSesi sesi;        /* terisi bila lewat GNOME langsung, tanpa xdg-desktop-portal */
+    char *konektor;
+    guint tata_sub, cek;    /* tata letak monitor berubah */
+    guint kunci;            /* menunggu kunci layar dibuka */
+    gboolean terkunci, lanjutkan;
     guint devices;          /* perangkat masukan yang diizinkan */
 };
 
@@ -189,8 +204,20 @@ static gboolean read_streams(Portal *p, GVariant *results, GError **error)
     g_variant_lookup(props, "size", "(ii)", &w, &h);
     p->x = x;
     p->y = y;
-    p->w = w;
-    p->h = h;
+    p->w = p->pw = w;
+    p->h = p->ph = h;
+    /* Ukuran dari portal sudah dibagi skala; ukuran gambarnya ditanyakan ke GNOME.
+     * Di desktop lain keduanya dianggap sama. */
+    GPtrArray *daftar = layar_daftar();
+    for (guint i = 0; i < daftar->len; i++) {
+        const Layar *l = g_ptr_array_index(daftar, i);
+        if (l->x == x && l->y == y && l->w == w && l->h == h) {
+            p->pw = l->pw;
+            p->ph = l->ph;
+            p->hz = l->hz;
+        }
+    }
+    g_ptr_array_unref(daftar);
     g_variant_unref(props);
     g_variant_iter_free(streams);
     return TRUE;
@@ -303,12 +330,164 @@ fail:
     return NULL;
 }
 
+/* ---------- GNOME langsung ---------- */
+
+static void lepas(Portal *p, guint *sub)
+{
+    if (*sub)
+        g_dbus_connection_signal_unsubscribe(p->bus, *sub);
+    *sub = 0;
+}
+
+static gboolean gnome_buka(Portal *p, GError **error);
+
+static gboolean layar_terkunci(Portal *p)
+{
+    gboolean ya = FALSE;
+    GVariant *r = g_dbus_connection_call_sync(p->bus, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
+                                              "org.gnome.ScreenSaver", "GetActive", NULL, G_VARIANT_TYPE("(b)"),
+                                              G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
+    if (r) {
+        g_variant_get(r, "(b)", &ya);
+        g_variant_unref(r);
+    }
+    return ya;
+}
+
+/* GNOME menutup sesinya saat layar dikunci dan menolak yang baru sampai kuncinya
+ * dibuka. Program tetap hidup menunggu, lalu gambarnya lanjut sendiri. */
+static gboolean gnome_tunggu(gpointer data)
+{
+    Portal *p = data;
+    if (layar_terkunci(p)) {
+        if (!p->terkunci) {
+            p->terkunci = TRUE;
+            tsunagu_event("portal", "state", "locked", NULL);
+            share_pesan(p->app, "Layar komputer terkunci. Buka kuncinya, gambarnya lanjut sendiri.", TRUE);
+        }
+        return G_SOURCE_CONTINUE;
+    }
+    if (p->terkunci && gnome_buka(p, NULL)) {
+        p->kunci = 0;
+        p->terkunci = FALSE;
+        tsunagu_event("portal", "state", "granted", NULL);
+        if (p->lanjutkan)
+            share_lanjut(p->app);
+        return G_SOURCE_REMOVE;
+    }
+    if (p->terkunci)
+        return G_SOURCE_CONTINUE;
+    p->kunci = 0;
+    tsunagu_event("error", "message", "Berbagi layar dihentikan dari GNOME", NULL);
+    if (p->app->loop)
+        g_main_loop_quit(p->app->loop);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_gnome_closed(GDBusConnection *c, const char *sender, const char *path, const char *iface,
+                            const char *signal, GVariant *params, gpointer data)
+{
+    Portal *p = data;
+    lepas(p, &p->closed_sub);
+    mutter_tutup(NULL, &p->sesi);       /* sudah ditutup GNOME */
+    p->lanjutkan = p->app->pipeline || p->app->kabel;
+    share_stop(p->app);
+    if (!p->kunci)
+        p->kunci = g_timeout_add(600, gnome_tunggu, p);
+}
+
+/* Monitornya dicabut, atau resolusi dan skalanya diubah: program dinyalakan ulang
+ * panel dengan ukuran yang benar. Sinyal ini juga datang untuk hal lain (misalnya
+ * kecerahan), jadi ukurannya dibandingkan dulu. */
+static gboolean tata_dicek(gpointer data)
+{
+    Portal *p = data;
+    p->cek = 0;
+    GPtrArray *daftar = layar_daftar();
+    const Layar *l = layar_cari(daftar, p->konektor);
+    if (daftar->len && (!l || l->pw != p->pw || l->ph != p->ph || l->w != p->w || l->h != p->h)) {
+        p->app->layar_berubah = TRUE;
+        if (p->app->loop)
+            g_main_loop_quit(p->app->loop);
+    } else if (l) {
+        p->x = l->x;
+        p->y = l->y;
+    }
+    g_ptr_array_unref(daftar);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_tata_berubah(GDBusConnection *c, const char *sender, const char *path, const char *iface,
+                            const char *signal, GVariant *params, gpointer data)
+{
+    Portal *p = data;
+    if (p->cek)
+        g_source_remove(p->cek);
+    p->cek = g_timeout_add(700, tata_dicek, p);
+}
+
+static gboolean gnome_buka(Portal *p, GError **error)
+{
+    GPtrArray *daftar = layar_daftar();
+    Layar *l = layar_cari(daftar, p->app->layar);
+    if (!l)
+        l = layar_cari(daftar, NULL);       /* yang dipilih sedang tidak terpasang */
+    gboolean ok = l != NULL;
+    if (!ok)
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Tidak ada monitor yang menyala");
+    ok = ok && mutter_rekam(p->bus, l->konektor, 1, &p->sesi, error);       /* 1: kursor ikut digambar */
+    if (ok) {
+        g_free(p->konektor);
+        p->konektor = g_strdup(l->konektor);
+        p->x = l->x;
+        p->y = l->y;
+        p->w = l->w;
+        p->h = l->h;
+        p->pw = l->pw;
+        p->ph = l->ph;
+        p->hz = l->hz;
+        p->closed_sub = g_dbus_connection_signal_subscribe(p->bus, MUTTER_RD, MUTTER_RD ".Session", "Closed",
+                                                           p->sesi.rd, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+                                                           on_gnome_closed, p, NULL);
+    } else {
+        mutter_tutup(p->bus, &p->sesi);
+    }
+    g_ptr_array_unref(daftar);
+    return ok;
+}
+
+Portal *portal_open_gnome(App *app, GError **error)
+{
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, error);
+    if (!bus)
+        return NULL;
+    Portal *p = g_new0(Portal, 1);
+    p->app = app;
+    p->bus = bus;
+    p->pw_fd = -1;
+    if (!gnome_buka(p, error)) {
+        portal_free(p);
+        return NULL;
+    }
+    p->tata_sub = g_dbus_connection_signal_subscribe(bus, "org.gnome.Mutter.DisplayConfig",
+                                                     "org.gnome.Mutter.DisplayConfig", "MonitorsChanged",
+                                                     "/org/gnome/Mutter/DisplayConfig", NULL,
+                                                     G_DBUS_SIGNAL_FLAGS_NONE, on_tata_berubah, p, NULL);
+    return p;
+}
+
 void portal_free(Portal *p)
 {
     if (!p)
         return;
-    if (p->closed_sub)
-        g_dbus_connection_signal_unsubscribe(p->bus, p->closed_sub);
+    lepas(p, &p->closed_sub);
+    lepas(p, &p->tata_sub);
+    if (p->cek)
+        g_source_remove(p->cek);
+    if (p->kunci)
+        g_source_remove(p->kunci);
+    mutter_tutup(p->bus, &p->sesi);
+    g_free(p->konektor);
     if (p->session) {
         GVariant *r = g_dbus_connection_call_sync(p->bus, PORTAL_NAME, p->session, IFACE_SESSION, "Close",
                                                   NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
@@ -323,14 +502,21 @@ void portal_free(Portal *p)
     g_free(p);
 }
 
-int portal_pipewire_fd(Portal *p)
+char *portal_sumber(Portal *p)
 {
-    return p->pw_fd;
+    return p->sesi.rd ? g_strdup_printf("path=%u", p->sesi.node)
+                      : g_strdup_printf("fd=%d path=%u", p->pw_fd, p->node);
 }
 
-guint portal_node(Portal *p)
+double portal_hz(Portal *p)
 {
-    return p->node;
+    return p->hz;
+}
+
+void portal_pixels(Portal *p, int *w, int *h)
+{
+    *w = p->pw;
+    *h = p->ph;
 }
 
 void portal_geometry(Portal *p, int *x, int *y, int *w, int *h)
@@ -343,10 +529,20 @@ void portal_geometry(Portal *p, int *x, int *y, int *w, int *h)
 
 gboolean portal_can_control(Portal *p)
 {
+    if (p->konektor)
+        return TRUE;
     return (p->devices & (DEVICE_KEYBOARD | DEVICE_POINTER)) != 0;
 }
 
 /* ---------- masukan: panggilan sekali jalan, jawabannya diabaikan ---------- */
+
+static void gnome_masukan(Portal *p, const char *method, GVariant *args)
+{
+    if (p->sesi.rd)
+        mutter_masukan(p->bus, &p->sesi, method, args);
+    else                    /* layar sedang terkunci */
+        g_variant_unref(g_variant_ref_sink(args));
+}
 
 static GVariant *no_options(void)
 {
@@ -361,12 +557,24 @@ static void notify(Portal *p, const char *method, GVariant *params)
 
 void portal_motion(Portal *p, double x, double y)
 {
+    /* Mutter menghitung dari piksel gambarnya, bukan dari ukuran yang sudah
+     * dibagi skala: di layar 133% titik (1920, 1200) harus dikirim (2560, 1600). */
+    x *= (double) p->pw / MAX(p->w, 1);
+    y *= (double) p->ph / MAX(p->h, 1);
+    if (p->konektor) {
+        gnome_masukan(p, "NotifyPointerMotionAbsolute", g_variant_new("(sdd)", p->sesi.stream, x, y));
+        return;
+    }
     notify(p, "NotifyPointerMotionAbsolute",
            g_variant_new("(o@a{sv}udd)", p->session, no_options(), p->node, x, y));
 }
 
 void portal_button(Portal *p, int evdev, gboolean down)
 {
+    if (p->konektor) {
+        gnome_masukan(p, "NotifyPointerButton", g_variant_new("(ib)", evdev, down));
+        return;
+    }
     notify(p, "NotifyPointerButton",
            g_variant_new("(o@a{sv}iu)", p->session, no_options(), evdev, down ? 1u : 0u));
 }
@@ -374,18 +582,30 @@ void portal_button(Portal *p, int evdev, gboolean down)
 /* axis: 0 vertikal, 1 horizontal; steps > 0 = ke bawah / ke kanan */
 void portal_axis(Portal *p, int axis, int steps)
 {
+    if (p->konektor) {
+        gnome_masukan(p, "NotifyPointerAxisDiscrete", g_variant_new("(ui)", (guint) axis, steps));
+        return;
+    }
     notify(p, "NotifyPointerAxisDiscrete",
            g_variant_new("(o@a{sv}ui)", p->session, no_options(), (guint) axis, steps));
 }
 
 void portal_key(Portal *p, int evdev, gboolean down)
 {
+    if (p->konektor) {
+        gnome_masukan(p, "NotifyKeyboardKeycode", g_variant_new("(ub)", (guint32) evdev, down));
+        return;
+    }
     notify(p, "NotifyKeyboardKeycode",
            g_variant_new("(o@a{sv}iu)", p->session, no_options(), evdev, down ? 1u : 0u));
 }
 
 void portal_keysym(Portal *p, guint32 keysym, gboolean down)
 {
+    if (p->konektor) {
+        gnome_masukan(p, "NotifyKeyboardKeysym", g_variant_new("(ub)", keysym, down));
+        return;
+    }
     notify(p, "NotifyKeyboardKeysym",
            g_variant_new("(o@a{sv}iu)", p->session, no_options(), (gint32) keysym, down ? 1u : 0u));
 }

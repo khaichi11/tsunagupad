@@ -49,6 +49,7 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
     static Layanan kini;
     static Keadaan keadaan = Keadaan.DIAM;
     static String laptop = "", galat;
+    static String lewat = "wifi";
     static boolean perluLayar;      // laptop menunggu gambar, pengguna belum ditanya
     static boolean sengaja;         // dihentikan pengguna: jangan menyambung sendiri
     static Runnable pemantau;
@@ -156,6 +157,8 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
                 .setSmallIcon(R.drawable.ikon_notif)
                 .setContentTitle(getString(keadaan == Keadaan.TAMPIL ? R.string.notif_layar
                         : keadaan == Keadaan.TERSAMBUNG ? R.string.notif_sambung : R.string.menyambung, nama))
+                .setContentText(keadaan == Keadaan.TAMPIL || keadaan == Keadaan.TERSAMBUNG
+                        ? getString(teksLewat()) : null)
                 .setContentIntent(pb)
                 .setOngoing(true)
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ikon_notif),
@@ -169,6 +172,20 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
     }
 
     private boolean bolehLayar;
+
+    /** Lewat kabel atau tanpa kabel, untuk ditulis di layar. */
+    static int teksLewat() {
+        switch (lewat) {
+            case "usb":
+                return R.string.lewat_usb;
+            case "hotspot":
+                return R.string.lewat_hotspot;
+            case "tailscale":
+                return R.string.lewat_tailscale;
+            default:
+                return R.string.lewat_wifi;
+        }
+    }
 
     private void beritahu(String teks) {
         getSystemService(NotificationManager.class).notify(teks.hashCode() | 0x100, new Notification.Builder(this, KANAL)
@@ -220,6 +237,7 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
             if (t != tautan)
                 return;
             batasUlang = 0;
+            lewat = t.lewat;
             ubah(proyeksi != null ? Keadaan.TAMPIL : Keadaan.TERSAMBUNG);
             kirimInfo();
         });

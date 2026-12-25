@@ -1,6 +1,8 @@
 /* Memilih encoder H.264 tercepat yang benar-benar jalan di mesin ini.
  * SPDX-License-Identifier: MIT
  */
+#include <string.h>
+
 #include "tsunagupad.h"
 
 typedef struct {
@@ -123,6 +125,12 @@ gboolean encoder_can_retune(const char *name)
     return e && e->retune;
 }
 
+gboolean encoder_di_cpu(const char *name)
+{
+    const Encoder *e = find(name);
+    return e && strstr(e->fmt, "x264enc") != NULL;
+}
+
 int encoder_bitrate_unit(const char *name)
 {
     const Encoder *e = find(name);
@@ -191,6 +199,16 @@ static gboolean probe(const Encoder *e)
     gst_element_set_state(p, GST_STATE_NULL);
     gst_object_unref(p);
     return ok;
+}
+
+/* Encoder berikutnya bila yang sedang dipakai gagal di tengah jalan. */
+const char *encoder_ganti(const char *gagal)
+{
+    const Encoder *e = find(gagal);
+    for (gsize i = e ? (gsize) (e - encoders) + 1 : 0; i < G_N_ELEMENTS(encoders); i++)
+        if (probe(&encoders[i]))
+            return encoders[i].name;
+    return NULL;
 }
 
 /* Satu encoder tertentu, bila jalan di komputer ini. */

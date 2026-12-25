@@ -72,6 +72,7 @@ try {
   await buka();
   harap('aplikasi dibuka lewat kabel: kabel menggantikan Wi-Fi', await tungguSampai(() => lain.kodeTutup === 4000), lain.kodeTutup);
   harap('gambar tampil lewat kabel', await j.nilai('statistik.frame > 5 && pesan.hidden && keadaan.usb && keadaan.hid'));
+  harap('penandanya kabel USB-C', await j.nilai(`/USB-C/.test($('ket').textContent) && $('ket').classList.contains('kabel')`), await j.nilai(`$('ket').textContent`));
 
   /* ---------- kendali sebagai layar sentuh dan keyboard USB ---------- */
   harap('layar sentuh dan tombol media didaftarkan', [1, 3].every((id) => hp.hid.some((h) => h.minta === 54 && h.nilai === id) &&

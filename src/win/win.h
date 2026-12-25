@@ -38,6 +38,7 @@ typedef struct {
 char **win_init_process(int *argc, char **argv);
 gboolean win_random(guint8 *buf, gsize len);
 GPtrArray *win_local_addresses(void);
+const char *win_jalur(const char *alamat);
 char *win_hotspot_address(void);       /* alamat di Mobile Hotspot, NULL bila mati */
 char *win_find_web_dir(const char *given);
 char *win_install_dir(void);            /* folder induk dari bin\ */

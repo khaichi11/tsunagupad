@@ -8,6 +8,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import Cairo from 'cairo';
 
@@ -26,21 +27,37 @@ const HOTSPOT_CONFIG_PATH = '/etc/tsunagupad/hotspot.conf';
 const HOTSPOT_HELPERS = ['/usr/local/lib/tsunagupad/hotspot-config', '/usr/lib/tsunagupad/hotspot-config'];
 const HOTSPOT_UNIT_DIRS = ['/etc/systemd/system', '/usr/lib/systemd/system', '/lib/systemd/system'];
 /* Batas sisi QR dalam piksel. Ukuran modul dihitung dari batas ini supaya QR
- * yang panjang (mis. kata sandi Wi-Fi) tidak melebihi lebar menu Quick Settings. */
+ * yang panjang (mis. kata sandi Wi-Fi) tetap menyisakan tempat untuk petunjuknya. */
 const QR_MAX_PX = 168;
-/* Ukuran layar kedua; rasio mendekati iPad supaya tidak ada bingkai hitam. */
-const SECOND_SIZES = [
-    ['1280x800', 'Ringan'],
-    ['1640x1024', 'Sedang'],
-    ['2360x1640', 'Tajam'],
+/* Setiap pilihan ditulis dengan akibatnya, bukan hanya namanya. Yang tersedia di
+ * program lebih banyak (`tsunagupad share --help`); di panel cukup yang bedanya terasa. */
+const KUALITAS = [
+    ['hemat', 'Hemat', 'Gambar lebih kecil, 30 fps. Untuk Wi-Fi yang lemah.'],
+    ['lancar', 'Lancar', 'Paling cepat merespons, 60 fps. Tulisan kecil agak buram.'],
+    ['tajam', 'Tajam', 'Sejernih layar aslinya. Perlu Wi-Fi yang bagus.'],
 ];
-const QUALITIES = [
-    ['hemat', 'Hemat', 'Hemat data, untuk jaringan lemah'],
-    ['lancar', 'Lancar', '720p, paling responsif'],
-    ['seimbang', 'Seimbang', '1600 px, jernih dan tetap lancar'],
-    ['tajam', 'Tajam', 'Resolusi asli layar'],
-    ['monitor', 'Monitor', 'Sampai 1080p, 30 fps, tulisan tajam'],
+/* Ukuran layar tambahan; rasio mendekati iPad supaya tidak ada bingkai hitam. */
+const TULISAN = [
+    ['1280x800', 'Besar', '1280 × 800, paling ringan'],
+    ['1640x1024', 'Sedang', '1640 × 1024'],
+    ['2360x1640', 'Kecil', '2360 × 1640, ruang kerja paling luas'],
 ];
+/* Lewat apa sebuah perangkat tersambung: tulisan di panel, yang pendek, dan ikonnya. */
+const JALUR = {
+    usb: ['Kabel USB-C', 'USB-C', 'tsunagupad-usb-c-symbolic'],
+    wifi: ['Wi-Fi', 'Wi-Fi', 'network-wireless-symbolic'],
+    hotspot: ['Hotspot laptop', 'hotspot', 'network-wireless-hotspot-symbolic'],
+    tailscale: ['Tailscale', 'Tailscale', 'network-vpn-symbolic'],
+    komputer: ['Komputer ini', 'komputer ini', 'computer-symbolic'],
+};
+const KEADAAN = {
+    tertancap: 'Buka Tsunagu-Pad di HP itu',
+    menunggu: 'Menunggu Tsunagu-Pad di sana',
+    tersambung: 'Tersambung',
+    berhenti: 'Tersambung',
+    ditutup: 'Tersambung, layarnya ditutup',
+    tampil: 'Layarnya tampil di sini',
+};
 const BOOT_FLAG = '/var/lib/tsunagupad/enabled';
 const SHARE_SERVICE = 'tsunagupad-share.service';
 const CONFIG_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'tsunagupad', 'panel.json']);
@@ -56,7 +73,7 @@ function loadConfig() {
     const defaults = {
         mode: 'share',
         second: false,
-        secondSize: SECOND_SIZES[0][0],
+        secondSize: TULISAN[0][0],
         monitorName: '',
         quality: 'lancar',
         fullscreen: false,
@@ -70,6 +87,9 @@ function loadConfig() {
     } catch {
         return defaults;
     }
+    /* Lima kualitas lama dijadikan tiga; bedanya tidak terasa di layar iPad. */
+    if (['seimbang', 'monitor'].includes(config.quality))
+        config.quality = 'tajam';
     /* Kunci versi lama: layar kedua (dihapus karena monitor virtual membuat layar
      * hitam di laptop GPU hibrida), indeks monitor (berubah saat kabel dicolok),
      * dan kata sandi hotspot NetworkManager. */
@@ -175,6 +195,14 @@ async function xrandrOutputs() {
         }
     }
     return {outputs, text: res.stdout};
+}
+
+async function waylandOutputs() {
+    const bin = findBinary();
+    const res = bin ? await run([bin, 'monitors']) : {ok: false};
+    if (!res.ok)
+        return {outputs: []};
+    return {outputs: JSON.parse(res.stdout).monitors.map(m => ({...m, name: m.device, label: m.name}))};
 }
 
 /* Proses `tsunagupad` yang berjalan di belakang; keluarannya dibaca per baris. */
@@ -353,6 +381,11 @@ const Segmented = GObject.registerClass({
             button.checked = key === id;
     }
 
+    setLabel(id, label) {
+        const button = this._buttons.get(id);
+        if (button.label !== label)
+            button.set({label, accessible_name: label});
+    }
 });
 
 /* Panel dan program tsunagupad berbicara lewat D-Bus. Program memancarkan MintaIzin
@@ -554,11 +587,53 @@ class Coretan {
     }
 }
 
+/* Satu perangkat yang tersambung: apa, sedang apa, dan lewat kabel atau tanpa kabel. */
+class BarisPerangkat {
+    constructor(folder) {
+        this._folder = folder;
+        this.actor = new St.BoxLayout({x_expand: true, style_class: 'tsunagupad-perangkat', visible: false});
+        this._ikon = new St.Icon({style_class: 'tsunagupad-perangkat-ikon'});
+        const kotak = kotakTegak({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this._nama = new St.Label({style_class: 'tsunagupad-perangkat-nama'});
+        this._ket = new St.Label({style_class: 'tsunagupad-caption tsunagupad-perangkat-ket'});
+        for (const l of [this._nama, this._ket]) {
+            l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            kotak.add_child(l);
+        }
+        this._jalur = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER});
+        this._jalurIkon = new St.Icon({style_class: 'tsunagupad-pill-icon'});
+        this._jalurNama = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        this._jalur.add_child(this._jalurIkon);
+        this._jalur.add_child(this._jalurNama);
+        this.actor.add_child(this._ikon);
+        this.actor.add_child(kotak);
+        this.actor.add_child(this._jalur);
+    }
+
+    atur(d) {
+        this.actor.visible = !!d;
+        if (!d)
+            return;
+        const [nama, , ikon] = JALUR[d.lewat] ?? JALUR.wifi;
+        this._ikon.icon_name = d.ikon;
+        this._nama.text = d.nama;
+        this._ket.text = d.ket;
+        this._jalurNama.text = nama;
+        /* Lubang USB-C tidak ada di tema ikon, jadi dibawa sendiri. */
+        if (ikon.startsWith('tsunagupad-'))
+            this._jalurIkon.gicon = Gio.icon_new_for_string(`${this._folder}/icons/${ikon}.svg`);
+        else
+            this._jalurIkon.icon_name = ikon;
+        this._jalur.style_class = `tsunagupad-jalur ${d.lewat === 'usb' ? 'tsunagupad-jalur-kabel' : 'tsunagupad-jalur-nirkabel'}`;
+    }
+}
+
 const TsunaguPadToggle = GObject.registerClass(
 class TsunaguPadToggle extends QuickMenuToggle {
     constructor(extension, panelIcon) {
         super({title: 'Tsunagu-Pad', iconName: 'video-display-symbolic', toggleMode: false});
 
+        this._folder = extension.path;
         this._panelIcon = panelIcon;
         this._config = loadConfig();
         saveConfig(this._config);
@@ -570,6 +645,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._quickExits = 0;
         this._status = '';
         this._urls = [];
+        this._jalur = [];
         this._qrRows = '';
         this._qrIndex = 0;
         this._sumber = {};
@@ -581,7 +657,11 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._hotspotBusy = false;
         this._hotspotStatus = '';
         this._hotspotQrText = null;
+        this._hotspotText = '';
         this._hotspotRefresh = null;
+        this._gulirId = 0;
+        this._langkah = 'wifi';     /* wifi | buka: kode QR yang sedang ditampilkan */
+        this._stasiun = null;       /* perangkat yang sudah masuk hotspot */
         this._restartId = 0;
         this._monitorCheckId = 0;
         this._copyTimeoutId = 0;
@@ -606,6 +686,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._menuOpenId = this.menu.connect('open-state-changed', (menu, open) => {
             if (!open)
                 return;
+            this._batasiTinggi();
             this._rebuildMonitorMenu().catch(e => console.warn(`Tsunagu-Pad: ${e.message}`));
             this._refreshHotspot().catch(e => console.warn(`Tsunagu-Pad: ${e.message}`));
             this._refreshService().catch(() => {});
@@ -671,32 +752,224 @@ class TsunaguPadToggle extends QuickMenuToggle {
         return item;
     }
 
+    /* Baris pengaturan: nama di kiri, nilainya di kanan, pilihannya terbuka di bawahnya. */
+    _barisPilihan(nama) {
+        const baris = new PopupMenu.PopupSubMenuMenuItem(nama, false);
+        baris.label.x_expand = true;
+        if (baris._triangleBin)
+            baris._triangleBin.x_expand = false;
+        baris.nilai = new St.Label({style_class: 'tsunagupad-value', y_align: Clutter.ActorAlign.CENTER});
+        baris.nilai.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        baris.insert_child_above(baris.nilai, baris.label);
+        baris.menu.connect('open-state-changed', (_menu, open) => {
+            this._batasiTinggi();
+            if (open)
+                this._tampakkan(baris);
+        });
+        this._isi.addMenuItem(baris);
+        return baris;
+    }
+
+    /* Sejak GNOME 50 mengubah sakelar dari kode ikut memancarkan 'toggled'. Tanpa penjaga
+     * ini hotspot yang baru diketahui menyala akan dinyalakan sekali lagi, dan gagal
+     * menyimpan akan membolak-balik sakelarnya tanpa henti. */
+    _sakelar(menu, nama, awal, ubah) {
+        const item = new PopupMenu.PopupSwitchMenuItem(nama, awal);
+        let dariKode = false;
+        item.connect('toggled', (_item, state) => {
+            if (!dariKode)
+                ubah(state);
+        });
+        item.atur = state => {
+            dariKode = true;
+            item.setToggleState(state);
+            dariKode = false;
+        };
+        menu.addMenuItem(item);
+        return item;
+    }
+
+    /* Satu pilihan: nama, dan di bawahnya apa bedanya dengan yang lain. */
+    _pilihan(baris, nama, jelas, pilih) {
+        const item = new PopupMenu.PopupBaseMenuItem({style_class: 'tsunagupad-pilihan'});
+        const kotak = kotakTegak({x_expand: true});
+        kotak.add_child(new St.Label({text: nama}));
+        const label = new St.Label({text: jelas, style_class: 'tsunagupad-caption tsunagupad-caption-left'});
+        label.clutter_text.line_wrap = true;
+        kotak.add_child(label);
+        item.add_child(kotak);
+        item.label_actor = kotak.get_first_child();
+        /* Memilih tidak menutup panel: yang berubah langsung terlihat di barisnya. */
+        item.activate = () => {
+            baris.menu.close(true);
+            pilih();
+        };
+        baris.menu.addMenuItem(item);
+        return item;
+    }
+
+    _tandai(peta, dipilih) {
+        for (const [id, item] of peta)
+            item.setOrnament(id === dipilih ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+    }
+
     _buildMenu() {
         this.menu.box.add_style_class_name('tsunagupad-menu');
+
+        /* Isinya bisa digulir: di layar kecil, atau bila tombol lain di Pengaturan Cepat
+         * sudah banyak, bagian bawah menu yang panjang tidak pernah terlihat. */
+        this._isi = new PopupMenu.PopupMenuSection();
+        this.menu.addMenuItem(this._isi);
+        this.menu.box.remove_child(this._isi.actor);
+        this._gulir = new St.ScrollView({
+            style_class: 'tsunagupad-gulir', overlay_scrollbars: true, x_expand: true,
+            hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        });
+        if ('child' in this._gulir)
+            this._gulir.child = this._isi.actor;
+        else
+            this._gulir.add_actor(this._isi.actor);
+        this.menu.box.add_child(this._gulir);
 
         this._modeControl = new Segmented([
             {id: 'share', label: 'Ubuntu ke iPad'},
             {id: 'receive', label: 'HP/iPad ke Ubuntu'},
         ]);
         this._modeControl.connect('selected', (control, id) => this._setMode(id));
-        this.menu.addMenuItem(this._rowItem(this._modeControl));
+        this._isi.addMenuItem(this._rowItem(this._modeControl));
 
-        /* Di Wayland, GNOME menanyakan layar yang dibagikan dan izin kendali lewat jendela
-         * sendiri; pilihannya diingat, jadi petunjuk ini hanya perlu muncul saat belum berjalan. */
-        /* Pilihan layar ikut diingat GNOME, jadi jendela izinnya tidak muncul lagi
-           di sesi berikutnya. Baris ini membuangnya sekali supaya bisa memilih
-           layar lain. */
-        this._pickItem = new PopupMenu.PopupMenuItem('Pilih layar lagi');
-        this._pickItem.connect('activate', () => {
-            this._pickScreen = true;
-            if (this._daemonKind === 'share')
-                this._restart().catch(e => this._notify(e.message));
-            else
-                this._notify('Nyalakan Tsunagu-Pad; GNOME akan menanyakan layarnya lagi.');
+        /* Paling banyak tiga sekaligus: HP, Jetson, dan layar iPad. */
+        const perangkat = kotakTegak({x_expand: true, style_class: 'tsunagupad-daftar'});
+        this._baris = [0, 1, 2].map(() => new BarisPerangkat(this._folder));
+        for (const b of this._baris)
+            perangkat.add_child(b.actor);
+        this._perangkatItem = this._rowItem(perangkat);
+        this._isi.addMenuItem(this._perangkatItem);
+
+        /* Hotspot menyala berarti ada dua kode yang harus dipindai berurutan. Yang tampil
+         * satu per satu: dua kode berdampingan membuat kamera memilih yang salah. */
+        this._langkahControl = new Segmented([
+            {id: 'wifi', label: '1. Masuk Wi-Fi'},
+            {id: 'buka', label: '2. Buka di iPad'},
+        ]);
+        this._langkahControl.connect('selected', (control, id) => {
+            this._langkah = id;
+            this._sync();
         });
-        this.menu.addMenuItem(this._pickItem);
-        const lupakan = new PopupMenu.PopupMenuItem('Lupakan perangkat tepercaya');
-        lupakan.connect('activate', () => {
+        this._langkahItem = this._rowItem(this._langkahControl);
+        this._isi.addMenuItem(this._langkahItem);
+
+        /* Kode QR di kiri, petunjuk dan tombolnya di kanan. */
+        this._qr = new QrCode();
+        this._hotspotQr = new QrCode();
+        /* Laptop bisa punya beberapa alamat (Wi-Fi, hotspot, Tailscale); klik QR untuk
+           berganti bila perangkatnya tidak bisa membuka yang pertama. */
+        this._qrButton = new St.Button({child: this._qr, y_align: Clutter.ActorAlign.CENTER,
+            accessible_name: 'Kode QR; klik untuk alamat berikutnya'});
+        this._qrButton.connect('clicked', () => this._nextAddress().catch(e => this._notify(e.message)));
+
+        this._infoLabel = new St.Label({style_class: 'tsunagupad-caption tsunagupad-caption-left', x_expand: true});
+        this._infoLabel.clutter_text.line_wrap = true;
+        this._infoLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        const tombol = (ikon, teks, klik) => {
+            const isi = new St.BoxLayout({style_class: 'tsunagupad-pill-box', x_align: Clutter.ActorAlign.CENTER});
+            const label = new St.Label({text: teks, y_align: Clutter.ActorAlign.CENTER});
+            isi.add_child(new St.Icon({icon_name: ikon, style_class: 'tsunagupad-pill-icon'}));
+            isi.add_child(label);
+            const b = new St.Button({style_class: 'tsunagupad-pill', child: isi, can_focus: true, x_expand: true,
+                accessible_name: teks});
+            b.connect('clicked', klik);
+            return [b, label];
+        };
+        [this._copyButton, this._copyLabel] = tombol('edit-copy-symbolic', 'Salin alamat', () => this._copyAddress());
+        [this._sendButton] = tombol('document-send-symbolic', 'Kirim berkas…',
+            () => this._sendFiles().catch(e => this._notify(e.message)));
+
+        const kanan = kotakTegak({x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'tsunagupad-kanan'});
+        kanan.add_child(this._infoLabel);
+        kanan.add_child(this._copyButton);
+        kanan.add_child(this._sendButton);
+        const kartu = new St.BoxLayout({x_expand: true, style_class: 'tsunagupad-info'});
+        kartu.add_child(this._qrButton);
+        kartu.add_child(this._hotspotQr);
+        kartu.add_child(kanan);
+        this._infoItem = this._rowItem(kartu);
+        this._isi.addMenuItem(this._infoItem);
+
+        this._kaki = new St.Label({style_class: 'tsunagupad-caption tsunagupad-caption-left', x_expand: true});
+        this._kaki.clutter_text.line_wrap = true;
+        this._kakiItem = this._rowItem(this._kaki);
+        this._isi.addMenuItem(this._kakiItem);
+
+        /* Monitor yang sudah ada, atau monitor baru yang hanya ada di iPad (Wayland). */
+        this._monitorMenu = this._barisPilihan('Tampilkan di iPad');
+
+        this._kualitasMenu = this._barisPilihan('Kualitas gambar');
+        this._kualitasItem = new Map(KUALITAS.map(([id, nama, jelas]) =>
+            [id, this._pilihan(this._kualitasMenu, nama, jelas, () => this._setQuality(id))]));
+
+        /* Layar tambahan selalu dikirim utuh, jadi yang dipilih bukan kualitasnya
+         * melainkan seberapa besar tulisannya. */
+        this._tulisanMenu = this._barisPilihan('Ukuran tulisan');
+        this._tulisanItem = new Map(TULISAN.map(([id, nama, jelas]) =>
+            [id, this._pilihan(this._tulisanMenu, nama, jelas, () => {
+                this._config.secondSize = id;
+                this._terapkan();
+            })]));
+
+        this._fullscreenSwitch = this._sakelar(this._isi, 'Layar penuh', this._config.fullscreen, state => {
+            this._config.fullscreen = state;
+            this._terapkan();
+        });
+
+        /* Jendela HP atau Jetson yang sempat ditutup. */
+        this._windowItem = this._isi.addAction('Tampilkan layar HP', () => izinPanggil('Jendela'));
+        this._windowItem.add_style_class_name('tsunagupad-link');
+
+        /* Laptop menjadi mouse dan keyboard Bluetooth untuk iPad. */
+        this._ipadItem = this._isi.addAction('Kendalikan iPad', () => izinPanggil('KendaliIpad'));
+        this._ipadItem.add_style_class_name('tsunagupad-link');
+
+        /* Hotspot hostapd di AP virtual; Wi-Fi utama tetap tersambung. */
+        this._hotspotSwitch = this._sakelar(this._isi, '', false,
+            state => this._setHotspot(state).catch(e => this._notify(`Hotspot gagal: ${e.message}`)));
+
+        this._lainMenu = this._barisPilihan('Lainnya');
+        const lain = this._lainMenu.menu;
+
+        /* Seperti monitor: HP atau Jetson yang ditancapkan langsung tampil, tanpa
+           membuka panel dulu. Di Jetson-nya sendiri: layarnya langsung bisa diambil. */
+        this._autoSwitch = this._sakelar(lain, 'Siap sejak login', this._config.autoStart, state => {
+            this._config.autoStart = state;
+            saveConfig(this._config);
+        });
+
+        /* Berkas penanda dibaca layar login dan service saat sesi berikutnya mulai. */
+        this._bootSwitch = this._sakelar(lain, 'iPad aktif di sesi berikutnya',
+            GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS), state => {
+                try {
+                    if (state)
+                        GLib.file_set_contents(BOOT_FLAG, '');
+                    else
+                        Gio.File.new_for_path(BOOT_FLAG).delete(null);
+                } catch (e) {
+                    this._bootSwitch.atur(!state);
+                    this._notify(e.message);
+                }
+            });
+        this._bootSwitch.visible = GLib.file_test(GLib.path_get_dirname(BOOT_FLAG), GLib.FileTest.IS_DIR);
+
+        this._aturHotspot = lain.addAction('Atur nama dan kata sandi hotspot…', () => {
+            new HotspotConfigDialog(readHotspotConfig(),
+                (ssid, password) => this._saveHotspotConfig(ssid, password)).open();
+        });
+
+        /* Bila QR atau alamatnya sempat terlihat orang lain, kode akses lama
+           dicabut di sini; iPad yang sah cukup memindai QR yang baru. */
+        lain.addAction('Buat kode akses baru', () => {
+            this._resetToken().catch(e => this._notify(e.message));
+        });
+        lain.addAction('Lupakan perangkat tepercaya', () => {
             izinPanggil('LupakanSemua');
             try {
                 Gio.File.new_for_path(GLib.build_filenamev(
@@ -706,170 +979,43 @@ class TsunaguPadToggle extends QuickMenuToggle {
             }
             this._notify('Semua perangkat dilupakan. Perangkat berikutnya harus diizinkan lagi.');
         });
-        this.menu.addMenuItem(lupakan);
+    }
 
-        this._hint = new St.Label({style_class: 'tsunagupad-caption tsunagupad-caption-left', x_expand: true});
-        this._hint.text = 'GNOME menampilkan jendela izin. Pilih layar dan nyalakan "Allow Remote Interaction" agar iPad bisa mengontrol; pilihan diingat.';
-        this._hint.clutter_text.line_wrap = true;
-        this._hintItem = this._rowItem(this._hint);
-        this.menu.addMenuItem(this._hintItem);
+    /* Menu ini terbuka di bawah tombolnya, dan yang melewati tepi bawah monitor tidak
+     * terlihat sama sekali. Tingginya dibatasi sisa tempat yang ada. */
+    _batasiTinggi() {
+        const monitor = Main.layoutManager.findMonitorForActor(this) ?? Main.layoutManager.primaryMonitor;
+        if (!monitor || !this.get_stage())
+            return;
+        const [, y] = this.get_transformed_position();
+        const kepala = this.menu.box.get_children().filter(a => a.visible && a !== this._gulir)
+            .reduce((n, a) => n + a.get_preferred_height(-1)[1], 0);
+        const skala = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const sisa = (monitor.y + monitor.height - y - this.height - kepala) / skala - 48;
+        this._gulir.style = `max-height: ${Math.max(180, Math.floor(sisa))}px;`;
+    }
 
-        /* Nilai di kanan seperti baris pengaturan iOS: nama kiri, pilihan abu-abu kanan. */
-        this._monitorMenu = new PopupMenu.PopupSubMenuMenuItem('Monitor', false);
-        this._monitorMenu.label.x_expand = true;
-        if (this._monitorMenu._triangleBin)
-            this._monitorMenu._triangleBin.x_expand = false;
-        this._monitorValue = new St.Label({style_class: 'tsunagupad-value', y_align: Clutter.ActorAlign.CENTER});
-        this._monitorMenu.insert_child_above(this._monitorValue, this._monitorMenu.label);
-        this.menu.addMenuItem(this._monitorMenu);
-
-        /* Layar kedua memakai monitor virtual kompositor: hanya ada di Wayland,
-           dan di Xorg baris ini tidak pernah ditampilkan. */
-        this._secondSwitch = new PopupMenu.PopupSwitchMenuItem(
-            'Jadikan iPad layar kedua', !!this._config.second);
-        this._secondSwitch.connect('toggled', (item, state) => {
-            this._config.second = state;
-            saveConfig(this._config);
-            if (this._daemonKind === 'share')
-                this._restart().catch(e => this._notify(e.message));
-            this._sync();
+    /* Pilihan yang dibuka di bagian bawah digulirkan sampai terlihat, sesudah
+     * animasi bukanya selesai. */
+    _tampakkan(baris) {
+        if (this._gulirId)
+            GLib.Source.remove(this._gulirId);
+        this._gulirId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 280, () => {
+            this._gulirId = 0;
+            const geser = this._gulir.vadjustment ?? this._gulir.vscroll.adjustment;
+            const atas = baris.get_allocation_box().y1;
+            const bawah = baris.menu.actor.get_allocation_box().y2;
+            if (bawah > geser.value + geser.page_size)
+                geser.value = Math.min(atas, bawah - geser.page_size);
+            return GLib.SOURCE_REMOVE;
         });
-        this.menu.addMenuItem(this._secondSwitch);
+    }
 
-        this._secondControl = new Segmented(SECOND_SIZES.map(([id, label]) => ({id, label})));
-        this._secondControl.connect('selected', (control, id) => {
-            this._config.secondSize = id;
-            saveConfig(this._config);
-            if (this._daemonKind === 'share' && this._config.second)
-                this._restart().catch(e => this._notify(e.message));
-            this._sync();
-        });
-        this._secondItem = this._rowItem(this._secondControl);
-        this.menu.addMenuItem(this._secondItem);
-
-        this._qualityControl = new Segmented(QUALITIES.map(([id, label]) => ({id, label})));
-        this._qualityControl.connect('selected', (control, id) => this._setQuality(id));
-        this._qualityItem = this._rowItem(this._qualityControl);
-        this.menu.addMenuItem(this._qualityItem);
-        this._qualityCaption = new St.Label({style_class: 'tsunagupad-caption tsunagupad-caption-left', x_expand: true});
-        this._qualityCaptionItem = this._rowItem(this._qualityCaption);
-        this.menu.addMenuItem(this._qualityCaptionItem);
-
-        /* Berkas penanda dibaca layar login dan service saat sesi berikutnya mulai. */
-        this._bootSwitch = new PopupMenu.PopupSwitchMenuItem(
-            'iPad aktif di sesi berikutnya', GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS));
-        this._bootSwitch.visible = GLib.file_test(GLib.path_get_dirname(BOOT_FLAG), GLib.FileTest.IS_DIR);
-        this._bootSwitch.connect('toggled', (item, state) => {
-            try {
-                if (state)
-                    GLib.file_set_contents(BOOT_FLAG, '');
-                else
-                    Gio.File.new_for_path(BOOT_FLAG).delete(null);
-            } catch (e) {
-                item.setToggleState(!state);
-                this._notify(e.message);
-            }
-        });
-        this.menu.addMenuItem(this._bootSwitch);
-
-        this._fullscreenSwitch = new PopupMenu.PopupSwitchMenuItem('Layar penuh', this._config.fullscreen);
-        this._fullscreenSwitch.connect('toggled', (item, state) => {
-            this._config.fullscreen = state;
-            saveConfig(this._config);
-            if (this._daemonKind === 'receive')
-                this._restart().catch(e => this._notify(e.message));
-        });
-        this.menu.addMenuItem(this._fullscreenSwitch);
-
-        /* Seperti monitor: HP atau Jetson yang ditancapkan langsung tampil, tanpa
-           membuka panel dulu. Di Jetson-nya sendiri: layarnya langsung bisa diambil. */
-        this._autoSwitch = new PopupMenu.PopupSwitchMenuItem('Siap sejak login', this._config.autoStart);
-        this._autoSwitch.connect('toggled', (item, state) => {
-            this._config.autoStart = state;
-            saveConfig(this._config);
-        });
-        this.menu.addMenuItem(this._autoSwitch);
-
-        /* Jendela HP atau Jetson yang sempat ditutup. */
-        this._windowItem = this.menu.addAction('Tampilkan layar HP', () => izinPanggil('Jendela'));
-        this._windowItem.add_style_class_name('tsunagupad-link');
-
-        /* Laptop menjadi mouse dan keyboard Bluetooth untuk iPad. */
-        this._ipadItem = this.menu.addAction('Kendalikan iPad', () => izinPanggil('KendaliIpad'));
-        this._ipadItem.add_style_class_name('tsunagupad-link');
-
-        /* QR sambungan dan petunjuknya, untuk kedua arah */
-        const infoBox = kotakTegak({x_expand: true, style_class: 'tsunagupad-info'});
-        this._qr = new QrCode();
-        this._infoLabel = new St.Label({style_class: 'tsunagupad-caption', x_expand: true});
-        this._infoLabel.clutter_text.line_wrap = true;
-        /* Laptop bisa punya beberapa alamat (Wi-Fi, hotspot, Tailscale); klik QR untuk
-           berganti bila HP tidak bisa membuka yang pertama. */
-        const qrButton = new St.Button({child: this._qr, x_align: Clutter.ActorAlign.CENTER,
-            accessible_name: 'Kode QR; klik untuk alamat berikutnya'});
-        qrButton.connect('clicked', () => this._nextAddress().catch(e => this._notify(e.message)));
-        this._qrButton = qrButton;
-        infoBox.add_child(qrButton);
-        infoBox.add_child(this._infoLabel);
-        this._infoItem = this._rowItem(infoBox);
-        this.menu.addMenuItem(this._infoItem);
-
-        const copyBox = new St.BoxLayout({style_class: 'tsunagupad-pill-box'});
-        copyBox.add_child(new St.Icon({icon_name: 'edit-copy-symbolic', style_class: 'tsunagupad-pill-icon'}));
-        this._copyLabel = new St.Label({text: 'Salin alamat', y_align: Clutter.ActorAlign.CENTER});
-        copyBox.add_child(this._copyLabel);
-        const copyButton = new St.Button({
-            style_class: 'tsunagupad-pill', child: copyBox, can_focus: true,
-            x_expand: true, x_align: Clutter.ActorAlign.CENTER, accessible_name: 'Salin alamat',
-        });
-        copyButton.connect('clicked', () => this._copyAddress());
-
-        const sendBox = new St.BoxLayout({style_class: 'tsunagupad-pill-box'});
-        sendBox.add_child(new St.Icon({icon_name: 'document-send-symbolic', style_class: 'tsunagupad-pill-icon'}));
-        sendBox.add_child(new St.Label({text: 'Kirim berkas…', y_align: Clutter.ActorAlign.CENTER}));
-        const sendButton = new St.Button({
-            style_class: 'tsunagupad-pill', child: sendBox, can_focus: true,
-            x_expand: true, x_align: Clutter.ActorAlign.CENTER, accessible_name: 'Kirim berkas',
-        });
-        sendButton.connect('clicked', () => this._sendFiles().catch(e => this._notify(e.message)));
-
-        const pills = new St.BoxLayout({x_expand: true});
-        pills.add_child(copyButton);
-        pills.add_child(sendButton);
-        this._copyItem = this._rowItem(pills);
-        this.menu.addMenuItem(this._copyItem);
-
-        /* Bila QR atau alamatnya sempat terlihat orang lain, kode akses lama
-           dicabut di sini; iPad yang sah cukup memindai QR yang baru. */
-        const resetItem = this.menu.addAction('Buat kode akses baru', () => {
-            this._resetToken().catch(e => this._notify(e.message));
-        });
-        resetItem.add_style_class_name('tsunagupad-link');
-
-        /* Hotspot hostapd di AP virtual; Wi-Fi utama tetap tersambung. */
-        this._hotspotSeparator = new PopupMenu.PopupSeparatorMenuItem();
-        this.menu.addMenuItem(this._hotspotSeparator);
-        this._hotspotSwitch = new PopupMenu.PopupSwitchMenuItem('', false);
-        this._hotspotSwitch.connect('toggled', (item, state) => {
-            this._setHotspot(state).catch(e => this._notify(`Hotspot gagal: ${e.message}`));
-        });
-        this.menu.addMenuItem(this._hotspotSwitch);
-
-        const hotspotBox = kotakTegak({x_expand: true, style_class: 'tsunagupad-info'});
-        this._hotspotQr = new QrCode();
-        this._hotspotLabel = new St.Label({style_class: 'tsunagupad-caption', x_expand: true});
-        this._hotspotLabel.clutter_text.line_wrap = true;
-        hotspotBox.add_child(this._hotspotQr);
-        hotspotBox.add_child(this._hotspotLabel);
-        this._hotspotItem = this._rowItem(hotspotBox);
-        this.menu.addMenuItem(this._hotspotItem);
-
-        const configure = this.menu.addAction('Atur nama dan kata sandi hotspot…', () => {
-            const dialog = new HotspotConfigDialog(readHotspotConfig(),
-                (ssid, password) => this._saveHotspotConfig(ssid, password));
-            dialog.open();
-        });
-        configure.add_style_class_name('tsunagupad-link');
+    _terapkan() {
+        saveConfig(this._config);
+        if (this._daemonKind)
+            this._restart().catch(e => this._notify(e.message));
+        this._sync();
     }
 
     /* Berkasnya dipilih di jendela bawaan GNOME, lalu ditawarkan ke perangkat yang tersambung. */
@@ -922,7 +1068,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
     }
 
     _outputName(o) {
-        return o.name.startsWith('eDP') ? 'Layar laptop' : o.name;
+        return o.label ?? (o.name.startsWith('eDP') ? 'Layar laptop' : o.name);
     }
 
     _outputLabel(o) {
@@ -938,20 +1084,32 @@ class TsunaguPadToggle extends QuickMenuToggle {
         await this._refreshOutputs();
         if (this._destroyed)
             return;
-        this._monitorMenu.menu.removeAll();
+        const menu = this._monitorMenu;
+        menu.menu.removeAll();
         const selected = this._selectedOutput();
+        const peta = new Map();
         for (const o of this._outputs) {
-            const item = this._monitorMenu.menu.addAction(this._outputLabel(o), () => {
-                /* Disimpan per nama konektor, bukan urutan: urutan berubah saat kabel dicolok. */
-                this._config.monitorName = o.name;
-                saveConfig(this._config);
-                if (this._daemonKind === 'share')
-                    this._restart().catch(e => this._notify(e.message));
-                this._sync();
-            });
-            item.setOrnament(o.name === selected?.name ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            peta.set(o.name, this._pilihan(menu, this._outputName(o),
+                `${o.width} × ${o.height}${o.primary ? ', layar utama' : ''}`, () => {
+                    /* Disimpan per nama konektor, bukan urutan: urutan berubah saat kabel dicolok. */
+                    this._config.monitorName = o.name;
+                    this._config.second = false;
+                    this._terapkan();
+                }));
         }
+        /* Monitor virtual kompositor hanya ada di Wayland. */
+        if (isWayland()) {
+            peta.set('', this._pilihan(menu, 'Layar tambahan', 'iPad menjadi monitor kedua; jendela bisa diseret ke sana', () => {
+                this._config.second = true;
+                this._terapkan();
+            }));
+        }
+        this._tandai(peta, this._layarKedua() ? '' : selected?.name);
         this._sync();
+    }
+
+    _layarKedua() {
+        return isWayland() && !!this._config.second;
     }
 
     _setMode(mode) {
@@ -1015,25 +1173,23 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._panelIcon.visible = running;
 
         this._modeControl.setSelected(mode);
-        this._hintItem.visible = share && isWayland() && !running && !this._starting;
-        this._pickItem.visible = share && isWayland();
+
+        const perangkat = this._daemon ? this._perangkat() : [];
+        this._perangkatItem.visible = perangkat.length > 0;
+        this._baris.forEach((b, i) => b.atur(perangkat[i]));
 
         const selected = this._selectedOutput();
-        const wayland = isWayland();
-        const second = wayland && !!this._config.second;
-        this._secondSwitch.visible = share && wayland;
-        this._secondSwitch.setToggleState(second);
-        this._secondItem.visible = share && second;
-        this._secondControl.setSelected(this._config.secondSize);
-        this._monitorMenu.visible = share && !wayland && !second;
-        this._monitorValue.text = selected ? this._outputName(selected) : 'Utama';
-
-        const qualityId = service ? 'monitor' : this._config.quality;
-        const quality = QUALITIES.find(([id]) => id === qualityId) ?? QUALITIES[1];
-        this._qualityItem.visible = share;
-        this._qualityCaptionItem.visible = share;
-        this._qualityControl.setSelected(quality[0]);
-        this._qualityCaption.text = quality[2];
+        const second = this._layarKedua();
+        this._monitorMenu.visible = share && (isWayland() || this._outputs.length > 1);
+        this._monitorMenu.nilai.text = second ? 'Layar tambahan' : selected ? this._outputName(selected) : 'Layar utama';
+        this._tulisanMenu.visible = share && second;
+        const tulisan = TULISAN.find(([id]) => id === this._config.secondSize) ?? TULISAN[0];
+        this._tulisanMenu.nilai.text = tulisan[1];
+        this._tandai(this._tulisanItem, tulisan[0]);
+        this._kualitasMenu.visible = share && !second;
+        const kualitas = KUALITAS.find(([id]) => id === (service ? 'tajam' : this._config.quality)) ?? KUALITAS[1];
+        this._kualitasMenu.nilai.text = kualitas[1];
+        this._tandai(this._kualitasItem, kualitas[0]);
 
         this._fullscreenSwitch.visible = !share;
         this._autoSwitch.visible = !this._lewatService();
@@ -1045,20 +1201,47 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._windowItem.label.text = `Tampilkan layar ${tertutup.join(' dan ')}`;
         this._ipadItem.visible = !share && running && this._daemonKind === 'receive' && this._ipadSupported;
 
-        const showQr = running && !!this._daemonKind && !!this._qrRows;
-        this._infoItem.visible = showQr;
-        this._copyItem.visible = showQr;
-        if (showQr) {
+        this._syncHotspot();
+        this._syncKartu();
+    }
+
+    /* Kartu di atas: satu kode QR beserta petunjuknya. */
+    _syncKartu() {
+        const siap = !!this._daemonKind && !!this._qrRows;
+        const wifi = this._hotspotActive && !this._hotspotBusy && !!this._hotspotText;
+        const langkah = !siap || (wifi && this._langkah === 'wifi') ? 'wifi' : 'buka';
+        const share = this._config.mode === 'share';
+        const tampil = langkah === 'wifi' ? wifi : siap;
+
+        this._langkahItem.visible = siap && wifi;
+        this._langkahControl.setLabel('buka', share ? '2. Buka di iPad' : '2. Buka di HP');
+        this._langkahControl.setSelected(langkah);
+        this._infoItem.visible = tampil;
+        this._hotspotQr.visible = langkah === 'wifi';
+        this._qrButton.visible = langkah === 'buka';
+        this._copyButton.visible = langkah === 'buka';
+        this._sendButton.visible = langkah === 'buka';
+
+        let kaki = '';
+        if (langkah === 'wifi') {
+            this._infoLabel.text = `Pindai dengan kamera untuk masuk Wi-Fi\n${this._hotspotText}`;
+            kaki = siap ? '' : 'Sesudah itu nyalakan Tsunagu-Pad; kode berikutnya tampil di sini.';
+        } else if (siap) {
             this._qr.setRows(this._qrRows);
             const alamat = this._urls[this._qrIndex] ?? '';
-            const lain = this._urls.length > 1 ? '\nTidak terbuka? Klik kodenya untuk alamat lain.' : '';
-            this._infoLabel.text = this._daemonKind === 'share'
-                ? `Pindai dengan kamera iPad atau buka di Safari:\n${alamat}${lain}`
-                : `HP dan Jetson: tancapkan kabelnya.\nTanpa kabel, atau untuk mengirim foto dan berkas: pindai kode ini.${lain}\n` +
-                  `Layar iPad: Pusat Kontrol, Pencerminan Layar, lalu “${RECEIVER_NAME}”.`;
+            const jalur = JALUR[this._jalur[this._qrIndex]]?.[0];
+            this._infoLabel.text = share
+                ? `Pindai dengan kamera iPad, atau buka di Safari:\n${alamat}${jalur ? `\nLewat ${jalur}` : ''}`
+                : 'Pindai dengan HP atau iPad untuk mengirim berkas dan menampilkan layar HP.';
+            kaki = [
+                ...share ? [] : [`Layar iPad: Pusat Kontrol, Pencerminan Layar, lalu “${RECEIVER_NAME}”. HP atau Jetson dengan kabel: tancapkan saja.`],
+                ...this._urls.length > 1 ? ['Tidak terbuka? Klik kodenya untuk alamat lain.'] : [],
+            ].join('\n');
         }
-
-        this._syncHotspot();
+        this._kaki.text = kaki;
+        this._kakiItem.visible = tampil && !!kaki;
+        if (this.menu.isOpen)
+            this._batasiTinggi();
     }
 
     /* ---------- proses tsunagupad ---------- */
@@ -1079,14 +1262,13 @@ class TsunaguPadToggle extends QuickMenuToggle {
             let argv;
             if (kind === 'share') {
                 argv = [bin, 'share', '--quality', this._config.quality];
-                if (isWayland() && this._config.second)
+                /* X11: area dari xrandr. Wayland: nama monitornya, atau monitor baru. */
+                if (this._layarKedua()) {
                     argv.push('--second', this._config.secondSize);
-                if (isWayland() && this._pickScreen) {
-                    argv.push('--pick-screen');
-                    this._pickScreen = false;
-                }
-                /* Wayland: layar dipilih di jendela izin GNOME. X11: area dari xrandr. */
-                if (!isWayland()) {
+                } else if (isWayland()) {
+                    if (this._config.monitorName)
+                        argv.push('--monitor', this._config.monitorName);
+                } else {
                     const out = await this._shareTarget();
                     this._shareOutput = out;
                     argv.push('--region', `${out.x},${out.y},${out.width},${out.height}`);
@@ -1108,6 +1290,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
             this._startedAt = GLib.get_monotonic_time();
             this._status = 'Menyiapkan…';
             this._sumber = {};
+            this._jalur = [];
             this._urls = [];
             this._qrRows = '';
             this._qrIndex = 0;
@@ -1185,23 +1368,30 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._sync();
     }
 
-    /* Yang sedang tampil di laptop, dari yang paling penting. */
-    _statusTerima() {
-        const {hp, jetson, airplay} = this._sumber;
-        const nama = hp?.nama || 'HP';
-        if (hp?.state === 'tampil')
-            return nama;
-        if (jetson === 'tampil')
-            return 'Layar Jetson';
-        if (airplay)
-            return airplay;
-        if (hp?.state === 'tertancap')
-            return `Buka Tsunagu-Pad di ${nama}`;
-        if (['tersambung', 'ditutup', 'berhenti'].includes(hp?.state))
-            return `${nama} tersambung`;
+    /* Perangkat yang tersambung, yang sedang tampil di atas. */
+    _perangkat() {
+        const {ipad, hp, jetson, airplay} = this._sumber;
+        const daftar = [];
+        if (ipad)
+            daftar.push({ikon: 'tablet-symbolic', nama: 'iPad', lewat: ipad.lewat, tampil: true,
+                ket: ipad.fps ? `Tersambung, ${ipad.fps} fps` : 'Tersambung'});
+        if (hp)
+            daftar.push({ikon: 'phone-symbolic', nama: hp.nama || 'HP', lewat: hp.lewat, tampil: hp.state === 'tampil',
+                ket: KEADAAN[hp.state] ?? KEADAAN.tersambung, belum: hp.state === 'tertancap'});
         if (jetson)
-            return jetson === 'ditutup' ? 'Jetson tersambung' : 'Menunggu Jetson…';
-        return 'Menunggu HP atau iPad…';
+            daftar.push({ikon: 'computer-symbolic', nama: 'Jetson', lewat: 'usb', tampil: jetson === 'tampil',
+                ket: jetson === 'tertancap' ? 'Tertancap' : KEADAAN[jetson] ?? KEADAAN.tersambung,
+                belum: ['tertancap', 'menunggu'].includes(jetson)});
+        if (airplay)
+            daftar.push({ikon: 'tablet-symbolic', nama: airplay.nama || 'iPad', lewat: airplay.lewat, tampil: airplay.tampil,
+                ket: airplay.tampil ? KEADAAN.tampil : 'Menyambung…'});
+        return daftar.sort((x, y) => (y.tampil ? 2 : y.belum ? 0 : 1) - (x.tampil ? 2 : x.belum ? 0 : 1));
+    }
+
+    /* Tulisan di tombolnya: perangkat yang paling penting dan lewat apa. */
+    _ringkasan(kosong) {
+        const d = this._perangkat()[0];
+        return d ? `${d.nama} · ${(JALUR[d.lewat] ?? JALUR.wifi)[1]}` : kosong;
     }
 
     _onLine(daemon, kind, line) {
@@ -1220,13 +1410,15 @@ class TsunaguPadToggle extends QuickMenuToggle {
             switch (ev.event) {
             case 'ready':
                 this._urls = (ev.urls ?? '').split(' ').filter(Boolean);
+                this._jalur = (ev.jalur ?? '').split(' ').filter(Boolean);
                 this._qrRows = ev.qr;
                 this._qrIndex = 0;
                 if (kind === 'share' && ['Menyiapkan…', 'Menunggu izin GNOME…'].includes(this._status))
                     this._status = 'Menunggu iPad…';
                 break;
             case 'hp':
-                this._sumber.hp = ['putus', 'dicabut'].includes(ev.state) ? null : {state: ev.state, nama: ev.nama};
+                this._sumber.hp = ['putus', 'dicabut'].includes(ev.state) ? null
+                    : {state: ev.state, nama: ev.nama, lewat: ev.lewat};
                 break;
             case 'jetson':
                 this._sumber.jetson = ev.state === 'dicabut' ? null : ev.state;
@@ -1249,14 +1441,17 @@ class TsunaguPadToggle extends QuickMenuToggle {
                     if (ev.state === 'locked')
                         this._notify(`Terlalu banyak kode akses salah dari ${ev.addr}; alamat itu diblokir sebentar.`);
                 } else if (ev.state === 'connected') {
-                    this._status = 'Terhubung ke iPad';
+                    this._sumber.ipad = {lewat: ev.lewat};
+                    this._status = this._ringkasan('');
                     /* Setiap perangkat baru yang memegang kendali diberitahukan,
                        supaya sambungan yang tidak dikenal langsung terlihat. */
                     if (ev.addr && ev.addr !== this._lastClient) {
                         this._lastClient = ev.addr;
-                        this._notify(`iPad tersambung dari ${ev.addr} dan bisa mengendalikan layar ini.`);
+                        this._notify(`iPad tersambung lewat ${(JALUR[ev.lewat] ?? JALUR.wifi)[0]} dari ${ev.addr} ` +
+                            'dan bisa mengendalikan layar ini.');
                     }
                 } else if (ev.state === 'disconnected') {
+                    this._sumber.ipad = null;
                     this._status = 'Menunggu iPad…';
                 } else if (ev.state === 'rejected') {
                     this._status = 'Kode akses ditolak';
@@ -1269,7 +1464,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 break;
             case 'stats':
                 /* Layar yang diam hampir tidak menghasilkan frame; itu bukan masalah. */
-                this._status = Number(ev.fps) > 0 ? `iPad · ${ev.fps} fps` : 'Terhubung ke iPad';
+                if (this._sumber.ipad)
+                    this._sumber.ipad.fps = Number(ev.fps) || 0;
                 break;
             case 'fokus':
                 fokusJendela(ev.target);
@@ -1290,12 +1486,16 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 break;
             }
         } else if (kind === 'receive') {
-            /* Log UxPlay */
+            /* Log UxPlay. Alamat laptop yang dihubungi iPad menunjukkan jalurnya. */
             const text = line.toLowerCase();
-            if (text.includes('connection request from'))
-                this._sumber.airplay = 'iPad menyambung…';
+            const alamat = text.match(/^local\s*:\s*([\d.]+)/);
+            const siapa = line.match(/connection request from (.+?) \(/i);
+            if (alamat)
+                this._airplayLewat = this._jalur[this._urls.findIndex(u => u.includes(`//${alamat[1]}:`))] ?? 'wifi';
+            else if (text.includes('connection request from'))
+                this._sumber.airplay = {nama: siapa?.[1], lewat: this._airplayLewat ?? 'wifi', tampil: false};
             else if (text.includes('begin streaming'))
-                this._sumber.airplay = 'Layar iPad';
+                this._sumber.airplay = {nama: 'iPad', lewat: this._airplayLewat ?? 'wifi', ...this._sumber.airplay, tampil: true};
             else if (text.includes('connection closed'))
                 this._sumber.airplay = null;
             else if (/\berror\b|failed/.test(text))
@@ -1304,7 +1504,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 return;
         }
         if (kind === 'receive')
-            this._status = this._statusTerima();
+            this._status = this._ringkasan('Menunggu HP atau iPad…');
         this._sync();
     }
 
@@ -1321,9 +1521,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
     }
 
     async _refreshOutputs() {
-        if (isWayland())
-            return;
-        const {outputs} = await xrandrOutputs();
+        const {outputs} = isWayland() ? await waylandOutputs() : await xrandrOutputs();
         if (!this._destroyed)
             this._outputs = outputs;
     }
@@ -1376,7 +1574,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         /* Sekali saja: pilihan pengguna setelah ini tidak ditimpa. */
         if (caps.jetson === 'yes' && !this._config.jetsonDefaults) {
             this._config.jetsonDefaults = true;
-            this._config.quality = 'monitor';
+            this._config.quality = 'tajam';
             saveConfig(this._config);
         }
         this._syncHotspot();
@@ -1391,13 +1589,12 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._destroyed)
             return;
         const available = this._hotspotSupported || this._hotspotActive;
-        this._hotspotSeparator.visible = available;
         this._hotspotSwitch.visible = available;
+        this._aturHotspot.visible = available;
         this._hotspotSwitch.label.text = this._hotspotStatus || 'Hotspot langsung';
         this._hotspotSwitch.setSensitive(!this._hotspotBusy);
         if (!this._hotspotBusy)
-            this._hotspotSwitch.setToggleState(this._hotspotActive);
-        this._hotspotItem.visible = this._hotspotActive && !this._hotspotBusy;
+            this._hotspotSwitch.atur(this._hotspotActive);
     }
 
     async _systemHotspotActive() {
@@ -1434,9 +1631,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
             const res = await run(['systemctl', on ? 'start' : 'stop', HOTSPOT_UNIT]);
             if (!res.ok)
                 throw new Error(on ? await this._hotspotFailureReason(res) : lastLine(res, 'gagal mematikan hotspot'));
-            /* Alamat laptop untuk iPad berubah, jadi QR sambungan dibuat ulang. */
-            if (this._daemonKind === 'share')
-                await this._restart();
+            this._langkah = 'wifi';
         } finally {
             this._hotspotBusy = false;
             this._hotspotStatus = '';
@@ -1475,30 +1670,38 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._destroyed)
             return;
         this._hotspotActive = active;
-        this._syncHotspot();
-        if (!active)
+        if (!active) {
+            this._sync();
             return;
+        }
         this._pantau();
 
         const config = readHotspotConfig();
-        if (!config) {
-            this._hotspotQr.visible = false;
-            this._hotspotLabel.text = 'Hotspot aktif. Nama & kata sandi tidak bisa dibaca; jalankan ./install.sh.';
-            return;
-        }
-        const text = wifiQrText(config.ssid, config.password);
+        const text = config ? wifiQrText(config.ssid, config.password) : '';
         if (text !== this._hotspotQrText) {
             const bin = findBinary();
-            const qr = bin ? await run([bin, 'qr', text]) : null;
+            const qr = text && bin ? await run([bin, 'qr', text]) : null;
+            if (this._destroyed)
+                return;
+            this._hotspotQrText = text;
             try {
                 this._hotspotQr.setRows(JSON.parse(qr.stdout).rows);
-                this._hotspotQrText = text;
             } catch {
                 this._hotspotQr.setRows('');
             }
         }
-        this._hotspotQr.visible = this._hotspotQrText === text;
-        this._hotspotLabel.text = `Wi-Fi “${config.ssid}”\nSandi: ${config.password}`;
+        this._hotspotText = config ? `“${config.ssid}”\nSandi: ${config.password}`
+            : 'Nama dan kata sandinya tidak bisa dibaca; jalankan ./install.sh.';
+
+        /* Begitu perangkatnya masuk Wi-Fi, langkah berikutnya membuka alamatnya. */
+        const stasiun = (await run(['iw', 'dev', 'ap0', 'station', 'dump'])).stdout.split('\n')
+            .filter(l => l.startsWith('Station ')).length;
+        if (this._destroyed)
+            return;
+        if (stasiun !== this._stasiun)
+            this._langkah = stasiun > (this._stasiun ?? 0) ? 'buka' : stasiun ? this._langkah : 'wifi';
+        this._stasiun = stasiun;
+        this._sync();
     }
 
     _notify(message) {
@@ -1509,7 +1712,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._destroyed = true;
         lanjutkan = !!this._daemon || !!this._restartId;
         this._hapusCoretan();
-        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId]) {
+        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId]) {
             if (id)
                 GLib.Source.remove(id);
         }

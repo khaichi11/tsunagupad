@@ -146,17 +146,26 @@ Tsunagu-Pad button for the options.
 
 ### Share the Ubuntu screen
 
-1. Select the mode for sharing the Ubuntu screen, then pick the monitor and the
-   quality. On Wayland the monitor is chosen in the GNOME permission window.
-2. Tap the Tsunagu-Pad button. On Wayland, GNOME shows a permission window the
-   first time: pick the screen, turn on **Allow Remote Interaction** so the iPad
-   can control Ubuntu, and keep **Remember This Selection** on. The choice is
-   remembered, which is why the window does not appear again and the same
-   screen is shared every time. To pick a different screen, use **Pilih layar
-   lagi** in the panel, or run `tsunagupad share --pick-screen` once.
-3. Scan the QR code with the iPad camera, or type the address into Safari.
-4. Optional: in Safari use Share, then Add to Home Screen, so the page opens
+1. Select **Ubuntu ke iPad** (Ubuntu to iPad), then tap the Tsunagu-Pad button.
+   On GNOME the screen is shared right away, without a permission window.
+2. Scan the QR code with the iPad camera, or type the address into Safari. A new
+   device has to be allowed on the laptop once.
+3. Optional: in Safari use Share, then Add to Home Screen, so the page opens
    full screen like an app.
+
+The choices in the panel:
+
+| Choice | Meaning |
+| --- | --- |
+| **Tampilkan di iPad** (show on the iPad) | Which monitor to show, or **Layar tambahan** (extra screen): the iPad becomes a second monitor. |
+| **Kualitas gambar** (picture quality) | **Hemat**: smaller picture, 30 fps, for weak Wi-Fi. **Lancar**: fastest response, 60 fps. **Tajam**: as sharp as the screen itself, needs good Wi-Fi. |
+| **Ukuran tulisan** (text size) | Only for the extra screen: **Besar** (large), **Sedang** (medium), or **Kecil** (small). Smaller text means more room to work. |
+
+While a device is connected, the panel and the iPad or phone screen say how:
+**Kabel USB-C** (USB-C cable), **Wi-Fi**, **Hotspot laptop**, or **Tailscale**.
+
+Wayland desktops other than GNOME use their own permission window. The chosen
+screen is remembered; `tsunagupad share --pick-screen` asks again.
 
 On the iPad, a finger acts as a mouse: tap to click, hold or tap with two
 fingers to right click, drag two fingers to scroll. Apple Pencil draws with
@@ -419,14 +428,16 @@ short:
 - the switch at the top turns Tsunagu-Pad on and off, with the status under
   the name;
 - **Windows ke iPad** or **HP/iPad ke Windows** chooses the direction;
-- when sharing, the QR code to scan with the iPad camera, the addresses, and
-  buttons to copy the address or make a new access key;
-- **Layar**: the second screen switch with its size and scale, the monitor to
-  share, and the quality preset;
-- **Hotspot**: the hotspot switch, its Wi-Fi QR code, and its name and
-  password, edited right in the panel;
-- **Lainnya**: the next session and sign-in screen, starting at sign-in, and
-  quitting.
+- the devices that are connected, each with its path: **Kabel USB-C** (USB-C
+  cable), **Wi-Fi**, **Hotspot laptop**, or **Tailscale**;
+- the QR code to scan, with buttons to copy the address and send files. With the
+  hotspot on there are two codes, shown one after the other: join the Wi-Fi
+  first, then open the page;
+- **Tampilkan di iPad**, **Kualitas gambar**, and **Ukuran tulisan**: the same
+  choices as on Ubuntu, each explained in the panel;
+- **Hotspot langsung**: the hotspot switch;
+- **Lainnya**: starting at sign-in, the next session and sign-in screen, the
+  hotspot name and password, a new access key, and forgetting devices.
 
 Right-clicking the icon opens the same panel; there are no separate menus. The
 panel follows the dark or light theme of Windows. The Start menu also has

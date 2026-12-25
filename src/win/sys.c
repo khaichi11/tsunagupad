@@ -228,6 +228,7 @@ typedef struct {
     int rank;
     guint order;
     char *addr;
+    const char *jalur;
 } Address;
 
 static gboolean contains_ci(const wchar_t *hay, const wchar_t *needle)
@@ -294,16 +295,20 @@ static GArray *collect_addresses(void)
                 char buf[INET_ADDRSTRLEN];
                 g_snprintf(buf, sizeof buf, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
                 int rank = 3;
+                const char *jalur = "wifi";
                 if (contains_ci(a->Description, L"Wi-Fi Direct Virtual") ||
                     (b[0] == 192 && b[1] == 168 && b[2] == 137))
-                    rank = 0;   /* Mobile Hotspot: iPad tersambung langsung ke laptop */
+                    rank = 0, jalur = "hotspot";   /* Mobile Hotspot: iPad tersambung langsung ke laptop */
                 else if (contains_ci(a->FriendlyName, L"Tailscale") || contains_ci(a->Description, L"Tailscale"))
-                    rank = 1;   /* Tailscale menembus client isolation jaringan kampus */
+                    rank = 1, jalur = "tailscale";   /* menembus client isolation jaringan kampus */
+                else if (contains_ci(a->Description, L"Remote NDIS") || contains_ci(a->Description, L"UsbNcm") ||
+                         contains_ci(a->Description, L"Apple Mobile Device Ethernet"))
+                    jalur = "usb";                  /* tethering HP, hotspot pribadi iPad, atau Jetson */
                 else if (a->IfType == IF_TYPE_IEEE80211)
                     rank = 2;
                 else if (virtual_net)
                     rank = 4;
-                Address addr = { rank, found->len, g_strdup(buf) };
+                Address addr = { rank, found->len, g_strdup(buf), jalur };
                 g_array_append_val(found, addr);
             }
         }
@@ -321,6 +326,20 @@ GPtrArray *win_local_addresses(void)
         g_ptr_array_add(out, g_array_index(found, Address, i).addr);
     g_array_free(found, TRUE);
     return out;
+}
+
+const char *win_jalur(const char *alamat)
+{
+    const char *jalur = g_str_has_prefix(alamat, "127.") ? "komputer" : "wifi";
+    GArray *found = collect_addresses();
+    for (guint i = 0; i < found->len; i++) {
+        Address *a = &g_array_index(found, Address, i);
+        if (g_str_equal(a->addr, alamat))
+            jalur = a->jalur;
+        g_free(a->addr);
+    }
+    g_array_free(found, TRUE);
+    return jalur;
 }
 
 /* Alamat laptop di jaringan Mobile Hotspot, atau NULL bila hotspot mati. */

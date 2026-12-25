@@ -195,11 +195,11 @@ public final class Utama extends Activity {
                 break;
             case TERSAMBUNG:
                 bisa = true;
-                status.setText(getString(R.string.tersambung, nama));
+                status.setText(getString(R.string.tersambung, nama) + "\n" + getString(Layanan.teksLewat()));
                 tombol.setText(R.string.mulai);
                 break;
             case TAMPIL:
-                status.setText(getString(R.string.tampil, nama));
+                status.setText(getString(R.string.tampil, nama) + "\n" + getString(Layanan.teksLewat()));
                 break;
         }
         putaran.setVisibility(jalan ? View.VISIBLE : View.GONE);

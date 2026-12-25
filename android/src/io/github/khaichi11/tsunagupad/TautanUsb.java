@@ -23,6 +23,7 @@ final class TautanUsb extends Tautan {
 
     TautanUsb(UsbManager usb, UsbAccessory aksesori, Pendengar p) throws IOException {
         super(p);
+        lewat = "usb";
         try {
             pfd = usb.openAccessory(aksesori);
         } catch (RuntimeException e) {

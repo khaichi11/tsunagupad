@@ -72,6 +72,7 @@ struct _Client {
     guint hidup_timer;
     guint diam;              /* denyut berturut-turut tanpa kabar apa pun dari sana */
     gboolean usb;            /* datang lewat kabel USB-C yang ditancapkan ke mesin ini */
+    const char *jalur;       /* penanda untuk panel dan layar perangkat: lihat tsunagu_jalur */
     gboolean bisa_kabel;     /* sambungannya cukup lega untuk jalur kabel */
     gboolean kabel;          /* halaman memilih jalur kabel */
     char tiket[33];          /* sekali pakai, untuk membuka /aliran */
@@ -186,6 +187,22 @@ static gboolean lewat_usb(App *app, SoupServerMessage *msg)
 {
     return !app->no_cable && kabel_dari_usb(soup_server_message_get_local_address(msg),
                                             soup_server_message_get_remote_address(msg));
+}
+
+static const char *jalur_dari(SoupServerMessage *msg)
+{
+    GSocketAddress *sa = soup_server_message_get_local_address(msg);
+    if (!G_IS_INET_SOCKET_ADDRESS(sa))
+        return "wifi";
+    char *t = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(sa)));
+    const char *jalur = tsunagu_jalur(g_str_has_prefix(t, "::ffff:") ? t + 7 : t);
+    g_free(t);
+    return jalur;
+}
+
+const char *server_client_jalur(Client *c)
+{
+    return c->jalur;
 }
 
 static gboolean dari_mesin_ini(SoupServerMessage *msg)
@@ -1440,7 +1457,17 @@ static void lanjut_masuk(Client *c)
     }
     c->masuk = TRUE;
     if (c->hp || c->hanya_berkas) {
-        send_simple(c, "welcome", "nama", g_get_host_name());
+        JsonBuilder *b = json_builder_new();
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "type");
+        json_builder_add_string_value(b, "welcome");
+        json_builder_set_member_name(b, "nama");
+        json_builder_add_string_value(b, g_get_host_name());
+        json_builder_set_member_name(b, "lewat");
+        json_builder_add_string_value(b, c->jalur);
+        json_builder_end_object(b);
+        send_builder(c, b);
+        g_object_unref(b);
         if (c->hp) {
             soup_websocket_connection_set_max_incoming_payload_size(c->conn, MAX_MESSAGE_HP);
             hp_jaringan_mulai(app->hp, c, c->nama);
@@ -1461,7 +1488,7 @@ static void lanjut_masuk(Client *c)
     }
     app->client = c;
     idle_inhibit_set(TRUE);
-    tsunagu_event("client", "state", "connected", "addr", c->addr, NULL);
+    tsunagu_event("client", "state", "connected", "addr", c->addr, "lewat", c->jalur, NULL);
 
     JsonBuilder *b = json_builder_new();
     json_builder_begin_object(b);
@@ -1475,6 +1502,8 @@ static void lanjut_masuk(Client *c)
     json_builder_add_int_value(b, app->fps);
     json_builder_set_member_name(b, "encoder");
     json_builder_add_string_value(b, c->kabel ? "kabel" : app->enc_name);
+    json_builder_set_member_name(b, "lewat");
+    json_builder_add_string_value(b, c->jalur);
     json_builder_set_member_name(b, "input");
     json_builder_add_boolean_value(b, app->input != NULL);
     json_builder_set_member_name(b, "second");
@@ -1798,6 +1827,7 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 
     char *nonce = g_base64_encode(c->server_nonce, sizeof c->server_nonce);
     c->usb = lewat_usb(app, msg);
+    c->jalur = c->usb ? "usb" : jalur_dari(msg);
     c->bisa_kabel = !app->no_cable && (c->usb || dari_mesin_ini(msg));
     char *challenge = g_strdup_printf("{\"type\":\"challenge\",\"v\":2,\"nonce\":\"%s\"%s}", nonce,
                                       c->bisa_kabel ? ",\"kabel\":true" : "");

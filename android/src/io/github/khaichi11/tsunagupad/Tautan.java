@@ -43,6 +43,8 @@ abstract class Tautan {
 
     final Pendengar pendengar;
     volatile boolean hidup = true;
+    /** Penanda untuk pengguna: usb, wifi, hotspot, atau tailscale. */
+    volatile String lewat = "wifi";
     private boolean sudahKabar;
 
     private final Object gembok = new Object();

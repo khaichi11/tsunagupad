@@ -20,7 +20,7 @@ const { harap, lulus, tunggu } = await import('./peramban.mjs');
 
 const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
-const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113 };   // enum di tray/tray.c
+const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
 
 /* Judul kosong ditulis [NullString]::Value: PowerShell mengubah $null menjadi teks kosong. */
 function powershell(isi) {
@@ -79,11 +79,19 @@ try {
   hp.info(false);
 
   /* ---------- panel ---------- */
+  const ukuran = () => powershell(`Start-Sleep -Milliseconds 800; $r = New-Object 'int[]' 4
+[void][Uji.W]::GetWindowRect([Uji.W]::FindWindowW('TsunaguPadPanel', [NullString]::Value), $r); "$($r[2] - $r[0])x$($r[3] - $r[1])"`)
+    .split('x').map(Number);
   perintah('SHOW_PANEL');
-  const ukuran = powershell(`Start-Sleep -Milliseconds 800; $r = New-Object 'int[]' 4
-[void][Uji.W]::GetWindowRect([Uji.W]::FindWindowW('TsunaguPadPanel', [NullString]::Value), $r); "$($r[2] - $r[0])x$($r[3] - $r[1])"`);
-  const [lebar, tinggi] = ukuran.split('x').map(Number);
-  harap('panel digambar', lebar >= 340 && tinggi >= 400, ukuran);
+  const [lebar, tinggi] = ukuran();
+  harap('panel digambar', lebar >= 340 && tinggi >= 400, [lebar, tinggi]);
+  perintah('BUKA_LAIN');
+  const terbuka2 = ukuran();
+  perintah('BUKA_LAIN');
+  const tertutup = ukuran();
+  harap('pilihan terbuka lalu tertutup lagi', terbuka2[1] >= tinggi && tertutup[1] === tinggi, [terbuka2, tertutup]);
+  perintah('KUALITAS_TAJAM');
+  harap('pilihan kualitas tersimpan', await sampai(() => JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8')).quality === 'tajam', 5000));
   perintah('COPY');
   const alamat = powershell('Start-Sleep -Milliseconds 500; Get-Clipboard');
   harap('alamat sambungan di papan klip', /^http:\/\/[\d.]+:8765\/#k=/.test(alamat) && alamat.endsWith(kode()), alamat.replace(kode(), 'KODE'));

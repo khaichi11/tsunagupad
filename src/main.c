@@ -34,6 +34,7 @@
 #include "jetson.h"
 #include "localsend.h"
 #include "tsunagupad.h"
+#include "kabel.h"
 #ifdef _WIN32
 #include "win/win.h"
 #else
@@ -134,6 +135,12 @@ typedef struct {
     char *addr;
 } Address;
 
+static const char *jalur_antarmuka(const char *ifname)
+{
+    return g_str_equal(ifname, "ap0") ? "hotspot" : g_str_equal(ifname, "tailscale0") ? "tailscale"
+         : kabel_antarmuka(ifname) ? "usb" : "wifi";
+}
+
 static int address_rank(const char *ifname)
 {
     if (g_str_equal(ifname, "ap0"))
@@ -186,6 +193,23 @@ static GPtrArray *local_addresses(void)
         g_ptr_array_add(list, g_array_index(found, Address, i).addr);
     g_array_free(found, TRUE);
     return list;
+}
+
+const char *tsunagu_jalur(const char *alamat)
+{
+    const char *jalur = g_str_has_prefix(alamat, "127.") ? "komputer" : "wifi";
+    struct ifaddrs *ifs;
+    if (getifaddrs(&ifs) != 0)
+        return jalur;
+    for (struct ifaddrs *i = ifs; i; i = i->ifa_next) {
+        char buf[INET_ADDRSTRLEN];
+        if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && !(i->ifa_flags & IFF_LOOPBACK) &&
+            inet_ntop(AF_INET, &((struct sockaddr_in *) i->ifa_addr)->sin_addr, buf, sizeof buf) &&
+            g_str_equal(buf, alamat))
+            jalur = jalur_antarmuka(i->ifa_name);
+    }
+    freeifaddrs(ifs);
+    return jalur;
 }
 
 static char *find_web_dir(const char *given)
@@ -340,6 +364,11 @@ static GPtrArray *local_addresses(void)
     return win_local_addresses();
 }
 
+const char *tsunagu_jalur(const char *alamat)
+{
+    return win_jalur(alamat);
+}
+
 static char *find_web_dir(const char *given)
 {
     return win_find_web_dir(given);
@@ -357,6 +386,7 @@ GPtrArray *tsunagu_alamat(void)
 typedef struct {
     App *app;
     char *urls, *pertama;
+    char *jalur;            /* lewat apa tiap alamat itu dicapai, seurutan dengan urls */
 } Siap;
 
 /* TRUE bila alamatnya berubah sejak terakhir dihitung. */
@@ -378,13 +408,14 @@ static gboolean siap_hitung(Siap *s)
     }
     if (addrs->len == 0)
         g_ptr_array_add(addrs, g_strdup("127.0.0.1"));
-    GString *urls = g_string_new(NULL);
+    GString *urls = g_string_new(NULL), *jalur = g_string_new(NULL);
     char *pertama = NULL;
     for (guint i = 0; i < addrs->len; i++) {
         /* Kode akses ditaruh di fragmen (#k=…): browser tidak pernah mengirim
          * bagian ini ke server, jadi kodenya tidak lewat jaringan. */
         char *url = g_strdup_printf("http://%s:%u/#k=%s", (char *) addrs->pdata[i], s->app->port, s->app->token);
         g_string_append_printf(urls, "%s%s", i ? " " : "", url);
+        g_string_append_printf(jalur, "%s%s", i ? " " : "", tsunagu_jalur(addrs->pdata[i]));
         if (!pertama)
             pertama = g_strdup(url);
         g_free(url);
@@ -393,6 +424,8 @@ static gboolean siap_hitung(Siap *s)
     gboolean baru = g_strcmp0(urls->str, s->urls) != 0;
     g_free(s->urls);
     g_free(s->pertama);
+    g_free(s->jalur);
+    s->jalur = g_string_free(jalur, FALSE);
     s->urls = g_string_free(urls, FALSE);
     s->pertama = pertama;
     return baru;
@@ -403,11 +436,11 @@ static void siap_kabari(Siap *s)
     App *app = s->app;
     char *qr = qr_rows(s->pertama);
     if (app->hp) {
-        tsunagu_event("ready", "mode", "terima", "urls", s->urls, "qr", qr, NULL);
+        tsunagu_event("ready", "mode", "terima", "urls", s->urls, "jalur", s->jalur, "qr", qr, NULL);
     } else {
         char *size = g_strdup_printf("%dx%d", app->out_w, app->out_h);
         char *fps = g_strdup_printf("%d", app->fps);
-        tsunagu_event("ready", "urls", s->urls, "qr", qr, "encoder", app->enc_name, "size", size,
+        tsunagu_event("ready", "urls", s->urls, "jalur", s->jalur, "qr", qr, "encoder", app->enc_name, "size", size,
                       "fps", fps, "quality", app->quality, NULL);
         g_free(size);
         g_free(fps);
@@ -510,17 +543,48 @@ static int x11_galat(Display *dpy, XErrorEvent *ev)
 }
 #endif
 
+/* Ukuran, laju, dan batas bitrate alirannya. */
+static void atur_aliran(App *app, int preset, gboolean tambahan)
+{
+    int max_w = presets[preset].max_w;
+    app->fps = presets[preset].fps;
+    app->kbps = presets[preset].kbps;
+    if (!app->pw || !app->ph) {
+        app->pw = app->rw;
+        app->ph = app->rh;
+    }
+    /* Layar tambahan dikirim utuh. Ukurannya sudah dipilih sendiri; dikecilkan lagi oleh
+     * kualitas, layar 2360x1640 sampai di iPad selebar 1280 dan tulisannya buram. */
+    if (tambahan) {
+        max_w = 0;
+        app->kbps = CLAMP(app->pw * app->ph / 205, 5000, 16000);
+    }
+    /* Menyandikan layar penuh tanpa GPU menghabiskan CPU, lalu gambarnya tersendat. */
+    gboolean cpu = encoder_di_cpu(app->enc_name);
+    if (cpu && !max_w && !tambahan)
+        max_w = 1920;
+    app->out_w = app->pw;
+    app->out_h = app->ph;
+    if (max_w && app->pw > max_w) {
+        app->out_w = max_w;
+        app->out_h = (int) ((gint64) app->ph * max_w / app->pw);
+    }
+    app->out_w &= ~1;
+    app->out_h &= ~1;
+    if (cpu && (gint64) app->out_w * app->out_h * app->fps > 1920 * 1200 * 30)
+        app->fps = 30;
+}
+
 static int cmd_share(int argc, char **argv)
 {
     App app = { 0 };
     int port = 8765;
 #ifdef G_OS_WIN32
     gboolean screen_changed = FALSE;
-    char *monitor = NULL;
 #else
     static ScreenWatch screen_watch;
 #endif
-    char *region = NULL, *second = NULL, *cursor = NULL, *web_dir = NULL, *scale = NULL;
+    char *monitor = NULL, *region = NULL, *second = NULL, *cursor = NULL, *web_dir = NULL, *scale = NULL;
     gboolean no_input = FALSE, reset_token = FALSE, no_files = FALSE;
     app.quality = "lancar";
     app.encoder = "auto";
@@ -538,6 +602,8 @@ static int cmd_share(int argc, char **argv)
           "Monitor yang dibagikan: primary (bawaan), nomor urut, atau nama seperti \\\\.\\DISPLAY2", "MON" },
 #else
         { "second", 0, 0, G_OPTION_ARG_STRING, &second, "iPad jadi layar kedua, mis. 1280x800 (Wayland)", "WxH" },
+        { "monitor", 'm', 0, G_OPTION_ARG_STRING, &monitor,
+          "Monitor yang dibagikan di Wayland: primary (bawaan) atau nama dari `tsunagupad monitors`", "MON" },
 #endif
         { "quality", 'q', 0, G_OPTION_ARG_STRING, &app.quality, "hemat | lancar | seimbang | tajam | monitor", "Q" },
 #ifdef G_OS_WIN32
@@ -551,7 +617,7 @@ static int cmd_share(int argc, char **argv)
         { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
           "Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)", NULL },
 #else
-        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | x11 | portal (Wayland)", "B" },
+        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | x11 | gnome | portal", "B" },
 #endif
         { "no-input", 0, 0, G_OPTION_ARG_NONE, &no_input, "iPad hanya menonton, tanpa kontrol", NULL },
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
@@ -563,7 +629,7 @@ static int cmd_share(int argc, char **argv)
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
         { "pick-screen", 0, 0, G_OPTION_ARG_NONE, &app.pick_screen,
-          "Tanya lagi layar mana yang dibagikan (Wayland)", NULL },
+          "Tanya lagi layar mana yang dibagikan (--backend portal)", NULL },
         { NULL },
     };
     GOptionContext *ctx = g_option_context_new("- bagikan layar komputer ke iPad");
@@ -686,9 +752,9 @@ static int cmd_share(int argc, char **argv)
         }
     }
 #else
-    if (!g_str_equal(app.backend, "auto") && !g_str_equal(app.backend, "x11") && !g_str_equal(app.backend, "portal"))
-        return fail("Backend tidak dikenal (pilih auto, x11, atau portal)");
-    gboolean use_portal = g_str_equal(app.backend, "portal") ||
+    if (!g_strv_contains((const char *const[]) { "auto", "x11", "gnome", "portal", NULL }, app.backend))
+        return fail("Backend tidak dikenal (pilih auto, x11, gnome, atau portal)");
+    gboolean use_portal = g_str_equal(app.backend, "portal") || g_str_equal(app.backend, "gnome") ||
         (g_str_equal(app.backend, "auto") && !app.test_source && !region &&
          g_strcmp0(g_getenv("XDG_SESSION_TYPE"), "wayland") == 0);
 
@@ -744,11 +810,22 @@ static int cmd_share(int argc, char **argv)
             virtmon_size(app.virtmon, &app.rw, &app.rh);
             app.rx = app.ry = 0;
         } else {
-            app.portal = portal_open(&app, &perr);
+            app.layar = monitor;
+            if (!g_str_equal(app.backend, "portal") && virtmon_available())
+                app.portal = portal_open_gnome(&app, &perr);
+            if (!app.portal && g_str_equal(app.backend, "gnome"))
+                return fail(perr ? perr->message : "Sesi ini bukan GNOME di Wayland");
+            if (!app.portal) {
+                if (perr)
+                    g_printerr("tsunagupad: lewat GNOME langsung gagal (%s), memakai portal\n", perr->message);
+                g_clear_error(&perr);
+                app.portal = portal_open(&app, &perr);
+            }
             if (!app.portal)
                 return fail(perr ? perr->message : "Sesi layar Wayland gagal dibuka");
             int px, py;
             portal_geometry(app.portal, &px, &py, &app.rw, &app.rh);
+            portal_pixels(app.portal, &app.pw, &app.ph);
             app.rx = app.ry = 0;
             if (app.rw < 16 || app.rh < 16)
                 return fail("Ukuran layar dari portal tidak valid");
@@ -774,16 +851,7 @@ static int cmd_share(int argc, char **argv)
     }
 #endif /* G_OS_WIN32 */
 
-    app.fps = presets[preset].fps;
-    app.kbps = presets[preset].kbps;
-    app.out_w = app.rw;
-    app.out_h = app.rh;
-    if (presets[preset].max_w && app.rw > presets[preset].max_w) {
-        app.out_w = presets[preset].max_w;
-        app.out_h = (int) ((gint64) app.rh * presets[preset].max_w / app.rw);
-    }
-    app.out_w &= ~1;
-    app.out_h &= ~1;
+    atur_aliran(&app, preset, second != NULL);
 
     app.web_dir = find_web_dir(web_dir);
     if (!app.web_dir)
@@ -847,12 +915,13 @@ static int cmd_share(int argc, char **argv)
     g_main_loop_unref(app.loop);
     g_free(siap.urls);
     g_free(siap.pertama);
+    g_free(siap.jalur);
     g_free(app.token);
     g_free(app.web_dir);
 #ifdef G_OS_WIN32
     if (screen_changed) {
 #else
-    if (screen_watch.changed) {
+    if (screen_watch.changed || app.layar_berubah) {
 #endif
         g_printerr("tsunagupad: ukuran layar berubah, perlu dinyalakan ulang\n");
         return 3;
@@ -975,6 +1044,7 @@ static int cmd_receive(int argc, char **argv)
     g_main_loop_unref(app.loop);
     g_free(siap.urls);
     g_free(siap.pertama);
+    g_free(siap.jalur);
     g_free(app.token);
     g_free(app.web_dir);
     return 0;
@@ -1388,11 +1458,12 @@ static void usage(void)
 #else
     g_print("Tsunagu-Pad %s, satukan layar Ubuntu, iPad, dan HP\n\n"
             "Pemakaian:\n"
-            "  tsunagupad share   [--region X,Y,W,H] [--quality Q] [--encoder E] ...\n"
+            "  tsunagupad share   [--monitor M] [--second WxH] [--quality Q] [--encoder E] ...\n"
             "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
             "  tsunagupad on | off | status\n"
             "  tsunagupad send [BERKAS...]\n"
             "  tsunagupad hotspot on|off\n"
+            "  tsunagupad monitors\n"
             "  tsunagupad probe\n"
             "  tsunagupad capabilities\n"
             "  tsunagupad qr TEKS\n\n"
@@ -1460,6 +1531,10 @@ int main(int argc, char **argv)
         return cmd_send(argc - 1, argv + 1);
     if (g_str_equal(cmd, "hotspot"))
         return cmd_hotspot(argc > 2 ? argv[2] : "");
+#endif
+#ifndef G_OS_WIN32
+    if (g_str_equal(cmd, "monitors"))
+        return layar_cetak();
 #endif
     if (g_str_equal(cmd, "probe"))
         return cmd_probe();

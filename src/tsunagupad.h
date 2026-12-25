@@ -38,13 +38,32 @@ typedef struct {
 
 typedef void (*PwcapCb)(const PwcapUpdate *u, gpointer user);
 
+/* Sesi RemoteDesktop + ScreenCast milik Mutter (GNOME). */
+typedef struct {
+    char *rd;                   /* jalur sesi, untuk masukan dan penutupan */
+    char *stream;               /* jalur aliran, acuan koordinat pointer */
+    guint32 node;               /* node PipeWire berisi gambarnya */
+} MutterSesi;
+
+/* Satu monitor yang menyala. */
+typedef struct {
+    char *konektor;             /* mis. HDMI-1 */
+    char *nama;                 /* nama yang dikenal orang, mis. Lenovo 24" */
+    int x, y, w, h;             /* letak dan ukuran di tata letak desktop */
+    int pw, ph;                 /* ukuran gambarnya dalam piksel */
+    double skala, hz;
+    gboolean utama, bawaan;
+} Layar;
+
 typedef struct {
     /* opsi dari command line */
     guint port;
     int rx, ry, rw, rh;         /* area layar yang dibagikan (koordinat root X11; di Wayland: 0,0 dan ukuran layar) */
     gboolean have_region;
-    char *backend;              /* auto | x11 | portal */
-    Portal *portal;             /* sesi Wayland (xdg-desktop-portal); NULL di sesi X11 */
+    int pw, ph;                 /* ukuran gambarnya dalam piksel; berbeda dari rw x rh bila layarnya diskala */
+    char *backend;              /* auto | x11 | gnome | portal */
+    char *layar;                /* --monitor: nama konektor; NULL berarti monitor utama */
+    Portal *portal;             /* berbagi monitor yang sudah ada di sesi Wayland; NULL di sesi X11 */
     Virtmon *virtmon;           /* layar kedua lewat monitor virtual Mutter */
     char *quality;              /* hemat | lancar | seimbang | tajam | monitor */
     char *encoder;              /* auto | nvidia | intel | cpu */
@@ -81,6 +100,7 @@ typedef struct {
     gboolean offer_sent;
     int kbps_now;               /* bitrate encoder saat ini (adaptif) */
     guint stats_timer;
+    gboolean layar_berubah;     /* ukuran layar berubah: keluar dengan kode 3, panel menyalakan ulang */
     Input *input;
     Hp *hp;                     /* terisi di mode terima (HP/iPad/Jetson -> komputer) */
     Jetson *jetson;
@@ -96,6 +116,8 @@ void tsunagu_event(const char *event, ...) G_GNUC_NULL_TERMINATED;
 void tsunagu_klip(const char *teks);
 /* main.c: alamat IPv4 komputer ini di semua jaringan (char *). */
 GPtrArray *tsunagu_alamat(void);
+/* Alamat komputer ini dicapai lewat apa: usb | hotspot | tailscale | wifi | komputer. */
+const char *tsunagu_jalur(const char *alamat);
 
 /* server.c */
 gboolean server_start(App *app, GError **error);
@@ -106,6 +128,7 @@ gboolean server_client_kabel(App *app);        /* klien aktif memakai jalur kabe
 void server_send_kabel(GBytes *pesan, gpointer app);
 void server_client_kirim(Client *c, const guint8 *d, gsize n);     /* pesan biner terenkripsi */
 void server_client_tolak(Client *c, const char *message);
+const char *server_client_jalur(Client *c);     /* lihat tsunagu_jalur */
 gboolean server_kirim_berkas(App *app, const char *path, GError **error);
 gboolean server_alamat_lokal(GSocketAddress *sa);
 void server_minta_kiriman(const char *id, const char *dari, const char *isi);  /* tanyakan ke pengguna */
@@ -116,6 +139,8 @@ void share_stop(App *app);
 void share_on_answer(App *app, const char *sdp);
 void share_on_ice(App *app, int mline, const char *candidate);
 void share_keyframe(App *app);
+void share_pesan(App *app, const char *pesan, gboolean lanjut);  /* tampil di layar iPad; lanjut: gambarnya akan datang lagi */
+void share_lanjut(App *app);                    /* nyalakan lagi untuk iPad yang masih tersambung */
 
 /* inhibit.c: tahan kunci layar otomatis selama iPad tersambung */
 void idle_inhibit_set(gboolean on);
@@ -123,8 +148,10 @@ void idle_inhibit_set(gboolean on);
 /* encoder.c */
 const char *encoder_pick(const char *wanted);
 const char *encoder_try(const char *name);
+const char *encoder_ganti(const char *gagal);
 char *encoder_fragment(const char *name, int w, int h, int fps, int kbps, int max_kbps);
 gboolean encoder_can_retune(const char *name);
+gboolean encoder_di_cpu(const char *name);
 int encoder_bitrate_unit(const char *name);
 
 /* playout.c */
@@ -146,12 +173,23 @@ void virtmon_key(Virtmon *v, int keycode, gboolean press);
 gboolean virtmon_place(Virtmon *v, GError **error);
 void virtmon_close(Virtmon *v);
 
-/* portal.c: tangkap layar dan masukan di sesi Wayland (xdg-desktop-portal) */
-Portal *portal_open(App *app, GError **error);   /* menunggu jendela izin GNOME */
+gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, MutterSesi *s, GError **error);
+void mutter_tutup(GDBusConnection *bus, MutterSesi *s);
+void mutter_masukan(GDBusConnection *bus, const MutterSesi *s, const char *method, GVariant *args);
+
+/* layar.c: daftar monitor GNOME; hanya di Wayland */
+GPtrArray *layar_daftar(void);                  /* Layar *, monitor utama di urutan pertama */
+Layar *layar_cari(GPtrArray *daftar, const char *nama);
+int layar_cetak(void);
+
+/* portal.c: tangkap layar dan masukan di sesi Wayland, langsung lewat GNOME atau xdg-desktop-portal */
+Portal *portal_open_gnome(App *app, GError **error);    /* tanpa jendela izin */
+Portal *portal_open(App *app, GError **error);          /* menunggu jendela izin */
 void portal_free(Portal *p);
-int portal_pipewire_fd(Portal *p);
-guint portal_node(Portal *p);
+char *portal_sumber(Portal *p);                 /* properti pipewiresrc */
 void portal_geometry(Portal *p, int *x, int *y, int *w, int *h);
+void portal_pixels(Portal *p, int *w, int *h);
+double portal_hz(Portal *p);                    /* laju layarnya; 0 bila tidak diketahui */
 gboolean portal_can_control(Portal *p);
 void portal_motion(Portal *p, double x, double y);              /* piksel di dalam layar yang dibagikan */
 void portal_button(Portal *p, int evdev, gboolean down);

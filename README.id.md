@@ -148,18 +148,26 @@ Tsunagu-Pad untuk melihat pilihan.
 
 ### Bagikan layar Ubuntu
 
-1. Pilih mode berbagi layar Ubuntu, lalu tentukan monitor dan kualitas. Di
-   Wayland monitor dipilih di jendela izin GNOME.
-2. Ketuk tombol Tsunagu-Pad. Di Wayland, GNOME menampilkan jendela izin pada
-   pertama kali: pilih layar, nyalakan **Allow Remote Interaction** agar iPad
-   bisa mengontrol Ubuntu, dan biarkan **Remember This Selection** menyala.
-   Pilihan layarnya ikut diingat, itu sebabnya jendela izinnya tidak muncul
-   lagi dan layar yang dibagikan selalu sama. Untuk memilih layar lain, pakai
-   **Pilih layar lagi** di panel, atau jalankan sekali
-   `tsunagupad share --pick-screen`.
-3. Pindai QR dengan kamera iPad, atau ketik alamatnya di Safari.
-4. Opsional: di Safari pilih Bagikan, lalu Tambahkan ke Layar Utama, supaya
+1. Pilih **Ubuntu ke iPad**, lalu ketuk tombol Tsunagu-Pad. Di GNOME layarnya
+   langsung dibagikan, tanpa jendela izin.
+2. Pindai QR dengan kamera iPad, atau ketik alamatnya di Safari. Perangkat baru
+   harus diizinkan sekali di laptop.
+3. Opsional: di Safari pilih Bagikan, lalu Tambahkan ke Layar Utama, supaya
    halaman terbuka layar penuh seperti aplikasi.
+
+Yang bisa dipilih di panel:
+
+| Pilihan | Artinya |
+| --- | --- |
+| **Tampilkan di iPad** | Monitor mana yang ditampilkan, atau **Layar tambahan**: iPad menjadi monitor kedua. |
+| **Kualitas gambar** | **Hemat**: gambar lebih kecil, 30 fps, untuk Wi-Fi yang lemah. **Lancar**: paling cepat merespons, 60 fps. **Tajam**: sejernih layar aslinya, perlu Wi-Fi yang bagus. |
+| **Ukuran tulisan** | Hanya untuk layar tambahan: **Besar**, **Sedang**, atau **Kecil**. Makin kecil tulisannya, makin luas ruang kerjanya. |
+
+Saat perangkatnya tersambung, panel dan layar iPad atau HP menuliskan jalurnya:
+**Kabel USB-C**, **Wi-Fi**, **Hotspot laptop**, atau **Tailscale**.
+
+Desktop Wayland selain GNOME memakai jendela izin bawaannya. Pilihan layarnya
+diingat; `tsunagupad share --pick-screen` menanyakannya lagi.
 
 Di iPad, jari berfungsi sebagai mouse: ketuk untuk klik, tahan atau ketuk dua
 jari untuk klik kanan, geser dua jari untuk menggulir. Apple Pencil menggambar
@@ -452,14 +460,16 @@ layarnya pendek:
 - sakelar di atas menyalakan dan mematikan Tsunagu-Pad, dengan statusnya di
   bawah nama;
 - **Windows ke iPad** atau **HP/iPad ke Windows** memilih arah;
-- saat berbagi layar, QR untuk dipindai kamera iPad, alamatnya, dan tombol
-  untuk menyalin alamat atau membuat kode akses baru;
-- **Layar**: sakelar layar kedua dengan ukuran dan skalanya, monitor yang
-  dibagikan, dan preset kualitas;
-- **Hotspot**: sakelar hotspot, QR Wi-Fi-nya, serta nama dan kata sandinya,
-  diubah langsung di panel;
-- **Lainnya**: sesi berikutnya dan layar login, mulai otomatis saat masuk
-  Windows, dan keluar.
+- perangkat yang tersambung, masing-masing dengan jalurnya: **Kabel USB-C**,
+  **Wi-Fi**, **Hotspot laptop**, atau **Tailscale**;
+- QR untuk dipindai, dengan tombol untuk menyalin alamatnya dan mengirim berkas.
+  Saat hotspot menyala ada dua kode yang tampil bergantian: masuk Wi-Fi dulu,
+  lalu buka halamannya;
+- **Tampilkan di iPad**, **Kualitas gambar**, dan **Ukuran tulisan**: pilihan
+  yang sama dengan di Ubuntu, dijelaskan di panelnya;
+- **Hotspot langsung**: sakelar hotspot;
+- **Lainnya**: mulai otomatis saat masuk Windows, sesi berikutnya dan layar
+  login, nama dan kata sandi hotspot, kode akses baru, dan melupakan perangkat.
 
 Klik kanan pada ikonnya membuka panel yang sama; tidak ada menu terpisah.
 Panelnya mengikuti tema gelap atau terang Windows. Di menu Start juga ada

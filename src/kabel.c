@@ -731,6 +731,33 @@ void kabel_free(Kabel *k)
 /* ---------- mengenali kabel ---------- */
 
 #ifndef G_OS_WIN32
+/* Jaringan dari perangkat yang ditancapkan ke komputer ini: hotspot pribadi iPad lewat
+ * kabel, tethering HP, atau Jetson. Sebagian adaptor Ethernet USB memakai driver yang
+ * sama dengan HP, jadi dikenali dari pembuatnya. */
+static gboolean antarmuka_tether(const char *nama)
+{
+    static const char *const adaptor[] = { "0bda", "0b95", "17e9", "17ef", "413c", "045e", "2357", "13b1", "050d", "0fe6", NULL };
+    char *p = g_strdup_printf("/sys/class/net/%s/device", nama);
+    char *tautan = g_build_filename(p, "driver", NULL);
+    char *driver = g_file_read_link(tautan, NULL);
+    const char *d = driver ? strrchr(driver, '/') : NULL;
+    d = d ? d + 1 : "";
+    gboolean ya = g_str_equal(d, "ipheth") || g_str_equal(d, "rndis_host");
+    if (g_str_equal(d, "cdc_ncm") || g_str_equal(d, "cdc_ether")) {
+        char *berkas = g_build_filename(p, "..", "idVendor", NULL), *pembuat = NULL;
+        g_file_get_contents(berkas, &pembuat, NULL, NULL);
+        ya = !g_strv_contains(adaptor, pembuat ? g_strstrip(pembuat) : "");
+        g_free(pembuat);
+        g_free(berkas);
+    }
+    g_free(driver);
+    g_free(tautan);
+    g_free(p);
+    return ya;
+}
+#endif
+
+#ifndef G_OS_WIN32
 static gboolean antarmuka_gadget(const char *nama)
 {
     /* Port USB-C Jetson muncul sebagai antarmuka jaringan milik "gadget" USB,
@@ -751,6 +778,13 @@ static gboolean antarmuka_gadget(const char *nama)
     }
     g_free(p);
     return ya;
+}
+#endif
+
+#ifndef G_OS_WIN32
+gboolean kabel_antarmuka(const char *nama)
+{
+    return antarmuka_gadget(nama) || antarmuka_tether(nama);
 }
 #endif
 

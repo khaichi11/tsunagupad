@@ -11,6 +11,10 @@
     <string name="belum">Nyalakan Tsunagu-Pad di laptop (mode HP/iPad ke laptop), lalu colokkan kabel USB atau pindai QR-nya dengan kamera.</string>
     <string name="menyambung">Menyambung ke %s…</string>
     <string name="tunggu_izin">Izinkan HP ini di jendela yang muncul di laptop.</string>
+    <string name="lewat_usb">Lewat kabel USB-C</string>
+    <string name="lewat_wifi">Lewat Wi-Fi</string>
+    <string name="lewat_hotspot">Lewat hotspot laptop</string>
+    <string name="lewat_tailscale">Lewat Tailscale</string>
     <string name="tersambung">Tersambung ke %s</string>
     <string name="tampil">Layar ini tampil di %s</string>
     <string name="kontrol_ket">Lewat kabel USB kontrol langsung jalan. Lewat Wi-Fi, nyalakan dulu Tsunagu-Pad di Aksesibilitas.</string>

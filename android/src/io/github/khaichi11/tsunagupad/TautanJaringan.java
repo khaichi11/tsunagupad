@@ -259,6 +259,7 @@ final class TautanJaringan extends Tautan {
                 /* Server mengirim ping tiap 5 detik; diam 15 detik berarti putus. */
                 s.setSoTimeout(15000);
                 siap = true;
+                lewat = o.optString("lewat", lewat);
                 mulaiPengirim();
                 pendengar.siap(this);
                 break;

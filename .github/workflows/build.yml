@@ -182,6 +182,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends gnome-shell gsettings-desktop-schemas libglib2.0-bin
           gnome-shell --version
           dbus-run-session -- node tool/uji_panel.mjs build/tsunagupad
+      - name: Uji Ubuntu ke iPad ujung ke ujung (GNOME Shell tanpa layar, halaman iPad di peramban)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends pipewire wireplumber gstreamer1.0-pipewire
+          dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu
       - name: Paket .deb
         run: tool/build_deb.sh
       - name: Uji login tanpa monitor dari paket itu (Xorg Tegra dan GDM tiruan)

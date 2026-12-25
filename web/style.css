@@ -35,6 +35,12 @@ button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
 .tools button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 70px; min-height: 62px; padding: 9px 10px 7px; border: 0; border-radius: 18px; background: transparent; color: var(--fg); font-size: 11.5px; font-weight: 500; transition: background-color .12s ease, transform .12s ease; }
 .tools button:active { background: var(--fill-strong); transform: scale(.95); }
 .tools svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Lewat kabel atau tanpa kabel: tampil sebentar saat tersambung, dan di bawah bilah alat. */
+#jalur { display: none; align-items: center; gap: 7px; padding: 6px 14px 6px 11px; border: .5px solid var(--glass-border); border-radius: 999px; background: rgba(28, 28, 30, .78); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); color: #64b5ff; font-size: 13px; font-weight: 600; pointer-events: none; }
+#jalur.kabel { color: #30d158; }
+#jalur.ada.sebentar, #toolbar.open #jalur.ada { display: flex; animation: pop .22s ease; }
+#jalur svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#jalur.kabel .ikon-nirkabel, #jalur:not(.kabel) .ikon-kabel { display: none; }
 @keyframes pop { from { opacity: 0; transform: scale(.92) translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* Layar sambutan dan status */

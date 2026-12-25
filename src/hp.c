@@ -62,10 +62,15 @@ static gboolean lewat_hid(Hp *hp)
     return hp->jalur == JALUR_USB && hp->hid;
 }
 
+static const char *lewat(Hp *hp)
+{
+    return hp->jalur == JALUR_USB ? "usb" : hp->jaringan ? server_client_jalur(hp->jaringan) : "wifi";
+}
+
 static void kabar(Hp *hp, const char *keadaan)
 {
     tsunagu_event("hp", "state", keadaan, "nama", hp->nama ? hp->nama : "",
-                  "lewat", hp->jalur == JALUR_USB ? "usb" : "jaringan",
+                  "lewat", lewat(hp),
                   "kontrol", lewat_hid(hp) || hp->kontrol ? "yes" : "no", NULL);
 }
 
@@ -111,10 +116,10 @@ static void ke_penonton(Hp *hp, guint8 jenis, GBytes *isi)
 /* Keadaan sambungan untuk halaman penampil. */
 static void kirim_keadaan(Hp *hp, Penonton *satu)
 {
-    char *t = g_strdup_printf("{\"t\":\"keadaan\",\"usb\":%s,\"hid\":%s,\"kontrol\":%s,\"layar\":%s,\"kunci\":\"%s\"}",
+    char *t = g_strdup_printf("{\"t\":\"keadaan\",\"usb\":%s,\"hid\":%s,\"kontrol\":%s,\"layar\":%s,\"lewat\":\"%s\",\"kunci\":\"%s\"}",
                               hp->jalur == JALUR_USB ? "true" : "false", lewat_hid(hp) ? "true" : "false",
                               lewat_hid(hp) || hp->kontrol ? "true" : "false", hp->layar ? "true" : "false",
-                              hp->rahasia);
+                              lewat(hp), hp->rahasia);
     for (guint i = 0; i < hp->penonton->len; i++) {
         Penonton *w = hp->penonton->pdata[i];
         if ((!satu || satu == w) && soup_websocket_connection_get_state(w->conn) == SOUP_WEBSOCKET_STATE_OPEN)

@@ -16,12 +16,14 @@ const KATA = ID ? {
   usb: 'Tancapkan kabel USB untuk mengendalikan HP dari sini.', kembali: 'Kembali (klik kanan)',
   beranda: 'Beranda (klik tengah)', terkini: 'Aplikasi terkini', kirim: 'Kirim berkas ke HP (atau seret ke sini)',
   penuh: 'Layar penuh (F11)', simpan: 'Simpan', antre: 'Menunggu', gagal: 'Gagal',
+  lewat: { usb: 'Kabel USB-C', wifi: 'Wi-Fi', hotspot: 'Hotspot laptop', tailscale: 'Tailscale', komputer: 'Komputer ini' },
 } : {
   sambung: 'Connecting to the phone…', izin: 'Tap "Start" in the permission window on the phone.', putus: 'The phone disconnected.',
   tua: 'This browser cannot show the video yet. Install Google Chrome or Edge.',
   usb: 'Plug in the USB cable to control the phone from here.', kembali: 'Back (right click)',
   beranda: 'Home (middle click)', terkini: 'Recent apps', kirim: 'Send files to the phone (or drop them here)',
   penuh: 'Full screen (F11)', simpan: 'Save', antre: 'Waiting', gagal: 'Failed',
+  lewat: { usb: 'USB-C cable', wifi: 'Wi-Fi', hotspot: 'Laptop hotspot', tailscale: 'Tailscale', komputer: 'This computer' },
 };
 document.documentElement.lang = ID ? 'id' : 'en';
 for (const k of ['kembali', 'beranda', 'terkini', 'kirim', 'penuh']) {
@@ -94,7 +96,10 @@ function terapkan(k) {
     try { sessionStorage.setItem('kunci', kunci); } catch { /* hanya untuk muat ulang */ }
   }
   for (const b of document.querySelectorAll('.kendali')) b.hidden = !k.kontrol;
-  $('ket').textContent = k.kontrol || !k.layar ? '' : KATA.usb;
+  /* Lewat kabel atau tanpa kabel, dan apa yang kurang untuk mengendalikan. */
+  $('ket').textContent = [KATA.lewat[k.lewat], k.kontrol || !k.layar ? '' : KATA.usb].filter(Boolean).join(' · ');
+  $('ket').title = $('ket').textContent;
+  $('ket').classList.toggle('kabel', k.lewat === 'usb');
   bidang.style.cursor = k.kontrol ? 'default' : 'not-allowed';
   if (k.layar) {
     pernahTampil = true;

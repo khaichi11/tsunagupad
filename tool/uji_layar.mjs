@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+/* Uji "Ubuntu ke iPad" ujung ke ujung: gnome-shell sungguhan tanpa layar, program
+ * sungguhan, dan halaman iPad di peramban. Yang diperiksa gambar yang benar-benar
+ * sampai, kendali yang mendarat di titik yang benar, dan pulih sendiri sesudah layar
+ * dikunci atau resolusinya diubah.
+ *
+ *   dbus-run-session -- node tool/uji_layar.mjs PROGRAM [--encoder E] [--ukur]
+ *
+ * --ukur hanya mengukur jeda dan kelancaran untuk tiap kualitas.
+ * SPDX-License-Identifier: MIT
+ */
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { bersihkan, izinkan, jalankan, kode, port } from './daemon.mjs';
+import { bukaGnome } from './desktop.mjs';
+import { hex, rahasia, sidik } from './hp_tiruan.mjs';
+import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
+
+const program = path.resolve(process.argv[2]), sisa = process.argv.slice(3);
+const nilai = (nama, bawaan) => (sisa.includes(nama) ? sisa[sisa.indexOf(nama) + 1] : bawaan);
+const encoder = nilai('--encoder', 'auto');
+const ukuran = nilai('--ukuran', '2560x1600');
+const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
+/* Lewat alamat jaringan, seperti iPad: 127.0.0.1 dianggap kabel dan tidak memakai WebRTC. */
+const alamat = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+
+const gnome = await bukaGnome({ ukuran: process.env.HZ ? `${ukuran}@${process.env.HZ}` : ukuran, pipewire: true });
+const lingkungan = { ...gnome.env, WAYLAND_DISPLAY: '' };
+const berbagi = (...lain) => jalankan(program, ['share', '--encoder', encoder, '--pen', 'mouse', '--no-localsend', ...lain], lingkungan);
+
+/* Jam dalam bentuk 16 kotak hitam putih di pojok kiri atas, diganti setiap frame. */
+const PASANG_JAM = `const {Clutter, GLib, St} = imports.gi;
+  global.jam?.destroy();
+  const w = global.jam = new St.Widget({style: 'background-color: black', width: global.stage.width / 2, height: global.stage.height / 10});
+  Main.layoutManager.uiGroup.add_child(w);
+  const k = [...Array(16).keys()].map((i) => { const a = new St.Widget({style: 'background-color: white', x: i * w.width / 16, width: w.width / 16, height: w.height});
+    w.add_child(a); return a; });
+  const l = new Clutter.Timeline({actor: w, duration: 60000, repeat_count: -1});
+  l.connect('new-frame', () => { const t = Math.floor(GLib.get_real_time() / 1000); k.forEach((a, i) => { a.opacity = (t >> i) & 1 ? 255 : 0; }); });
+  l.start(); w._l = l; return true;`;
+/* Yang dilihat peramban: waktu di gambar dibandingkan dengan jam komputer saat frame itu ditampilkan. */
+const BACA_JAM = `(async (lama) => { const v = document.querySelector('video'); const c = new OffscreenCanvas(16, 1), g = c.getContext('2d', {willReadFrequently: true});
+  const hasil = [], selesai = performance.now() + lama;
+  let awal = 0, akhir = 0; await new Promise((ok) => { const satu = (now, meta) => { awal ||= meta.presentedFrames; akhir = meta.presentedFrames;
+    const lebar = v.videoWidth / 32;
+    for (let i = 0; i < 16; i++) g.drawImage(v, (i + .3) * lebar, v.videoHeight * .03, lebar * .4, v.videoHeight * .04, i, 0, 1, 1);
+    const d = g.getImageData(0, 0, 16, 1).data; let t = 0; for (let i = 0; i < 16; i++) if (d[i * 4] > 127) t |= 1 << i;
+    const kini = performance.timeOrigin + performance.now();
+    hasil.push([(Math.floor(kini) - t) & 0xffff, now, t]);
+    performance.now() < selesai ? v.requestVideoFrameCallback(satu) : ok(); };
+    v.requestVideoFrameCallback(satu); setTimeout(ok, lama + 3000); });
+  return {hasil, tampil: akhir - awal + 1}; })`;
+
+const persen = (a, p) => a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))] : NaN;
+const STATS = `(async () => { const s = [...(await pc.getStats()).values()].find((x) => x.type === 'inbound-rtp' && x.kind === 'video');
+  return { t: s.timestamp, terima: s.framesReceived, dekode: s.framesDecoded, buang: s.framesDropped, lama: s.totalDecodeTime, antre: s.jitterBufferDelay, keluar: s.jitterBufferEmittedCount, bita: s.bytesReceived }; })()`;
+async function ukur(h, lama = 4000) {
+  const a = await h.nilai(STATS);
+  const { hasil: semua, tampil } = await h.nilai(`${BACA_JAM}(${lama})`);
+  const b = await h.nilai(STATS), dt = (b.t - a.t) / 1000, n = b.dekode - a.dekode;
+  const jeda = semua.map(([j]) => j).filter((j) => j < 5000);
+  const baru = semua.filter(([, , t], i) => !i || t !== semua[i - 1][2]);
+  const jarak = baru.slice(1).map(([, now], i) => now - baru[i][1]);
+  const langkah = baru.slice(1).map(([, , t], i) => (t - baru[i][2]) & 0xffff);
+  const rata = langkah.reduce((a, b) => a + b, 0) / Math.max(langkah.length, 1);
+  return {
+    terima: Math.round((b.terima - a.terima) / dt), dekode: `${Math.round(n / dt)}@${((b.lama - a.lama) / n * 1000).toFixed(1)}ms`, buang: b.buang - a.buang,
+    antre: Math.round((b.antre - a.antre) / (b.keluar - a.keluar) * 1000), mbps: Math.round((b.bita - a.bita) * 8 / dt / 1e5) / 10,
+    ditampilkan: Math.round(tampil / lama * 1000), dibaca: Math.round(semua.length / lama * 1000), fps: Math.round(baru.length / lama * 10000) / 10, jeda: persen(jeda, .5), jeda95: persen(jeda, .95),
+    jarak95: Math.round(persen(jarak, .95) * 10) / 10, tersendat: jarak.filter((x) => x > 40).length,
+    goyang: Math.round(Math.sqrt(langkah.reduce((a, b) => a + (b - rata) ** 2, 0) / Math.max(langkah.length, 1)) * 10) / 10,
+  };
+}
+const buka = (alamatnya = alamat) => peramban.halaman(`http://${alamatnya}:${port}/#k=${kode()}`, AWAL);
+const TAMPIL = `ready && overlay.hidden && video.videoWidth > 0 && video.currentTime > 0`;
+const keadaan = (h) => h.nilai(`document.body.innerText.trim().replace(/\\s+/g, ' ').slice(0, 200)`);
+/* Kotak hijau di tengah layar; sekaligus tombol yang menghitung kliknya. */
+const PASANG_KOTAK = `const {St} = imports.gi; global.kotak?.destroy(); global.diklik = 0;
+  const w = global.stage.width, h = global.stage.height;
+  const b = global.kotak = new St.Button({style: 'background-color: #20c060', x: Math.round(w * .4), y: Math.round(h * .4), width: Math.round(w * .2), height: Math.round(h * .2)});
+  Main.layoutManager.addTopChrome(b); b.connect('clicked', () => { global.diklik++; }); return true;`;
+/* Warna gambar yang diterima di titik itu (0..1). */
+const WARNA = (x, y) => `(() => { const v = window.kabel?.kanvas ?? (kabel ? kabel.kanvas : video), w = kabel?.lebar || video.videoWidth, t = kabel?.tinggi || video.videoHeight;
+  const c = new OffscreenCanvas(1, 1), g = c.getContext('2d'); g.drawImage(v, ${x} * w, ${y} * t, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`;
+const hijau = (c) => c && c[1] > 140 && c[0] < 110 && c[2] < 150;
+/* Titik di gambar (0..1) menjadi titik di halaman, seperti jari yang menyentuhnya. */
+const DI_HALAMAN = (x, y) => `(() => { const k = (kabel ? kabel.kanvas : video).getBoundingClientRect(), vw = kabel?.lebar || video.videoWidth, vh = kabel?.tinggi || video.videoHeight;
+  const s = Math.min(k.width / vw, k.height / vh); return [k.left + (k.width - vw * s) / 2 + ${x} * vw * s, k.top + (k.height - vh * s) / 2 + ${y} * vh * s]; })()`;
+async function sentuh(h, x, y) {
+  const [px, py] = await h.nilai(DI_HALAMAN(x, y));
+  const t = { x: px, y: py, button: 'left', clickCount: 1, pointerType: 'mouse' };
+  await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mouseMoved', button: 'none' });
+  await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mousePressed' });
+  await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mouseReleased' });
+}
+/* Penunjuk GNOME harus sampai di titik yang sama, paling jauh 1% layar. */
+async function mendarat(h, nama, titik, area) {
+  const hasil = [];
+  for (const [x, y] of titik) {
+    await sentuh(h, x, y);
+    await tunggu(250);
+    const [gx, gy] = gnome.js('return global.get_pointer().slice(0, 2);'), a = gnome.js(area);
+    hasil.push([x, y, Math.round((gx - a.x) / a.width * 1000) / 1000, Math.round((gy - a.y) / a.height * 1000) / 1000]);
+  }
+  harap(nama, hasil.every(([x, y, gx, gy]) => Math.abs(x - gx) < .01 && Math.abs(y - gy) < .01), hasil);
+}
+const UTAMA = `const m = Main.layoutManager.monitors[0]; return {x: m.x, y: m.y, width: m.width, height: m.height};`;
+const KEDUA = UTAMA.replace('[0]', '.find((m) => m !== Main.layoutManager.primaryMonitor)');
+const TITIK = [[.1, .2], [.5, .5], [.9, .85]];
+/* Skala monitor diubah seperti lewat Pengaturan GNOME. */
+const SKALA = (s) => `const {Gio, GLib} = imports.gi; const D = 'org.gnome.Mutter.DisplayConfig', J = '/org/gnome/Mutter/DisplayConfig';
+  Gio.DBus.session.call(D, J, D, 'GetCurrentState', null, null, 0, -1, null, (b, r) => { const st = b.call_finish(r).recursiveUnpack();
+    const [[konektor], mode] = st[1][0], m = mode.find((x) => x[6]['is-current']), dekat = m[5].reduce((a, x) => Math.abs(x - ${s}) < Math.abs(a - ${s}) ? x : a);
+    b.call(D, J, D, 'ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [st[0], 1, [[0, 0, dekat, 0, true, [[konektor, m[0], {}]]]], {}]), null, 0, -1, null, null); }); return true;`;
+/* Tanpa logind GNOME tidak punya layar kunci, dan tanpa layar ia tidak menutup berbagi
+ * layarnya. Keduanya ditirukan: sesinya ditutup dan yang baru ditolak, dan GNOME menjawab
+ * "sedang terkunci". */
+const PASANG_KUNCI = `const {Gio} = imports.gi; const o = global.kunci = Gio.DBusExportedObject.wrapJSObject(
+  '<node><interface name="org.gnome.ScreenSaver"><method name="GetActive"><arg type="b" direction="out"/></method></interface></node>',
+  {GetActive: () => Main.sessionMode.currentMode === 'unlock-dialog'});
+  o.export(Gio.DBus.session, '/org/gnome/ScreenSaver'); Gio.DBus.session.own_name('org.gnome.ScreenSaver', 0, null, null); return true;`;
+const lebarnya = (p) => `Math.abs(global.stage.width - ${p}) < 4`;
+const cpu = () => ['cpu', 'cpu-sw', 'vic-x264'].includes(d.kejadian.find((k) => k.event === 'ready')?.encoder);
+
+let d = null;
+const peramban = await bukaPeramban();
+/* Nyala, lalu halaman iPad dibuka sampai gambarnya tampil. */
+async function mulai(nama, argumen, { siapMs = 20000, di } = {}) {
+  await d?.berhenti();
+  d = berbagi(...argumen);
+  const siap = await d.sampai((k) => k.event === 'ready', siapMs);
+  harap(`${nama}: siap tanpa jendela izin`, siap && !d.kejadian.some((k) => k.event === 'portal' && k.state === 'waiting'), d.kejadian);
+  if (!siap) return null;
+  const h = await buka(di);
+  const ok = await h.sampai(di ? 'overlay.hidden && kabel && kabel.frame > 0' : TAMPIL, 15000);
+  harap(`${nama}: gambar tampil di iPad`, ok, ok ? undefined : [await keadaan(h), d.kejadian.slice(-4)]);
+  return ok ? h : null;
+}
+try {
+  harap('gnome-shell menyala', await gnome.sampai('Main.layoutManager.monitors.length === 1', 40000), gnome.log().slice(-500));
+  await tunggu(1500);
+  gnome.js('Main.overview.hide(); return 1;');
+  izinkan(sidik, hex(rahasia));
+
+  if (sisa.includes('--ukur')) {
+    gnome.js(PASANG_JAM);
+    for (const ujian of nilai('--kualitas', 'hemat,lancar,tajam').split(',')) {
+      const [kualitas, laju] = ujian.split(':');
+      if (laju) lingkungan.TSUNAGUPAD_CAPTURE_CAPS = laju === 'bebas' ? 'video/x-raw(memory:DMABuf); video/x-raw' : `video/x-raw(memory:DMABuf),max-framerate=${laju}/1; video/x-raw,max-framerate=${laju}/1`;
+      const h = await mulai(ujian, ['--quality', kualitas]);
+      if (!h) continue;
+      await tunggu(1500);
+      console.log(ujian.padEnd(12), JSON.stringify({ ...await ukur(h, Number(nilai('--lama', 4000))), ukuran: await h.nilai(`video.videoWidth + 'x' + video.videoHeight`) }),
+        d.kejadian.filter((k) => ['error', 'warning'].includes(k.event)).map((k) => k.message).join('; '));
+      await h.tutup();
+    }
+  } else {
+    /* ---------- layar yang diskala, seperti layar laptop ---------- */
+    const [W] = ukuran.split('x').map(Number);
+    gnome.js(SKALA(1.3333));
+    harap('layar diskala 133%', await gnome.sampai(lebarnya(W / 1.3333)), gnome.js('return [global.stage.width, global.stage.height];'));
+    await tunggu(800);
+    gnome.js(PASANG_KOTAK);
+    const daftar = JSON.parse(spawnSync(program, ['monitors'], { env: gnome.env, encoding: 'utf8' }).stdout || '{}').monitors;
+    harap('daftar monitor', daftar?.length === 1 && daftar[0].width === W && daftar[0].primary === true, daftar);
+
+    let h = await mulai('tajam', ['--quality', 'tajam', '--monitor', daftar[0].device]);
+    /* Lewat alamat yang dipakai: Wi-Fi, hotspot, atau Tailscale, tetapi bukan kabel. */
+    const lewat = d.kejadian.find((k) => k.event === 'client' && k.state === 'connected')?.lewat;
+    harap('penandanya tanpa kabel', ['wifi', 'hotspot', 'tailscale'].includes(lewat) && await h.nilai(`info.lewat === '${lewat}'
+      && $('jalur').className === 'ada sebentar' && $('jalur').offsetHeight > 0 && $('jalur').innerText.trim() === t('lewat_${lewat}')`),
+      [lewat, await h.nilai(`[$('jalur').className, $('jalur').innerText]`)]);
+    harap('ukurannya sejernih layarnya', await h.nilai('video.videoWidth') === (cpu() ? 1920 : W), await h.nilai('[video.videoWidth, video.videoHeight]'));
+    harap('isinya layar yang benar', await h.sampai(`(([r, g, b]) => g > 140 && r < 110 && b < 150)(${WARNA(.5, .5)})`, 5000) && !hijau(await h.nilai(WARNA(.2, .2))), [await h.nilai(WARNA(.5, .5)), await h.nilai(WARNA(.2, .2))]);
+    await mendarat(h, 'sentuhan mendarat di titik yang sama', TITIK, UTAMA);
+    harap('kliknya diterima', gnome.js('return global.diklik;') === 1, gnome.js('return global.diklik;'));
+    gnome.js('Main.overview.show(); return 1;');
+    await tunggu(700);
+    await h.nilai(`send({ type: 'text', s: 'halo ipad' }); true`);
+    harap('ketikan sampai', await gnome.sampai(`Main.overview.searchEntry.text === 'halo ipad'`, 5000), gnome.js('return Main.overview.searchEntry.text;'));
+    gnome.js('Main.overview.hide(); return 1;');
+
+    /* ---------- halaman ditutup dan dibuka berulang ---------- */
+    let tampil = 0;
+    for (let i = 0; i < 4; i++) {
+      await h.tutup();
+      h = await buka();
+      if (await h.sampai(TAMPIL, 10000)) tampil++;
+      else console.log('    ', await keadaan(h), d.kejadian.slice(-3));
+    }
+    harap('empat kali disambung ulang, selalu tampil', tampil === 4, tampil);
+
+    /* ---------- layar dikunci ---------- */
+    gnome.js(PASANG_KUNCI);
+    gnome.js(`Main.sessionMode.pushMode('unlock-dialog'); global.backend.get_remote_access_controller().inhibit_remote_access(); return 1;`);
+    harap('dikunci: iPad diberi tahu', await d.sampai((k) => k.event === 'portal' && k.state === 'locked', 8000) && await h.sampai(`document.body.innerText.includes('terkunci')`, 3000), await keadaan(h));
+    await h.nilai('window.lama = video.srcObject; true');
+    await tunggu(500);
+    gnome.js(`global.backend.get_remote_access_controller().uninhibit_remote_access(); Main.sessionMode.popMode('unlock-dialog'); return 1;`);
+    harap('dibuka: gambarnya lanjut sendiri', await h.sampai(`${TAMPIL} && video.srcObject !== window.lama`, 15000), [await keadaan(h), d.kejadian.slice(-4)]);
+    await tunggu(500);
+    await mendarat(h, 'dan tetap bisa dikendalikan', [[.3, .3]], UTAMA);
+    const galat = h.catatan.filter((x) => !x.includes('Cross-Origin-Opener-Policy'));     // hanya soal http, bukan https
+    harap('tidak ada galat', !d.kejadian.some((k) => k.event === 'error') && galat.length === 0, [d.kejadian.filter((k) => ['error', 'warning'].includes(k.event)), galat]);
+
+    /* ---------- skala layar diganti: panel menyalakan ulang karena kode 3 ---------- */
+    const keluar = new Promise((ok) => { d.p.once('exit', ok); });
+    gnome.js(SKALA(1));
+    harap('skala diganti: keluar dengan kode 3', await Promise.race([keluar, tunggu(8000)]) === 3, d.p.exitCode);
+    await h.tutup();
+    gnome.js(PASANG_KOTAK);
+    h = await mulai('hemat, skala 100%', ['--quality', 'hemat']);
+    harap('gambarnya kecil', await h.nilai('video.videoWidth') === 960, await h.nilai('[video.videoWidth, video.videoHeight]'));
+    await mendarat(h, 'sentuhan tetap tepat', TITIK, UTAMA);
+    await h.tutup();
+
+    /* ---------- kabel USB-C ---------- */
+    lingkungan.TSUNAGUPAD_UJI_KABEL = '127.0.0.1';
+    gnome.js(SKALA(1.3333));
+    await gnome.sampai(lebarnya(W / 1.3333));
+    await tunggu(800);
+    h = await mulai('kabel', ['--quality', 'tajam'], { di: '127.0.0.1' });
+    harap('penandanya kabel USB-C', d.kejadian.find((k) => k.event === 'client' && k.state === 'connected')?.lewat === 'usb'
+      && await h.nilai(`$('jalur').className === 'ada kabel sebentar' && /USB-C/.test($('jalur').textContent)`), await h.nilai(`[$('jalur').className, $('jalur').innerText]`));
+    harap('lewat kabel ukurannya utuh', await h.nilai('kabel.lebar') === W, await h.nilai('[kabel.lebar, kabel.tinggi]'));
+    await mendarat(h, 'sentuhan lewat kabel', TITIK, UTAMA);
+    await h.tutup();
+    delete lingkungan.TSUNAGUPAD_UJI_KABEL;
+
+    /* ---------- layar tambahan ---------- */
+    h = await mulai('layar tambahan', ['--second', '2360x1640', '--quality', 'lancar']);
+    harap('dikirim utuh', await h.nilai('video.videoWidth') === 2360, await h.nilai('[video.videoWidth, video.videoHeight]'));
+    harap('GNOME melihat dua monitor', await gnome.sampai('Main.layoutManager.monitors.length === 2'));
+    await mendarat(h, 'sentuhan di layar tambahan', TITIK, KEDUA);
+    await h.tutup();
+    harap('berhenti rapi', await d.berhenti() === 0);
+    harap('monitornya dilepas lagi', await gnome.sampai('Main.layoutManager.monitors.length === 1'));
+  }
+} catch (e) {
+  harap(`terhenti: ${e.stack}`, false);
+  console.log(d?.kejadian.slice(-5));
+} finally {
+  await d?.berhenti();
+  await peramban.tutup();
+  await gnome.tutup();
+}
+await bersihkan();
+process.exit(lulus() ? 0 : 1);

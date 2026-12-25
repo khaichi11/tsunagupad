@@ -72,6 +72,11 @@ const STRINGS = {
     retry: 'Try again',
     takeover: 'Take over',
     play: 'Start',
+    lewat_usb: 'USB-C cable',
+    lewat_wifi: 'Wi-Fi',
+    lewat_hotspot: '{host} hotspot',
+    lewat_tailscale: 'Tailscale',
+    lewat_komputer: 'This computer',
   },
   id: {
     menu: 'Buka menu Tsunagu-Pad',
@@ -105,6 +110,11 @@ const STRINGS = {
     retry: 'Coba lagi',
     takeover: 'Ambil alih',
     play: 'Mulai',
+    lewat_usb: 'Kabel USB-C',
+    lewat_wifi: 'Wi-Fi',
+    lewat_hotspot: 'Hotspot {host}',
+    lewat_tailscale: 'Tailscale',
+    lewat_komputer: 'Komputer ini',
   },
 };
 
@@ -137,6 +147,7 @@ function applyLanguage() {
   }
   updateTouchLabel();
   renderOverlay();
+  tulisJalur();
 }
 
 let ws = null;
@@ -174,7 +185,24 @@ function showText(text, opts = {}) {
   renderOverlay();
 }
 
+/* Penanda jalur: lewat kabel USB-C atau tanpa kabel. */
+const jalur = () => t(`lewat_${info?.lewat ?? 'wifi'}`);
+let jalurTimer = null;
+
+function tulisJalur() {
+  $('jalur').classList.toggle('ada', !!info?.lewat);
+  $('jalur').classList.toggle('kabel', info?.lewat === 'usb');
+  $('jalur').querySelector('span').textContent = jalur();
+}
+
+function tampilJalur() {
+  clearTimeout(jalurTimer);
+  $('jalur').classList.add('sebentar');
+  jalurTimer = setTimeout(() => $('jalur').classList.remove('sebentar'), 4000);
+}
+
 function hideOverlay() {
+  if (overlayMode !== 'hidden') tampilJalur();
   overlay.hidden = true;
   overlayMode = 'hidden';
 }
@@ -302,9 +330,11 @@ async function onSignal(msg) {
   switch (msg.type) {
     case 'welcome':
       info = msg;
+      tulisJalur();
       showKey('preparing', { spinner: true });
       break;
     case 'offer':
+      if (overlayMode === 'action') showKey('preparing', { spinner: true });
       await acceptOffer(msg.sdp);
       break;
     case 'ice':
@@ -314,13 +344,15 @@ async function onSignal(msg) {
       }
       break;
     case 'kabel':
+      if (overlayMode === 'action') showKey('preparing', { spinner: true });
       mulaiKabel(msg.tiket);
       break;
     case 'pong':
       rtt = performance.now() - msg.t;
       break;
     case 'error':
-      showText(msg.message, { button: 'retry' });
+      /* lanjut: gambarnya akan datang lagi sendiri, mis. sesudah kunci layar dibuka. */
+      showText(msg.message, msg.lanjut ? { spinner: true } : { button: 'retry' });
       break;
   }
 }
@@ -412,7 +444,7 @@ function statistikKabel() {
     const fps = (kabel.frame - kabelLalu.frame) / dt;
     const mbps = (kabel.byte - kabelLalu.byte) * 8 / 1e6 / dt;
     const delay = kabel.jeda + rtt / 2;
-    hud.textContent = `${fps.toFixed(0)} fps · ±${delay.toFixed(0)} ms · ${mbps.toFixed(1)} Mbps · USB-C`;
+    hud.textContent = `${jalur()} · ${fps.toFixed(0)} fps · ±${delay.toFixed(0)} ms · ${mbps.toFixed(1)} Mbps`;
     if (++statsTick % 2 === 0) send({ type: 'stats', fps, delay });
   }
   kabelLalu = { dari: kabel, t: kini, frame: kabel.frame, byte: kabel.byte };
@@ -439,7 +471,7 @@ async function pollStats() {
       ? ((inbound.totalDecodeTime || 0) - (lastStats.totalDecodeTime || 0)) / frames * 1000 : 0;
     const delay = buffer + decode + rtt;
 
-    hud.textContent = `${fps.toFixed(0)} fps · ±${delay.toFixed(0)} ms · ${mbps.toFixed(1)} Mbps · ${info?.encoder ?? ''}`;
+    hud.textContent = `${jalur()} · ${fps.toFixed(0)} fps · ±${delay.toFixed(0)} ms · ${mbps.toFixed(1)} Mbps · ${info?.encoder ?? ''}`;
 
     if (frames > 0) {
       frozenTicks = 0;

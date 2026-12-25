@@ -28,6 +28,8 @@ struct _Airplay {
     GDataInputStream *baris;
     GCancellable *batal;
     char *akhir;                /* baris terakhir, untuk menjelaskan kegagalan */
+    gboolean habis;             /* keluarannya sudah terbaca semua */
+    guint susul;
 #endif
 };
 
@@ -60,6 +62,14 @@ static void berhenti(Airplay *a, const char *sebab)
 
 static void baca(Airplay *a);
 
+static gboolean tak_ditunggu(gpointer data)
+{
+    Airplay *a = data;
+    a->susul = 0;
+    berhenti(a, a->akhir);
+    return G_SOURCE_REMOVE;
+}
+
 static void selesai(GObject *o, GAsyncResult *r, gpointer data)
 {
     GError *e = NULL;
@@ -70,18 +80,35 @@ static void selesai(GObject *o, GAsyncResult *r, gpointer data)
     g_clear_error(&e);
     Airplay *a = data;
     g_clear_object(&a->proses);
-    berhenti(a, a->akhir);
+    /* Baris terakhirnya, yang menjelaskan sebabnya, bisa terbaca sesudah prosesnya berakhir. */
+    if (a->habis)
+        berhenti(a, a->akhir);
+    else
+        a->susul = g_timeout_add(500, tak_ditunggu, a);
 }
 
 static void sebaris(GObject *o, GAsyncResult *r, gpointer data)
 {
     GError *e = NULL;
     char *t = g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(o), r, NULL, &e);
-    if (!t) {
-        g_clear_error(&e);
-        return;                 /* habis atau dibatalkan */
+    if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_error_free(e);
+        return;
     }
+    g_clear_error(&e);
     Airplay *a = data;
+    if (G_DATA_INPUT_STREAM(o) != a->baris) {       /* milik proses yang sudah diganti */
+        g_free(t);
+        return;
+    }
+    if (!t) {
+        a->habis = TRUE;
+        if (a->susul) {
+            g_source_remove(a->susul);
+            tak_ditunggu(a);
+        }
+        return;
+    }
     fprintf(stdout, "%s\n", t);
     fflush(stdout);
     if (*t) {
@@ -117,6 +144,7 @@ static void mulai(Airplay *a)
         return;
     }
     a->jalan = TRUE;
+    a->habis = FALSE;
     g_clear_object(&a->baris);
     a->baris = g_data_input_stream_new(g_subprocess_get_stdout_pipe(a->proses));
     baca(a);
@@ -126,6 +154,8 @@ static void mulai(Airplay *a)
 static void henti(Airplay *a)
 {
     g_cancellable_cancel(a->batal);
+    if (a->susul)
+        g_source_remove(a->susul);
     if (a->proses) {
         g_subprocess_send_signal(a->proses, SIGTERM);
         for (int i = 0; i < 30 && g_subprocess_get_identifier(a->proses); i++) {

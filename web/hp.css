@@ -13,6 +13,7 @@ body { display: flex; flex-direction: column; user-select: none; -webkit-user-se
 #bilah button:active { background: rgba(255, 255, 255, .2); }
 #bilah svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 #ket { flex: 1; overflow: hidden; color: var(--redup); font-size: 12px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#ket.kabel { color: #30d158; }
 #ket:empty { flex: none; width: 1px; height: 20px; margin: 0 6px; background: rgba(255, 255, 255, .15); }
 :fullscreen #bilah { position: fixed; inset: auto 0 0; opacity: 0; transition: opacity .15s; }
 :fullscreen #bilah:hover { opacity: 1; }

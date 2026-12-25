@@ -22,15 +22,11 @@
 
 struct _Virtmon {
     GDBusConnection *bus;
-    char *rd_session;       /* sesi RemoteDesktop, dipakai untuk masukan */
-    char *sc_session;
-    char *stream;           /* jalur stream, dipakai sebagai acuan koordinat */
-    guint32 node;
+    MutterSesi sesi;
     int width, height;
     double scale;           /* skala yang dipakai sekarang */
     double want;            /* skala pilihan pengguna; 0 = ikut monitor utama */
     guint watch;            /* langganan sinyal MonitorsChanged */
-    gboolean hide_cursor;
 };
 
 static gboolean is_wayland(void)
@@ -78,13 +74,97 @@ static gboolean node_timeout(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static GVariant *mutter_call(Virtmon *v, const char *name, const char *path, const char *iface,
+static GVariant *mutter_call(GDBusConnection *bus, const char *name, const char *path, const char *iface,
                              const char *method, GVariant *args, const char *reply_type,
                              GError **error)
 {
-    return g_dbus_connection_call_sync(v->bus, name, path, iface, method, args,
+    return g_dbus_connection_call_sync(bus, name, path, iface, method, args,
                                        reply_type ? G_VARIANT_TYPE(reply_type) : NULL,
                                        G_DBUS_CALL_FLAGS_NONE, 5000, NULL, error);
+}
+
+static char *mutter_path(GDBusConnection *bus, const char *name, const char *path, const char *iface,
+                         const char *method, GVariant *args, GError **error)
+{
+    char *hasil = NULL;
+    GVariant *reply = mutter_call(bus, name, path, iface, method, args, "(o)", error);
+    if (reply) {
+        g_variant_get(reply, "(o)", &hasil);
+        g_variant_unref(reply);
+    }
+    return hasil;
+}
+
+/* Satu sesi untuk gambar dan masukan sekaligus. Tanpa konektor Mutter membuat
+ * monitor virtual baru; dengan konektor monitor yang sudah ada yang direkam.
+ * Bila gagal, yang sudah terisi tetap harus ditutup pemanggil. */
+gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, MutterSesi *s, GError **error)
+{
+    s->rd = mutter_path(bus, MUTTER_RD, MUTTER_RD_PATH, MUTTER_RD, "CreateSession", NULL, error);
+    if (!s->rd)
+        return FALSE;
+
+    GVariant *reply = mutter_call(bus, MUTTER_RD, s->rd, "org.freedesktop.DBus.Properties", "Get",
+                                  g_variant_new("(ss)", MUTTER_RD ".Session", "SessionId"), "(v)", error);
+    if (!reply)
+        return FALSE;
+    GVariant *id = NULL;
+    g_variant_get(reply, "(v)", &id);
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&b, "{sv}", "remote-desktop-session-id", id);
+    g_variant_unref(id);
+    g_variant_unref(reply);
+    char *sc = mutter_path(bus, MUTTER_SC, MUTTER_SC_PATH, MUTTER_SC, "CreateSession",
+                           g_variant_new("(a{sv})", &b), error);
+    if (!sc)
+        return FALSE;
+
+    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&b, "{sv}", "cursor-mode", g_variant_new_uint32(kursor));
+    s->stream = mutter_path(bus, MUTTER_SC, sc, MUTTER_SC ".Session", konektor ? "RecordMonitor" : "RecordVirtual",
+                            konektor ? g_variant_new("(sa{sv})", konektor, &b) : g_variant_new("(a{sv})", &b), error);
+    g_free(sc);
+    if (!s->stream)
+        return FALSE;
+
+    NodeWait wait = { g_main_loop_new(NULL, FALSE), 0, FALSE };
+    guint sub = g_dbus_connection_signal_subscribe(bus, MUTTER_SC, MUTTER_SC ".Stream",
+                                                   "PipeWireStreamAdded", s->stream, NULL,
+                                                   G_DBUS_SIGNAL_FLAGS_NONE, on_stream_added,
+                                                   &wait, NULL);
+    reply = mutter_call(bus, MUTTER_RD, s->rd, MUTTER_RD ".Session", "Start", NULL, NULL, error);
+    if (reply) {
+        g_variant_unref(reply);
+        guint timer = g_timeout_add_seconds(5, node_timeout, &wait);
+        g_main_loop_run(wait.loop);
+        if (wait.got)
+            g_source_remove(timer);
+        else
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "GNOME tidak memberi aliran gambar");
+    }
+    g_dbus_connection_signal_unsubscribe(bus, sub);
+    g_main_loop_unref(wait.loop);
+    s->node = wait.node;
+    return wait.got;
+}
+
+void mutter_tutup(GDBusConnection *bus, MutterSesi *s)
+{
+    if (bus && s->rd) {
+        GVariant *r = g_dbus_connection_call_sync(bus, MUTTER_RD, s->rd, MUTTER_RD ".Session", "Stop", NULL, NULL,
+                                                  G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
+        g_clear_pointer(&r, g_variant_unref);
+    }
+    g_clear_pointer(&s->stream, g_free);
+    g_clear_pointer(&s->rd, g_free);
+    s->node = 0;
+}
+
+void mutter_masukan(GDBusConnection *bus, const MutterSesi *s, const char *method, GVariant *args)
+{
+    g_dbus_connection_call(bus, MUTTER_RD, s->rd, MUTTER_RD ".Session", method, args,
+                           NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
 }
 
 Virtmon *virtmon_open(int width, int height, gboolean hide_cursor, double scale, GError **error)
@@ -92,98 +172,22 @@ Virtmon *virtmon_open(int width, int height, gboolean hide_cursor, double scale,
     Virtmon *v = g_new0(Virtmon, 1);
     v->width = width;
     v->height = height;
-    v->hide_cursor = hide_cursor;
     v->want = scale;
     v->bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, error);
-    if (!v->bus) {
-        virtmon_close(v);
-        return NULL;
-    }
-
-    GVariant *reply = mutter_call(v, MUTTER_RD, MUTTER_RD_PATH, MUTTER_RD, "CreateSession",
-                                  NULL, "(o)", error);
-    if (!reply) {
-        virtmon_close(v);
-        return NULL;
-    }
-    g_variant_get(reply, "(o)", &v->rd_session);
-    g_variant_unref(reply);
-
-    reply = mutter_call(v, MUTTER_RD, v->rd_session, "org.freedesktop.DBus.Properties", "Get",
-                        g_variant_new("(ss)", MUTTER_RD ".Session", "SessionId"), "(v)", error);
-    if (!reply) {
-        virtmon_close(v);
-        return NULL;
-    }
-    GVariant *inner = NULL;
-    g_variant_get(reply, "(v)", &inner);
-    const char *session_id = g_variant_get_string(inner, NULL);
-
-    GVariantBuilder b;
-    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&b, "{sv}", "remote-desktop-session-id",
-                          g_variant_new_string(session_id));
-    g_variant_unref(inner);
-    g_variant_unref(reply);
-
-    reply = mutter_call(v, MUTTER_SC, MUTTER_SC_PATH, MUTTER_SC, "CreateSession",
-                        g_variant_new("(a{sv})", &b), "(o)", error);
-    if (!reply) {
-        virtmon_close(v);
-        return NULL;
-    }
-    g_variant_get(reply, "(o)", &v->sc_session);
-    g_variant_unref(reply);
-
     /* Nilai cursor-mode pada Mutter: 0 sembunyi, 1 ikut digambar, 2 metadata.
      *
      * Dipakai metadata. Kalau kursor ikut digambar, posisinya hanya terbarui
      * saat ada isi layar yang berubah, jadi kursor terlihat tersendat. Dengan
      * metadata, Mutter mengirim posisi dan gambar kursor terus-menerus walau
      * layarnya diam, dan src/pwcap.c menempelkannya sendiri ke setiap frame. */
-    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&b, "{sv}", "cursor-mode",
-                          g_variant_new_uint32(v->hide_cursor ? 0 : 2));
-    reply = mutter_call(v, MUTTER_SC, v->sc_session, MUTTER_SC ".Session", "RecordVirtual",
-                        g_variant_new("(a{sv})", &b), "(o)", error);
-    if (!reply) {
+    if (!v->bus || !mutter_rekam(v->bus, NULL, hide_cursor ? 0 : 2, &v->sesi, error)) {
         virtmon_close(v);
         return NULL;
     }
-    g_variant_get(reply, "(o)", &v->stream);
-    g_variant_unref(reply);
-
-    NodeWait wait = { g_main_loop_new(NULL, FALSE), 0, FALSE };
-    guint sub = g_dbus_connection_signal_subscribe(v->bus, MUTTER_SC, MUTTER_SC ".Stream",
-                                                   "PipeWireStreamAdded", v->stream, NULL,
-                                                   G_DBUS_SIGNAL_FLAGS_NONE, on_stream_added,
-                                                   &wait, NULL);
-    reply = mutter_call(v, MUTTER_RD, v->rd_session, MUTTER_RD ".Session", "Start", NULL, NULL,
-                        error);
-    if (!reply) {
-        g_dbus_connection_signal_unsubscribe(v->bus, sub);
-        g_main_loop_unref(wait.loop);
-        virtmon_close(v);
-        return NULL;
-    }
-    g_variant_unref(reply);
-
-    guint timer = g_timeout_add_seconds(5, node_timeout, &wait);
-    g_main_loop_run(wait.loop);
-    g_source_remove(timer);
-    g_dbus_connection_signal_unsubscribe(v->bus, sub);
-    g_main_loop_unref(wait.loop);
-    if (!wait.got) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
-                    "Monitor virtual tidak memberi aliran gambar");
-        virtmon_close(v);
-        return NULL;
-    }
-    v->node = wait.node;
     return v;
 }
 
-guint32 virtmon_node(Virtmon *v) { return v->node; }
+guint32 virtmon_node(Virtmon *v) { return v->sesi.node; }
 
 void virtmon_size(Virtmon *v, int *w, int *h)
 {
@@ -193,15 +197,14 @@ void virtmon_size(Virtmon *v, int *w, int *h)
 
 static void notify(Virtmon *v, const char *method, GVariant *args)
 {
-    g_dbus_connection_call(v->bus, MUTTER_RD, v->rd_session, MUTTER_RD ".Session", method, args,
-                           NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
+    mutter_masukan(v->bus, &v->sesi, method, args);
 }
 
 /* x dan y dalam 0..1 terhadap monitor virtual. */
 void virtmon_pointer(Virtmon *v, double x, double y)
 {
     notify(v, "NotifyPointerMotionAbsolute",
-           g_variant_new("(sdd)", v->stream, CLAMP(x, 0.0, 1.0) * v->width,
+           g_variant_new("(sdd)", v->sesi.stream, CLAMP(x, 0.0, 1.0) * v->width,
                          CLAMP(y, 0.0, 1.0) * v->height));
 }
 
@@ -610,13 +613,7 @@ void virtmon_close(Virtmon *v)
         return;
     if (v->bus && v->watch)
         g_dbus_connection_signal_unsubscribe(v->bus, v->watch);
-    if (v->bus && v->rd_session) {
-        g_dbus_connection_call_sync(v->bus, MUTTER_RD, v->rd_session, MUTTER_RD ".Session",
-                                    "Stop", NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
-    }
-    g_free(v->stream);
-    g_free(v->sc_session);
-    g_free(v->rd_session);
+    mutter_tutup(v->bus, &v->sesi);
     g_clear_object(&v->bus);
     g_free(v);
 }

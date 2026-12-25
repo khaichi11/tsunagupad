@@ -362,6 +362,69 @@ static void on_ice_state(GObject *webrtc, GParamSpec *pspec, gpointer data)
     post(data, "ice-state", NULL, state);
 }
 
+/* Jalur tercepat menyerahkan gambar layar antar-elemen di dalam GPU. Bila putus
+ * karena galat, percobaan berikutnya memakai jalur yang lebih sederhana: tanpa
+ * DMA-BUF, lalu tanpa VA sama sekali. Mengulang jalur yang sama hanya mengulang
+ * galatnya. */
+#define TANPA_DMABUF 1
+#define TANPA_VA     2
+static int turun;
+
+#ifndef G_OS_WIN32
+/* Batas laju yang diminta ke GNOME, sebagai potongan caps.
+ *
+ * GNOME melewatkan frame yang datang lebih cepat dari batasnya. Bila batasnya sama
+ * dengan laju layar, selisih beberapa mikrodetik saja sudah membuat frame dibuang:
+ * layar 60 Hz hanya memberi 41 frame per detik, layar 100 Hz yang dibatasi 60 hanya
+ * 50. Batas di atas laju layar (60 di layar 59,95 Hz) malah ditolak, dan alirannya
+ * tidak pernah mulai. Jadi yang diminta selalu pecahan bulat laju layarnya, dengan
+ * sedikit kelonggaran, dan tanpa batas bila itu sudah laju layarnya sendiri.
+ *
+ * Di GPU menyalin frame itu murah, jadi diambil yang di atas kebutuhan lalu pencampur
+ * memakai yang terbaru. Lewat memori biasa gnome-shell sendiri yang terbebani. */
+static char *laju_tangkap(App *app, int fps, gboolean gpu)
+{
+    double hz = portal_hz(app->portal);
+    int bagi = (int) (hz / (fps * (gpu ? 0.98 : 0.83)));
+    return bagi < 2 ? g_strdup("") : g_strdup_printf(",max-framerate=%d/1", (int) (hz / bagi * 1.1));
+}
+
+/* Pencampur VA berdetak sejak awal, sebelum layarnya memberi gambar pertama. Frame
+ * yang masih kosong itu ditolak driver saat dibaca, dan seluruh aliran ikut berhenti:
+ * "Internal data stream error", persis sesudah iPad tersambung. Jadi keluarannya
+ * dibuang sampai gambar pertama masuk; satu lagi sesudahnya juga dibuang, karena
+ * mungkin sudah disusun sebelum gambar itu tiba. */
+static GstPadProbeReturn on_mix_masuk(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    g_atomic_int_set((int *) data, 1);
+    return GST_PAD_PROBE_REMOVE;
+}
+
+static GstPadProbeReturn on_mix_keluar(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    int *isi = data;
+    if (g_atomic_int_get(isi) == 2)
+        return GST_PAD_PROBE_REMOVE;
+    g_atomic_int_compare_and_exchange(isi, 1, 2);
+    return GST_PAD_PROBE_DROP;
+}
+
+static void tunggu_gambar_pertama(GstElement *pipeline)
+{
+    GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
+    if (!mix)
+        return;
+    int *isi = g_new0(int, 1);
+    g_object_set_data_full(G_OBJECT(mix), "isi", isi, g_free);
+    GstPad *masuk = gst_element_get_static_pad(mix, "sink_0"), *keluar = gst_element_get_static_pad(mix, "src");
+    gst_pad_add_probe(masuk, GST_PAD_PROBE_TYPE_BUFFER, on_mix_masuk, isi, NULL);
+    gst_pad_add_probe(keluar, GST_PAD_PROBE_TYPE_BUFFER, on_mix_keluar, isi, NULL);
+    gst_object_unref(masuk);
+    gst_object_unref(keluar);
+    gst_object_unref(mix);
+}
+#endif
+
 /* Paling banyak tiga kali dalam setengah menit; lebih dari itu berarti
  * kesalahannya menetap dan iPad diberi tahu. */
 static gint64 retry_times[3];
@@ -380,25 +443,36 @@ static gboolean share_retry_allowed(void)
     return TRUE;
 }
 
-static gboolean share_restart_later(gpointer data)
+void share_pesan(App *app, const char *pesan, gboolean lanjut)
 {
-    App *app = data;
+    JsonBuilder *b = json_builder_new();
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "error");
+    json_builder_set_member_name(b, "message");
+    json_builder_add_string_value(b, pesan);
+    json_builder_set_member_name(b, "lanjut");
+    json_builder_add_boolean_value(b, lanjut);
+    json_builder_end_object(b);
+    server_send(app, b);
+    g_object_unref(b);
+}
+
+void share_lanjut(App *app)
+{
     if (!app->client || app->pipeline)
-        return G_SOURCE_REMOVE;     /* iPad sudah pergi, atau aliran sudah jalan lagi */
+        return;                     /* iPad sudah pergi, atau aliran sudah jalan lagi */
     GError *err = NULL;
     if (!share_start(app, &err)) {
-        JsonBuilder *b = json_builder_new();
-        json_builder_begin_object(b);
-        json_builder_set_member_name(b, "type");
-        json_builder_add_string_value(b, "error");
-        json_builder_set_member_name(b, "message");
-        json_builder_add_string_value(b, err->message);
-        json_builder_end_object(b);
-        server_send(app, b);
-        g_object_unref(b);
+        share_pesan(app, err->message, FALSE);
         tsunagu_event("error", "message", err->message, NULL);
         g_error_free(err);
     }
+}
+
+static gboolean share_restart_later(gpointer data)
+{
+    share_lanjut(data);
     return G_SOURCE_REMOVE;
 }
 
@@ -419,6 +493,16 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
         g_error_free(err);
         g_free(debug);
 
+        GstElementFactory *f = GST_IS_ELEMENT(GST_MESSAGE_SRC(m))
+            ? gst_element_get_factory(GST_ELEMENT(GST_MESSAGE_SRC(m))) : NULL;
+        if (f && strstr(gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS), "Encoder")) {
+            const char *lain = encoder_ganti(s->app->enc_name);
+            if (lain)
+                s->app->enc_name = lain;
+        } else if (turun < TANPA_VA) {
+            turun++;
+        }
+
         /* Tangkapan layar atau encoder bisa putus karena hal yang wajar: tata
          * letak monitor berubah, driver GPU dimuat ulang, atau (di Windows) layar
          * dikunci. Alirannya dinyalakan lagi sendiri beberapa kali; halaman iPad
@@ -429,15 +513,7 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
             tsunagu_event("warning", "message", text, NULL);
             g_timeout_add_seconds(1, share_restart_later, app);
         } else {
-            JsonBuilder *b = json_builder_new();
-            json_builder_begin_object(b);
-            json_builder_set_member_name(b, "type");
-            json_builder_add_string_value(b, "error");
-            json_builder_set_member_name(b, "message");
-            json_builder_add_string_value(b, text);
-            json_builder_end_object(b);
-            server_send(app, b);
-            g_object_unref(b);
+            share_pesan(app, text, FALSE);
             tsunagu_event("error", "message", text, NULL);
         }
         g_free(text);
@@ -836,7 +912,7 @@ static void feed_clear(void)
 static gboolean kabel_mulai(App *app, GstElement *pipeline, GError **error)
 {
     GstElement *sink = pipeline ? gst_bin_get_by_name(GST_BIN(pipeline), "kabel") : NULL;
-    app->kabel = kabel_new(sink, app->rx, app->ry, app->rw, app->rh, MAX(app->fps, 60),
+    app->kabel = kabel_new(sink, app->rx, app->ry, app->pw, app->ph, MAX(app->fps, 60),
                            server_send_kabel, app, error);
     if (sink)
         gst_object_unref(sink);
@@ -883,8 +959,8 @@ gboolean share_start(App *app, GError **error)
             crop = g_strdup("");
             app->rx = mon.x;
             app->ry = mon.y;
-            app->rw = mon.width;
-            app->rh = mon.height;
+            app->rw = app->pw = mon.width;
+            app->rh = app->ph = mon.height;
         }
         /* Tekstur GPU bila encoder-nya bisa membacanya; memori biasa hanya
          * untuk encoder cadangan tanpa Direct3D. */
@@ -926,29 +1002,27 @@ gboolean share_start(App *app, GError **error)
                               app->rw, app->rh, app->fps);
     else if (app->portal && kabel) {
         /* Mutter mengirim frame hanya saat layar berubah, dan itu yang dicari. */
-        src = g_strdup_printf("pipewiresrc fd=%d path=%u do-timestamp=true always-copy=true ! "
-                              "video/x-raw,max-framerate=60/1",
-                              portal_pipewire_fd(app->portal), portal_node(app->portal));
+        char *sumber = portal_sumber(app->portal), *laju = laju_tangkap(app, 60, FALSE);
+        src = g_strdup_printf("pipewiresrc %s do-timestamp=true always-copy=true ! video/x-raw%s", sumber, laju);
+        g_free(sumber);
+        g_free(laju);
     } else if (app->portal) {
         /* Mutter hanya mengirim frame saat layar berubah. keepalive-time mengulang frame
          * terakhir supaya iPad yang baru tersambung tetap mendapat keyframe.
-         * max-framerate dinegosiasikan ke mutter: layar 165 Hz tidak lagi menyalin 165
-         * frame per detik ke memori biasa (itu yang membebani gnome-shell).
          * Encoder VA bisa membaca DMA-BUF langsung dari GPU tanpa salinan lewat CPU.
          * Caps dengan dua pilihan membuat GStreamer memilih DMA-BUF bila rantai di
          * belakangnya menerima, dan jatuh ke memori biasa bila tidak.
          * TSUNAGUPAD_CAPTURE_CAPS menggantikan filter caps untuk pengujian. */
         const char *override = g_getenv("TSUNAGUPAD_CAPTURE_CAPS");
-        gboolean va = gst_element_factory_find("vacompositor") != NULL &&
+        gboolean va = turun < TANPA_VA && gst_element_factory_find("vacompositor") != NULL &&
                       gst_element_factory_find("vapostproc") != NULL;
-        char *caps;
-        if (override && *override)
-            caps = g_strdup(override);
-        else if (va)
-            caps = g_strdup_printf("video/x-raw(memory:DMABuf),max-framerate=%d/1; "
-                                   "video/x-raw,max-framerate=%d/1", app->fps, app->fps);
-        else
-            caps = g_strdup_printf("video/x-raw,max-framerate=%d/1", app->fps);
+        char *sumber = portal_sumber(app->portal);
+        char *gpu = laju_tangkap(app, app->fps, TRUE), *biasa = laju_tangkap(app, app->fps, FALSE);
+        char *caps = override && *override ? g_strdup(override)
+            : va && turun < TANPA_DMABUF ? g_strdup_printf("video/x-raw(memory:DMABuf)%s; video/x-raw%s", gpu, biasa)
+            : g_strdup_printf("video/x-raw%s", biasa);
+        g_free(gpu);
+        g_free(biasa);
 
         if (va) {
             /* Sama seperti layar kedua: pencampur VA berdetak pada laju tetap
@@ -963,21 +1037,22 @@ gboolean share_start(App *app, GError **error)
                 ? ""
                 : " ! vapostproc ! video/x-raw,format=NV12";
             src = g_strdup_printf(
-                "pipewiresrc fd=%d path=%u do-timestamp=true keepalive-time=500 ! "
+                "pipewiresrc %s do-timestamp=true keepalive-time=500 ! "
                 "capsfilter caps=\"%s\" ! queue max-size-buffers=1 leaky=downstream ! "
                 "vapostproc ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! "
                 "mix.sink_0 vacompositor name=mix force-live=true latency=0 ! "
                 "video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1%s",
-                portal_pipewire_fd(app->portal), portal_node(app->portal), caps,
+                sumber, caps,
                 app->out_w, app->out_h, app->out_w, app->out_h, app->fps, tail);
         } else {
             src = g_strdup_printf(
-                "pipewiresrc fd=%d path=%u do-timestamp=true keepalive-time=500 ! "
+                "pipewiresrc %s do-timestamp=true keepalive-time=500 ! "
                 "capsfilter caps=\"%s\" ! videorate drop-only=true max-rate=%d ! "
                 "video/x-raw(ANY)",
-                portal_pipewire_fd(app->portal), portal_node(app->portal), caps, app->fps);
+                sumber, caps, app->fps);
         }
         g_free(caps);
+        g_free(sumber);
     } else if (kabel && kabel_x11_bisa()) {
         return kabel_mulai(app, NULL, error);       /* layar X11 ditangkap langsung */
     } else
@@ -993,7 +1068,7 @@ gboolean share_start(App *app, GError **error)
         "%s ! identity name=cap silent=true ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
         "videoconvertscale ! video/x-raw,format=BGRx,width=%d,height=%d ! "
         "appsink name=kabel sync=false max-buffers=1 drop=true",
-        src, app->rw, app->rh) : g_strdup_printf(
+        src, app->pw, app->ph) : g_strdup_printf(
         "%s ! identity name=cap silent=true ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! %s ! "
         "video/x-h264,profile=(string){ constrained-baseline, baseline },"
         "stream-format=byte-stream ! "
@@ -1024,6 +1099,7 @@ gboolean share_start(App *app, GError **error)
     app->enc = gst_bin_get_by_name(GST_BIN(pipeline), "enc");
     app->offer_sent = FALSE;
 #ifndef G_OS_WIN32
+    tunggu_gambar_pertama(pipeline);
     if (app->virtmon) {
         GstElement *feedsrc = gst_bin_get_by_name(GST_BIN(pipeline), "feed");
         if (feedsrc) {
@@ -1152,6 +1228,19 @@ jalankan:
     return TRUE;
 }
 
+/* Sesudah tawaran dikirim, libnice mengumpulkan alamat komputer ini di thread lain. Menutup
+ * alirannya di tengah-tengah itu (iPad memutus, halaman dimuat ulang) membuat GStreamer
+ * membebaskan memori yang bukan miliknya, dan programnya mati. Biasanya beberapa milidetik. */
+static void tunggu_alamat(App *app)
+{
+    for (int i = 0, keadaan = 0; app->webrtc && app->offer_sent && i < 250; i++) {
+        g_object_get(app->webrtc, "ice-gathering-state", &keadaan, NULL);
+        if (keadaan == 2)       /* GST_WEBRTC_ICE_GATHERING_STATE_COMPLETE */
+            break;
+        g_usleep(2000);
+    }
+}
+
 void share_stop(App *app)
 {
     if (!app->pipeline && !app->kabel)
@@ -1183,6 +1272,7 @@ void share_stop(App *app)
 #ifndef G_OS_WIN32
     feed_clear();
 #endif
+    tunggu_alamat(app);
     gst_element_set_state(app->pipeline, GST_STATE_NULL);
     gst_clear_object(&app->enc);
     gst_clear_object(&app->pay);

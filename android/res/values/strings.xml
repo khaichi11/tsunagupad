@@ -13,6 +13,10 @@
     <string name="belum">Turn on Tsunagu-Pad on the laptop (phone/iPad to laptop mode), then plug in the USB cable or scan its QR code with the camera.</string>
     <string name="menyambung">Connecting to %s…</string>
     <string name="tunggu_izin">Allow this phone in the window that appears on the laptop.</string>
+    <string name="lewat_usb">Over the USB-C cable</string>
+    <string name="lewat_wifi">Over Wi-Fi</string>
+    <string name="lewat_hotspot">Over the laptop hotspot</string>
+    <string name="lewat_tailscale">Over Tailscale</string>
     <string name="tersambung">Connected to %s</string>
     <string name="tampil">This screen is shown on %s</string>
     <string name="kontrol_ket">Over USB, control works right away. Over Wi-Fi, turn on Tsunagu-Pad under Accessibility first.</string>
