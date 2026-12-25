@@ -84,6 +84,14 @@ function bacaPeta(hex) {
   return { ukuran: Object.fromEntries(Object.entries(ukuran).map(([k, v]) => [k, v / 8])), usage };
 }
 
+/* Laporan berikutnya menunggu yang ini terbaca: penampung getevent kecil, dan emulator yang
+ * lambat membuang yang tidak muat. Yang tidak mengubah apa pun memang tidak terbaca. */
+async function sampaikan(perintah, report, panjang) {
+  const awal = panjang();
+  perintah({ command: 'report', report });
+  for (let i = 0; i < 10 && panjang() === awal; i++) await tunggu(4);
+}
+
 /* Pembaca HID di kernel Android, lewat alat hid dan getevent bawaannya. */
 async function diAndroid(deskriptor) {
   let teks = '';
@@ -95,7 +103,7 @@ async function diAndroid(deskriptor) {
   harap('Android: dikenali', await sampai(() => (teks.match(/name:\s+"Uji iPad/g) || []).length >= 2), teks.slice(-600));
   await tunggu(500);
   teks = '';
-  for (const report of semua) { perintah({ command: 'report', report }); await tunggu(5); }
+  for (const report of semua) await sampaikan(perintah, report, () => teks.length);
   await tunggu(800);
   /* Bagi Android mouse dan keyboard dua perangkat: urutannya hanya pasti di dalam masing-masing. */
   const tombolnya = {};
@@ -124,7 +132,7 @@ async function sentuhDiAndroid(deskriptor) {
   await tunggu(500);
   teks = '';
   const laporan = semua.filter((r) => r[0] === 4);
-  for (const report of laporan) { perintah({ command: 'report', report }); await tunggu(5); }
+  for (const report of laporan) await sampaikan(perintah, report, () => teks.length);
   await tunggu(800);
   const nilai = (nama) => new Set([...teks.matchAll(new RegExp(`${nama}\\s+([0-9a-f]{8})`, 'g'))].map((m) => parseInt(m[1], 16)));
   const titik = laporan.flatMap((r) => jari(Buffer.from(r.slice(1)).toString('hex')));
@@ -318,9 +326,25 @@ try {
   j.kirim('Page.close');
   harap('jendela ditutup: iPad dilepas', await bt.sampai('diputuskan') && await d.sampai((k) => k.event === 'ipad' && k.state === 'ditutup'), d.kejadian);
   await jendelaHilang();
+  harap('pemasangan perangkat lain kembali ke desktop', await bt.sampai('agen dicabut'), bt.kejadian);
+  bt.kejadian.length = 0;
   d.panel('KendaliIpad');
   j = await halamanTerbuka(portJendela, '/ipad.html');
   harap('bisa dibuka lagi', j && await status('menunggu'));
+  harap('layanannya tetap terpasang selama itu', !bt.kejadian.some((k) => k.event.startsWith('layanan')), bt.kejadian);
+  bt.minta('kembali', 'iPadPertama');
+  harap('iPad yang sama langsung tersambung', await status('tersambung'), bt.kejadian);
+
+  /* ---------- dipasangkan ulang di iPad: BlueZ mengirim semuanya dua kali ---------- */
+  bt.kejadian.length = 0;
+  bt.minta('ulang', 'iPadPertama');
+  harap('langganan ganda dibersihkan sesudah iPad selesai', await bt.sampai('layanan dicabut') &&
+    bt.kejadian.findIndex((k) => k.event === 'berlangganan') < bt.kejadian.findIndex((k) => k.event === 'layanan dicabut'), bt.kejadian);
+  harap('iPad berlangganan lagi', await sampai(() => bt.kejadian.filter((k) => k.event === 'berlangganan').length >= 2), bt.kejadian);
+  await tunggu(2000);
+  harap('sekali saja, dan tetap tersambung', bt.kejadian.filter((k) => k.event === 'layanan dicabut').length === 1 && await j.nilai("keadaan === 'tersambung'"), bt.kejadian);
+  bt.minta('putus', 'iPadPertama');
+  await status('menunggu');
 
   /* ---------- iPad yang mengingat susunan layanan lama ---------- */
   bt.kejadian.length = 0;
@@ -334,6 +358,13 @@ try {
   harap('tetap tidak memakai: diminta memasangkan ulang', await status('lupa', 16000) && /Forget This Device/.test(await tulisan()), await tulisan());
   await klik('ya');
   harap('coba lagi: diiklankan lagi', await status('menunggu'), await tulisan());
+  bt.minta('sebentar', 'iPadKunciLama');
+  await tunggu(800);
+  harap('pergi seketika satu kali: belum tentu apa-apa', await j.nilai("keadaan === 'menunggu'"), await tulisan());
+  bt.minta('sebentar', 'iPadKunciLama');
+  harap('dua kali: diminta memasangkan ulang', await status('lupa') && /Forget This Device/.test(await tulisan()), await tulisan());
+  await klik('ya');
+  harap('dan bisa dicoba lagi', await status('menunggu'), await tulisan());
 
   /* ---------- iPad mencerminkan layarnya ---------- */
   await j.nilai('localStorage.clear()');

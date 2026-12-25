@@ -85,6 +85,15 @@ function uxplay() {
   return m && [Number(m[1]), Number(m[2])];
 }
 
+/* Pipa gambarnya sudah menyambung; sebelum itu sambungannya akan menggantikan milik uji ini. */
+const terhubung = ([pid, port]) => sampai(() => {
+  try {
+    return windows ? execFileSync('powershell', ['-NoProfile', '-Command',
+      `Get-NetTCPConnection -OwningProcess ${pid} -RemotePort ${port} -State Established -ErrorAction SilentlyContinue | ForEach-Object { 'ya' }`], { encoding: 'utf8' }).includes('ya')
+      : fs.readFileSync(path.join(rumah, 'airplay/catatan'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)).some((k) => k.event === 'siap' && k.pid === pid);
+  } catch { return false; }
+}, 30000);
+
 let soket = null;
 async function cerminkan(port, bentuk) {
   soket = net.connect(port, '127.0.0.1').on('error', () => {});
@@ -107,7 +116,7 @@ const d = jalankan(program, ['receive', '--name', 'Laptop Uji', '--no-cable', '-
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
   const awal = await sampai(uxplay, 30000);
-  harap('UxPlay menyerahkan gambarnya ke program ini', awal, awal);
+  harap('UxPlay menyerahkan gambarnya ke program ini', awal && await terhubung(awal), awal);
   await cerminkan(awal[1], 'mendatar');
   j = await halamanTerbuka(portJendela, '/ipad.html', 40000);
   harap('jendelanya terbuka dan gambarnya utuh sampai yang terakhir', j && await tampil(480, 360), await j?.nilai('JSON.stringify([keadaan, layar, gambar.statistik])'));
@@ -128,6 +137,7 @@ try {
   const baru = await sampai(() => { const x = uxplay(); return x && x[0] !== pid && x; });
   harap('jendela ditutup: pencerminannya diakhiri', baru, [pid, uxplay()]);
   harap('pintunya tetap sama', baru?.[1] === awal[1], [awal, baru]);
+  await terhubung(baru);
   await tunggu(1500);
   await cerminkan(awal[1], 'mendatar');
   j = await halamanTerbuka(portJendela, '/ipad.html', 40000);

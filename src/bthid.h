@@ -32,4 +32,6 @@ Bthid *bthid_new(BthidKabar kabar, gpointer user);
 const char *bthid_alias(Bthid *b);              /* nama komputer ini di daftar Bluetooth iPad */
 void bthid_jawab(Bthid *b, gboolean cocok);     /* sesudah BTHID_KODE */
 void bthid_kirim(Bthid *b, int laporan, const guint8 *isi);     /* bthid_ukuran[laporan] byte */
+void bthid_istirahat(Bthid *b);                 /* kendali dimatikan; bthid_new berikutnya bisa melanjutkannya */
+void bthid_habis(void);                         /* yang sedang beristirahat dibuang juga */
 void bthid_free(Bthid *b);

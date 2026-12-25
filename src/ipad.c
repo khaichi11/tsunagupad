@@ -361,7 +361,7 @@ static void kendali_henti(Ipad *p)
     if (!p->bt)
         return;
     lepas_semua(p);
-    bthid_free(g_steal_pointer(&p->bt));
+    bthid_istirahat(g_steal_pointer(&p->bt));
     p->keadaan = BTHID_MULAI;
     g_clear_pointer(&p->teks, g_free);
     tsunagu_event("ipad", "state", "ditutup", NULL);
@@ -538,6 +538,7 @@ void ipad_free(Ipad *p)
     g_object_unref(p->pintu);
     sesi_lepas(p);
     kendali_henti(p);
+    bthid_habis();
     if (p->jendela)
         jendela_tutup(g_steal_pointer(&p->jendela));
     g_ptr_array_unref(p->susulan);

@@ -50,3 +50,12 @@ void bthid_free(Bthid *b)
         g_source_remove(b->tunda);
     g_free(b);
 }
+
+void bthid_istirahat(Bthid *b)
+{
+    bthid_free(b);
+}
+
+void bthid_habis(void)
+{
+}

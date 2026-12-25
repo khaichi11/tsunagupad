@@ -223,10 +223,10 @@ The laptop's keyboard types on the iPad, with `Ctrl` as `⌘`. Middle click = Ho
 
 AirPlay carries picture and sound only, and iPadOS leaves no other way open to
 control it. So this laptop becomes a Bluetooth mouse, keyboard, and touch screen,
-only while that window uses it. The control has been checked with BlueZ and with
-Android's HID reader, but not yet on a real iPad. If the browser on this computer
-cannot show the picture, the screen appears in UxPlay's own window, without
-control.
+only while that window uses it. The control has been checked with a simulated iPad
+on Ubuntu's real Bluetooth system and with Android's HID reader, but not yet on a
+real iPad. If the browser on this computer cannot show the picture, the screen
+appears in UxPlay's own window, without control.
 
 <a id="hp"></a>
 
@@ -653,9 +653,9 @@ The same protections apply on Ubuntu and on Windows.
 - **The phone and its window.** The phone's picture is only seen by the window
   this program opened on this computer, using a one time ticket. A phone looking
   for the laptop is only answered if it proves the access key.
-- **Bluetooth** for controlling the iPad is only on while its window is open.
-  Mouse and keyboard reports only reach a paired device, over an encrypted
-  connection.
+- **Bluetooth.** An iPad can only find this laptop, or be connected to it, while
+  the control window is open. Mouse and keyboard reports only reach a paired
+  device, over an encrypted connection.
 - The hotspot password is stored in `/etc/tsunagupad/hotspot.conf` on Ubuntu,
   readable only by root and the user who installed the program. On Windows it is
   the Mobile Hotspot setting of Windows itself.
