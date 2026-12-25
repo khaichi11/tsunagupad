@@ -130,7 +130,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
             libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
-            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon python3-gi xvfb x11-xserver-utils \
+            libpipewire-0.3-dev libusb-1.0-0-dev libssl-dev dbus-daemon python3-gi gvfs xvfb x11-xserver-utils \
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice
       - name: Build
@@ -156,6 +156,9 @@ jobs:
       - name: Uji sambungan yang hilang tanpa kabar (HP, halaman iPad, presentasi)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_putus.mjs "$PWD/build/tsunagupad"
+      - name: Uji berkas (LocalSend, disk tersendat, layanan desktop yang bisu)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dbus-run-session -- node tool/uji_berkas.mjs "$PWD/build/tsunagupad"
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"
@@ -330,6 +333,12 @@ jobs:
         shell: pwsh
         run: |
           node tool/uji_putus.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Uji berkas (LocalSend dan HP) pada program yang terpasang
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node tool/uji_berkas.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}

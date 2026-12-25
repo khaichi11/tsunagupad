@@ -37,8 +37,10 @@
 #define VERSI "2.1"
 #define MAKS_JSON (8 * 1024 * 1024)
 #define MAKS_BERKAS 5000
+#define SIDIK_TAMU "tsunagu-sidik"
 #define BATAS_JAWAB 60              /* detik menunggu jawaban pengguna */
 #define BATAS_DIAM (90 * G_USEC_PER_SEC)
+#define JENDELA (1024 * 1024)       /* pengirim paling jauh sekian byte di depan disk */
 #define SEGAR (120 * G_USEC_PER_SEC)  /* perangkat yang terakhir terlihat lebih lama dari ini dianggap pergi */
 
 typedef struct {
@@ -68,14 +70,16 @@ typedef struct {
     gint64 terakhir;
 } Sesi;
 
+/* Satu berkas yang sedang masuk; dipegang permintaannya dan penulisnya. */
 typedef struct {
+    gint ref;
     Sesi *s;
     Item *it;
-    char *folder, *sementara;
-    GFileOutputStream *out;
-    GChecksum *hash;
-    guint64 n;
-    GError *galat;
+    SoupServerMessage *m;           /* NULL: pengirimnya sudah pergi */
+    Penulis *p;                     /* NULL: tidak ada lagi yang perlu ditulis */
+    guint64 masuk, tertulis;
+    gboolean ditahan;
+    guint status;                   /* hasil penulisnya; 0: belum selesai */
 } Unggah;
 
 typedef struct {
@@ -622,9 +626,8 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     token_acak(s->id);
     s->ip = g_strdup(ip);
     s->alias = nama_rapi(teks_dari(info, "alias"));
-#if SOUP_CHECK_VERSION(3, 2, 0)
-    s->sidik = sidik_sertifikat(soup_server_message_get_tls_peer_certificate(m));
-#endif
+    GSocket *soket = soup_server_message_get_socket(m);
+    s->sidik = soket ? g_strdup(g_object_get_data(G_OBJECT(soket), SIDIK_TAMU)) : NULL;
     s->item = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, item_free);
     s->terakhir = g_get_monotonic_time();
 
@@ -689,76 +692,99 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
 
 /* ---------- isi berkas masuk ---------- */
 
-static void unggah_free(gpointer data, GClosure *c)
+static void unggah_unref(gpointer data)
 {
     Unggah *u = data;
-    if (u->out) {
-        g_output_stream_close(G_OUTPUT_STREAM(u->out), NULL, NULL);
-        g_object_unref(u->out);
-    }
-    if (u->sementara) {             /* belum dipindahkan: kirimannya terputus */
-        g_unlink(u->sementara);
-        g_free(u->sementara);
-    }
-    if (u->hash)
-        g_checksum_free(u->hash);
-    g_clear_error(&u->galat);
-    g_free(u->folder);
-    u->s->jalan--;
-    u->s->terakhir = g_get_monotonic_time();
+    if (--u->ref)
+        return;
     sesi_unref(u->s);
     g_free(u);
+}
+
+static void unggah_akhiri(Unggah *u, gboolean lengkap)
+{
+    if (u->p)
+        penulis_akhir(g_steal_pointer(&u->p), lengkap);
+}
+
+/* Permintaan berhenti dibaca sampai penulisnya menyusul atau selesai. */
+static void unggah_tahan(Unggah *u)
+{
+    u->ditahan = TRUE;
+    soup_server_message_pause(u->m);
+}
+
+static void unggah_kabar(TulisKabar apa, guint64 n, const char *teks, gpointer data)
+{
+    Unggah *u = data;
+    Sesi *s = u->s;
+    if (apa == TULIS_MAJU) {
+        u->tertulis = n;
+    } else if (apa == TULIS_JADI) {
+        u->status = SOUP_STATUS_OK;
+        u->it->selesai = TRUE;
+        berkas_kabar(teks, s->alias);
+        gboolean lengkap = TRUE;
+        GHashTableIter it;
+        gpointer v;
+        g_hash_table_iter_init(&it, s->item);
+        while (g_hash_table_iter_next(&it, NULL, &v))
+            lengkap = lengkap && ((Item *) v)->selesai;
+        if (lengkap)
+            sesi_tutup(s);
+    } else {
+        u->status = apa == TULIS_RUSAK ? SOUP_STATUS_UNPROCESSABLE_ENTITY : SOUP_STATUS_INTERNAL_SERVER_ERROR;
+        tsunagu_event("berkas", "state", "gagal", "message", teks, "dari", s->alias, NULL);
+    }
+    /* Tanpa u->p isinya sudah lengkap diterima dan yang ditunggu tinggal hasilnya. */
+    gboolean lanjut = u->status || (u->p && u->masuk - u->tertulis <= JENDELA);
+    if (!u->m || !u->ditahan || !lanjut)
+        return;
+    u->ditahan = FALSE;
+    if (!u->p)
+        soup_server_message_set_status(u->m, u->status, NULL);
+    soup_server_message_unpause(u->m);
+}
+
+static void unggah_putus(SoupServerMessage *m, gpointer data)
+{
+    Unggah *u = data;
+    u->m = NULL;
+    unggah_akhiri(u, FALSE);
+}
+
+static void unggah_pergi(gpointer data, GClosure *c)
+{
+    Unggah *u = data;
+    unggah_putus(NULL, u);
+    u->s->jalan--;
+    u->s->terakhir = g_get_monotonic_time();
+    unggah_unref(u);
 }
 
 static void unggah_isi(SoupServerMessage *m, GBytes *b, gpointer data)
 {
     Unggah *u = data;
-    gsize n;
-    const void *d = g_bytes_get_data(b, &n);
-    if (u->galat || u->s->mati || !n)
+    if (u->s->mati)
+        unggah_akhiri(u, FALSE);
+    if (!u->p || !u->m || u->status)
         return;
-    if (g_output_stream_write_all(G_OUTPUT_STREAM(u->out), d, n, NULL, NULL, &u->galat)) {
-        u->n += n;
-        if (u->hash)
-            g_checksum_update(u->hash, d, (gssize) n);
-    }
+    penulis_isi(u->p, b);
+    u->masuk += g_bytes_get_size(b);
+    if (u->masuk - u->tertulis > JENDELA)
+        unggah_tahan(u);
 }
 
 static void unggah_habis(SoupServerMessage *m, gpointer data)
 {
     Unggah *u = data;
-    Sesi *s = u->s;
-    guint status = SOUP_STATUS_INTERNAL_SERVER_ERROR;
-    if (s->mati) {
-        soup_server_message_set_status(m, SOUP_STATUS_FORBIDDEN, NULL);
-        return;
-    }
-    g_output_stream_close(G_OUTPUT_STREAM(u->out), NULL, u->galat ? NULL : &u->galat);
-    if (!u->galat && u->hash && g_ascii_strcasecmp(g_checksum_get_string(u->hash), u->it->sha256) != 0) {
-        g_set_error_literal(&u->galat, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Isi berkas rusak di jalan");
-        status = SOUP_STATUS_UNPROCESSABLE_ENTITY;
-    }
-    char *akhir = u->galat ? NULL : berkas_simpan(u->sementara, u->folder, u->it->nama, &u->galat);
-    if (akhir) {
-        g_chmod(akhir, 0644);
-        g_clear_pointer(&u->sementara, g_free);
-        u->it->selesai = TRUE;
-        status = SOUP_STATUS_OK;
-        berkas_kabar(akhir, s->alias);
-        g_free(akhir);
+    if (u->status || u->s->mati) {
+        soup_server_message_set_status(m, u->status ? u->status : SOUP_STATUS_FORBIDDEN, NULL);
+        unggah_akhiri(u, FALSE);
     } else {
-        tsunagu_event("berkas", "state", "gagal", "message", u->galat->message, "dari", s->alias, NULL);
+        unggah_akhiri(u, TRUE);
+        unggah_tahan(u);
     }
-    soup_server_message_set_status(m, status, NULL);
-
-    gboolean lengkap = TRUE;
-    GHashTableIter it;
-    gpointer v;
-    g_hash_table_iter_init(&it, s->item);
-    while (g_hash_table_iter_next(&it, NULL, &v))
-        lengkap = lengkap && ((Item *) v)->selesai;
-    if (lengkap)
-        sesi_tutup(s);
 }
 
 static void unggah(Localsend *l, SoupServerMessage *m, GHashTable *q, const char *ip)
@@ -778,32 +804,26 @@ static void unggah(Localsend *l, SoupServerMessage *m, GHashTable *q, const char
         return;
     }
     Unggah *u = g_new0(Unggah, 1);
+    u->ref = 2;
     u->s = g_rc_box_acquire(s);
     s->jalan++;
     u->it = it;
-    u->folder = berkas_folder();
-    char *acak = g_strdup_printf(".tsunagupad-%08x%08x.part", g_random_int(), g_random_int());
-    u->sementara = g_build_filename(u->folder, acak, NULL);
-    g_free(acak);
-    if (it->sha256 && strlen(it->sha256) == 64)
-        u->hash = g_checksum_new(G_CHECKSUM_SHA256);
-    GFile *f = g_file_new_for_path(u->sementara);
-    u->out = g_file_create(f, G_FILE_CREATE_PRIVATE, NULL, &u->galat);
-    g_object_unref(f);
-    if (!u->out) {
-        tsunagu_event("berkas", "state", "gagal", "message", u->galat->message, "dari", s->alias, NULL);
-        soup_server_message_set_status(m, SOUP_STATUS_INTERNAL_SERVER_ERROR, NULL);
-        unggah_free(u, NULL);
-        return;
-    }
+    u->m = m;
+    u->p = penulis_new(it->nama, it->sha256 && strlen(it->sha256) == 64 ? it->sha256 : NULL, unggah_kabar, u, unggah_unref);
     g_signal_connect(m, "got-chunk", G_CALLBACK(unggah_isi), u);
-    g_signal_connect_data(m, "got-body", G_CALLBACK(unggah_habis), u, unggah_free, 0);
+    g_signal_connect(m, "disconnected", G_CALLBACK(unggah_putus), u);
+    g_signal_connect_data(m, "got-body", G_CALLBACK(unggah_habis), u, unggah_pergi, 0);
 }
 
 /* ---------- server ---------- */
 
+/* Sidiknya disimpan di soket: untuk permintaan kedua dan seterusnya di sambungan yang sama,
+ * libsoup tidak memberikan sertifikatnya lagi. */
 static gboolean sertifikat_tamu(SoupServerMessage *m, GTlsCertificate *c, GTlsCertificateFlags e, gpointer data)
 {
+    GSocket *s = soup_server_message_get_socket(m);
+    if (s)
+        g_object_set_data_full(G_OBJECT(s), SIDIK_TAMU, sidik_sertifikat(c), g_free);
     return TRUE;        /* bertanda tangan sendiri; yang dipakai sidiknya */
 }
 

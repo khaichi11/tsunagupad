@@ -29,6 +29,7 @@
 #endif
 
 #include "airplay.h"
+#include "berkas.h"
 #include "hp.h"
 #include "jetson.h"
 #include "localsend.h"
@@ -819,6 +820,7 @@ static int cmd_share(int argc, char **argv)
     localsend_free(g_steal_pointer(&app.localsend));
     server_stop(&app);
     share_stop(&app);
+    penulis_henti();
     input_free(app.input);
     vdisp_close(app.vdisp);
     g_free(app.monitor);
@@ -835,6 +837,7 @@ static int cmd_share(int argc, char **argv)
     localsend_free(g_steal_pointer(&app.localsend));
     server_stop(&app);
     share_stop(&app);
+    penulis_henti();
     if (screen_watch.dpy)
         XCloseDisplay(screen_watch.dpy);
     input_free(app.input);
@@ -968,6 +971,7 @@ static int cmd_receive(int argc, char **argv)
     localsend_free(g_steal_pointer(&app.localsend));
     hp_free(g_steal_pointer(&app.hp));
     server_stop(&app);
+    penulis_henti();
     g_main_loop_unref(app.loop);
     g_free(siap.urls);
     g_free(siap.pertama);
@@ -1415,6 +1419,15 @@ int main(int argc, char **argv)
         return 1;
     }
     const char *cmd = argv[1];
+#ifndef G_OS_WIN32
+    /* Berkas di disk tidak perlu gvfs. GIO memanggil layanan itu sambil menunggu, jadi bila
+     * tidak menjawab, kiriman berkas atau seluruh program ikut berhenti sampai 25 detik. */
+    if ((g_str_equal(cmd, "share") || g_str_equal(cmd, "receive")) && !g_getenv("GIO_USE_VFS")) {
+        g_setenv("GIO_USE_VFS", "local", TRUE);
+        g_vfs_get_default();
+        g_unsetenv("GIO_USE_VFS");      /* tidak menurun ke browser yang dibuka */
+    }
+#endif
     if (g_str_equal(cmd, "share"))
         return cmd_share(argc - 1, argv + 1);
     if (g_str_equal(cmd, "receive"))

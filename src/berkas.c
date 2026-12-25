@@ -11,7 +11,7 @@
  *   6 gagal   sebab                  penerima
  *   7 batal                          pengirim
  *
- * Menulis ke disk dilakukan thread sendiri: disk yang tersendat tidak boleh ikut
+ * Disk dibaca dan ditulis di luar thread utama: disk yang tersendat tidak boleh ikut
  * menahan gambar layar. SPDX-License-Identifier: MIT
  */
 #include <gio/gio.h>
@@ -26,6 +26,7 @@
 #define JENDELA (1024 * 1024)
 #define LAPOR   (256 * 1024)
 #define MAKS_SEKALIGUS 8
+#define MAKS_THREAD 32
 /* Nomor kiriman dari program ini; halaman penampil HP memakai nomor di bawahnya. */
 #define NOMOR_AWAL 0x40000000u
 
@@ -37,27 +38,25 @@ struct _Berkas {
     char *dari;
     BerkasKirim kirim;
     gpointer user;
-    GHashTable *masuk;      /* nomor -> Masuk */
+    GHashTable *masuk;      /* nomor -> Penulis */
     GHashTable *keluar;     /* nomor -> Keluar */
     guint32 nomor;
 };
 
 typedef struct {
-    gint ref;               /* satu untuk tabel masuk, satu untuk thread penulisnya */
     Berkas *b;
     guint32 id;
-    char *nama;
-    GAsyncQueue *antre;     /* GBytes; kosong = habis */
-    gint batal;
+    Penulis *p;             /* hanya untuk dicocokkan dengan isi tabel masuk */
 } Masuk;
 
 typedef struct {
-    Berkas *b;
+    Berkas *b;              /* NULL: kirimannya sudah berakhir selagi disk masih dibaca */
     guint32 id;
     char *nama;
     GInputStream *in;
+    guint8 *isi;
     guint64 terkirim, diterima;
-    gboolean boleh, habis;
+    gboolean boleh, habis, membaca;
     BerkasHasil hasil;
     gpointer user;
 } Keluar;
@@ -153,7 +152,7 @@ char *berkas_nama_aman(const char *nama)
 }
 
 /* Memindahkan berkas sementara ke nama yang belum dipakai; tidak pernah menimpa. */
-char *berkas_simpan(const char *sementara, const char *folder, const char *nama, GError **error)
+static char *cari_tempat(const char *sementara, const char *folder, const char *nama, GError **error)
 {
     const char *titik = strrchr(nama, '.');
     int pokok = titik && titik != nama ? (int) (titik - nama) : (int) strlen(nama);
@@ -179,6 +178,17 @@ char *berkas_simpan(const char *sementara, const char *folder, const char *nama,
     return NULL;
 }
 
+static char *simpan(const char *sementara, const char *folder, const char *nama, GError **error)
+{
+    /* Dua berkas bernama sama yang selesai bersamaan tidak boleh memilih tempat yang sama:
+     * g_file_move() memeriksa tujuannya dulu, baru memindahkan. */
+    static GMutex giliran;
+    g_mutex_lock(&giliran);
+    char *path = cari_tempat(sementara, folder, nama, error);
+    g_mutex_unlock(&giliran);
+    return path;
+}
+
 void berkas_kabar(const char *path, const char *dari)
 {
     char *nama = g_path_get_basename(path);
@@ -186,102 +196,145 @@ void berkas_kabar(const char *path, const char *dari)
     g_free(nama);
 }
 
-/* ---------- menerima ---------- */
+/* ---------- menulis berkas masuk ---------- */
+
+struct _Penulis {
+    gint ref;               /* pemiliknya dan thread-nya; hanya diubah di thread utama */
+    char *nama, *sha256;
+    GAsyncQueue *antre;     /* GBytes; kosong = habis */
+    gint batal;
+    gboolean lengkap;
+    PenulisKabar kabar;
+    gpointer user;
+    GDestroyNotify bebas;
+};
 
 typedef struct {
-    Berkas *b;
-    guint32 id;
-    guint8 op;
+    Penulis *p;
+    TulisKabar apa;
     guint64 n;
-    char *teks, *path;
+    char *teks;
 } Kabar;
+
+static GMutex gembok;
+static GCond sepi;
+static GPtrArray *hidup;    /* Penulis yang belum selesai di thread-nya */
+
+/* Selalu lewat antrean: g_main_context_invoke() menjalankannya di thread ini juga bila
+ * program sedang berhenti. */
+static void ke_utama(GSourceFunc f, gpointer data)
+{
+    GSource *src = g_idle_source_new();
+    g_source_set_priority(src, G_PRIORITY_DEFAULT);
+    g_source_set_callback(src, f, data, NULL);
+    g_source_attach(src, NULL);
+    g_source_unref(src);
+}
 
 static gboolean kabar_jalan(gpointer data)
 {
     Kabar *k = data;
-    if (k->op == TERIMA) {
-        guint64 le = GUINT64_TO_LE(k->n);
-        kirim(k->b, TERIMA, k->id, &le, 8);
-    } else if (k->op == SELESAI) {
-        char *nama = g_path_get_basename(k->path);
-        kirim_json(k->b, SELESAI, k->id, nama, -1);
-        berkas_kabar(k->path, k->b->dari);
-        g_free(nama);
-    } else if (k->op == GAGAL) {
-        kirim(k->b, GAGAL, k->id, k->teks, strlen(k->teks));
-        tsunagu_event("berkas", "state", "gagal", "message", k->teks, "dari", k->b->dari, NULL);
-    }
+    k->p->kabar(k->apa, k->n, k->teks, k->p->user);
     g_free(k->teks);
-    g_free(k->path);
-    berkas_unref(k->b);
     g_free(k);
     return G_SOURCE_REMOVE;
 }
 
-static void kabari(Masuk *m, guint8 op, guint64 n, const char *teks, const char *path)
+static void kabari(Penulis *p, TulisKabar apa, guint64 n, const char *teks)
 {
     Kabar *k = g_new0(Kabar, 1);
-    k->b = berkas_ref(m->b);
-    k->id = m->id;
-    k->op = op;
+    k->p = p;
+    k->apa = apa;
     k->n = n;
     k->teks = g_strdup(teks);
-    k->path = g_strdup(path);
-    g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT, kabar_jalan, k, NULL);
+    ke_utama(kabar_jalan, k);
 }
 
-static void masuk_unref(Masuk *m)
+static gboolean penulis_unref(gpointer data)
 {
-    if (!g_atomic_int_dec_and_test(&m->ref))
-        return;
-    berkas_unref(m->b);
-    g_async_queue_unref(m->antre);
-    g_free(m->nama);
-    g_free(m);
+    Penulis *p = data;
+    if (--p->ref)
+        return G_SOURCE_REMOVE;
+    p->bebas(p->user);
+    g_async_queue_unref(p->antre);
+    g_free(p->nama);
+    g_free(p->sha256);
+    g_free(p);
+    return G_SOURCE_REMOVE;
 }
 
-static gpointer masuk_tulis(gpointer data)
+/* Sisa kiriman dari program yang berhenti mendadak (listrik mati, crash). */
+static gpointer sapu(gpointer folder)
 {
-    Masuk *m = data;
+    GDir *d = g_dir_open(folder, 0, NULL);
+    const char *n;
+    while (d && (n = g_dir_read_name(d))) {
+        if (!g_str_has_prefix(n, ".tsunagupad-") || !g_str_has_suffix(n, ".part"))
+            continue;
+        char *path = g_build_filename(folder, n, NULL);
+        GStatBuf st;
+        if (g_stat(path, &st) == 0 && g_get_real_time() / G_USEC_PER_SEC - st.st_mtime > 24 * 3600)
+            g_unlink(path);
+        g_free(path);
+    }
+    if (d)
+        g_dir_close(d);
+    return NULL;
+}
+
+static void penulis_jalan(gpointer data, gpointer tidak_dipakai)
+{
+    static GOnce sekali = G_ONCE_INIT;
+    Penulis *p = data;
     char *folder = berkas_folder();
+    g_once(&sekali, sapu, folder);
     char *acak = g_strdup_printf(".tsunagupad-%08x%08x.part", g_random_int(), g_random_int());
     char *sementara = g_build_filename(folder, acak, NULL);
     GError *e = NULL;
     GFile *f = g_file_new_for_path(sementara);
     GFileOutputStream *out = g_file_create(f, G_FILE_CREATE_PRIVATE, NULL, &e);
+    GChecksum *hash = p->sha256 ? g_checksum_new(G_CHECKSUM_SHA256) : NULL;
     guint64 n = 0, lapor = 0;
     if (out)
-        kabari(m, TERIMA, 0, NULL, NULL);
+        kabari(p, TULIS_MAJU, 0, NULL);
     gboolean lengkap = FALSE;
     while (out && !e) {
-        GBytes *isi = g_async_queue_pop(m->antre);
+        GBytes *isi = g_async_queue_pop(p->antre);
         gsize len;
         const void *d = g_bytes_get_data(isi, &len);
-        if (len == 0) {
+        if (len == 0 || g_atomic_int_get(&p->batal)) {
             g_bytes_unref(isi);
-            lengkap = !g_atomic_int_get(&m->batal);
+            lengkap = !g_atomic_int_get(&p->batal);
             break;
         }
         if (g_output_stream_write_all(G_OUTPUT_STREAM(out), d, len, NULL, NULL, &e)) {
             n += len;
+            if (hash)
+                g_checksum_update(hash, d, (gssize) len);
             if (n - lapor >= LAPOR) {
                 lapor = n;
-                kabari(m, TERIMA, n, NULL, NULL);
+                kabari(p, TULIS_MAJU, n, NULL);
             }
         }
         g_bytes_unref(isi);
     }
     if (out)
         g_output_stream_close(G_OUTPUT_STREAM(out), NULL, e ? NULL : &e);
-    char *akhir = lengkap && !e ? berkas_simpan(sementara, folder, m->nama, &e) : NULL;
+    gboolean rusak = lengkap && !e && hash && g_ascii_strcasecmp(g_checksum_get_string(hash), p->sha256) != 0;
+    char *akhir = lengkap && !e && !rusak ? simpan(sementara, folder, p->nama, &e) : NULL;
     if (akhir) {
         g_chmod(akhir, 0644);
-        kabari(m, SELESAI, n, NULL, akhir);
+        kabari(p, TULIS_JADI, n, akhir);
     } else {
-        g_file_delete(f, NULL, NULL);
-        if (e)
-            kabari(m, GAGAL, 0, e->message, NULL);
+        if (out)
+            g_unlink(sementara);
+        if (rusak)
+            kabari(p, TULIS_RUSAK, n, "Isi berkas rusak di jalan");
+        else if (e)
+            kabari(p, TULIS_GAGAL, n, e->message);
     }
+    if (hash)
+        g_checksum_free(hash);
     g_clear_error(&e);
     g_clear_object(&out);
     g_object_unref(f);
@@ -289,17 +342,102 @@ static gpointer masuk_tulis(gpointer data)
     g_free(sementara);
     g_free(acak);
     g_free(folder);
-    masuk_unref(m);
-    return NULL;
+    g_mutex_lock(&gembok);
+    g_ptr_array_remove_fast(hidup, p);
+    g_cond_signal(&sepi);
+    g_mutex_unlock(&gembok);
+    ke_utama(penulis_unref, p);     /* sesudah semua kabarnya */
 }
 
-/* Memutus kiriman masuk; thread-nya membereskan sisanya sendiri. */
-static void masuk_akhiri(gpointer data)
+Penulis *penulis_new(const char *nama, const char *sha256, PenulisKabar kabar, gpointer user, GDestroyNotify bebas)
+{
+    /* Yang melebihi batas menunggu giliran; pengirimnya tertahan oleh jendelanya. */
+    static GThreadPool *kolam;
+    if (!kolam)
+        kolam = g_thread_pool_new(penulis_jalan, NULL, MAKS_THREAD, FALSE, NULL);
+    Penulis *p = g_new0(Penulis, 1);
+    p->ref = 2;
+    p->nama = berkas_nama_aman(nama);
+    p->sha256 = g_strdup(sha256);
+    p->antre = g_async_queue_new_full((GDestroyNotify) g_bytes_unref);
+    p->kabar = kabar;
+    p->user = user;
+    p->bebas = bebas;
+    g_mutex_lock(&gembok);
+    if (!hidup)
+        hidup = g_ptr_array_new();
+    g_ptr_array_add(hidup, p);
+    g_mutex_unlock(&gembok);
+    g_thread_pool_push(kolam, p, NULL);
+    return p;
+}
+
+void penulis_isi(Penulis *p, GBytes *isi)
+{
+    if (g_bytes_get_size(isi))
+        g_async_queue_push(p->antre, g_bytes_ref(isi));
+}
+
+static void penulis_batal(Penulis *p)
+{
+    g_atomic_int_set(&p->batal, TRUE);
+    g_async_queue_push(p->antre, g_bytes_new_static("", 0));
+}
+
+void penulis_akhir(Penulis *p, gboolean lengkap)
+{
+    if (lengkap) {
+        p->lengkap = TRUE;
+        g_async_queue_push(p->antre, g_bytes_new_static("", 0));
+    } else {
+        penulis_batal(p);
+    }
+    penulis_unref(p);
+}
+
+void penulis_henti(void)
+{
+    gint64 batas = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    g_mutex_lock(&gembok);
+    for (guint i = 0; hidup && i < hidup->len; i++)
+        if (!((Penulis *) hidup->pdata[i])->lengkap)
+            penulis_batal(hidup->pdata[i]);
+    while (hidup && hidup->len && g_cond_wait_until(&sepi, &gembok, batas))
+        ;
+    g_mutex_unlock(&gembok);
+}
+
+/* ---------- menerima ---------- */
+
+static void masuk_free(gpointer data)
 {
     Masuk *m = data;
-    g_atomic_int_set(&m->batal, TRUE);
-    g_async_queue_push(m->antre, g_bytes_new_static("", 0));
-    masuk_unref(m);
+    berkas_unref(m->b);
+    g_free(m);
+}
+
+static void masuk_kabar(TulisKabar apa, guint64 n, const char *teks, gpointer data)
+{
+    Masuk *m = data;
+    if (apa == TULIS_MAJU) {
+        guint64 le = GUINT64_TO_LE(n);
+        kirim(m->b, TERIMA, m->id, &le, 8);
+    } else if (apa == TULIS_JADI) {
+        char *nama = g_path_get_basename(teks);
+        kirim_json(m->b, SELESAI, m->id, nama, -1);
+        berkas_kabar(teks, m->b->dari);
+        g_free(nama);
+    } else {
+        kirim(m->b, GAGAL, m->id, teks, strlen(teks));
+        tsunagu_event("berkas", "state", "gagal", "message", teks, "dari", m->b->dari, NULL);
+        if (g_hash_table_lookup(m->b->masuk, GUINT_TO_POINTER(m->id)) == m->p)
+            g_hash_table_remove(m->b->masuk, GUINT_TO_POINTER(m->id));
+    }
+}
+
+static void masuk_buang(gpointer p)
+{
+    penulis_akhir(p, FALSE);
 }
 
 static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
@@ -332,13 +470,10 @@ static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
         kirim(b, GAGAL, id, sesak, sizeof sesak - 1);
     } else {
         Masuk *m = g_new0(Masuk, 1);
-        m->ref = 2;
         m->b = berkas_ref(b);
         m->id = id;
-        m->nama = berkas_nama_aman(nama);
-        m->antre = g_async_queue_new_full((GDestroyNotify) g_bytes_unref);
-        g_hash_table_insert(b->masuk, GUINT_TO_POINTER(id), m);
-        g_thread_unref(g_thread_new("berkas", masuk_tulis, m));
+        m->p = penulis_new(nama, NULL, masuk_kabar, m, masuk_free);
+        g_hash_table_insert(b->masuk, GUINT_TO_POINTER(id), m->p);
     }
     g_object_unref(p);
 }
@@ -348,8 +483,13 @@ static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
 static void keluar_free(gpointer data)
 {
     Keluar *k = data;
+    if (k->membaca) {               /* dibebaskan begitu disk selesai membaca */
+        k->b = NULL;
+        return;
+    }
     g_clear_object(&k->in);
     g_free(k->nama);
+    g_free(k->isi);
     g_free(k);
 }
 
@@ -362,32 +502,45 @@ static void keluar_akhir(Keluar *k, const char *galat)
     keluar_free(k);
 }
 
+static void keluar_lanjut(Keluar *k);
+
+static void keluar_terbaca(GObject *sumber, GAsyncResult *hasil, gpointer data)
+{
+    Keluar *k = data;
+    GError *e = NULL;
+    gsize n = 0;
+    g_input_stream_read_all_finish(G_INPUT_STREAM(sumber), hasil, &n, &e);
+    /* k->membaca baru dilepas sesudah mengirim: sambungan yang putus di tengahnya tidak
+     * boleh membebaskan k. */
+    if (k->b && e) {
+        kirim(k->b, BATAL, k->id, NULL, 0);
+    } else if (k->b) {
+        if (n)
+            kirim(k->b, ISI, k->id, k->isi, n);
+        k->terkirim += n;
+        k->habis = n < POTONG;
+        if (k->b && k->habis)
+            kirim(k->b, HABIS, k->id, NULL, 0);
+    }
+    k->membaca = FALSE;
+    if (!k->b)
+        keluar_free(k);
+    else if (e)
+        keluar_akhir(k, e->message);
+    else
+        keluar_lanjut(k);
+    g_clear_error(&e);
+}
+
 /* Mengisi sampai batas jendela; dilanjutkan setiap penerima melapor. */
 static void keluar_lanjut(Keluar *k)
 {
-    guint8 *buf = NULL;
-    while (k->boleh && !k->habis && !k->b->tutup && k->terkirim - k->diterima <= JENDELA - POTONG) {
-        if (!buf)
-            buf = g_malloc(POTONG);
-        GError *e = NULL;
-        gsize n = 0;
-        if (!g_input_stream_read_all(k->in, buf, POTONG, &n, NULL, &e)) {
-            g_free(buf);
-            kirim(k->b, BATAL, k->id, NULL, 0);
-            keluar_akhir(k, e->message);
-            g_error_free(e);
-            return;
-        }
-        if (n) {
-            kirim(k->b, ISI, k->id, buf, n);
-            k->terkirim += n;
-        }
-        if (n < POTONG) {
-            k->habis = TRUE;
-            kirim(k->b, HABIS, k->id, NULL, 0);
-        }
-    }
-    g_free(buf);
+    if (k->membaca || !k->boleh || k->habis || k->b->tutup || k->terkirim - k->diterima > JENDELA - POTONG)
+        return;
+    if (!k->isi)
+        k->isi = g_malloc(POTONG);
+    k->membaca = TRUE;
+    g_input_stream_read_all_async(k->in, k->isi, POTONG, G_PRIORITY_DEFAULT, NULL, keluar_terbaca, k);
 }
 
 gboolean berkas_kirim(Berkas *b, const char *path, BerkasHasil hasil, gpointer user, GError **error)
@@ -435,21 +588,17 @@ void berkas_pesan(Berkas *b, const guint8 *d, gsize n)
     if (op == TAWAR) {
         tawaran(b, id, d, n);
     } else if (op == ISI || op == HABIS || op == BATAL) {
-        Masuk *m = g_hash_table_lookup(b->masuk, kunci);
-        if (!m)
+        Penulis *p = g_hash_table_lookup(b->masuk, kunci);
+        if (!p)
             return;
         if (op == ISI) {
-            if (n)
-                g_async_queue_push(m->antre, g_bytes_new(d, n));
+            GBytes *isi = g_bytes_new(d, n);
+            penulis_isi(p, isi);
+            g_bytes_unref(isi);
             return;
         }
         g_hash_table_steal(b->masuk, kunci);
-        if (op == HABIS) {
-            g_async_queue_push(m->antre, g_bytes_new_static("", 0));
-            masuk_unref(m);
-        } else {
-            masuk_akhiri(m);
-        }
+        penulis_akhir(p, op == HABIS);
     } else {
         Keluar *k = g_hash_table_lookup(b->keluar, kunci);
         if (!k)
@@ -478,7 +627,7 @@ Berkas *berkas_new(const char *dari, BerkasKirim kirim, gpointer user)
     b->dari = g_strdup(dari ? dari : "");
     b->kirim = kirim;
     b->user = user;
-    b->masuk = g_hash_table_new_full(NULL, NULL, NULL, masuk_akhiri);
+    b->masuk = g_hash_table_new_full(NULL, NULL, NULL, masuk_buang);
     b->keluar = g_hash_table_new_full(NULL, NULL, NULL, keluar_free);
     return b;
 }

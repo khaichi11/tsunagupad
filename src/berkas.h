@@ -17,8 +17,19 @@ void berkas_pesan(Berkas *b, const guint8 *d, gsize n);     /* isi pesan tanpa '
 gboolean berkas_kirim(Berkas *b, const char *path, BerkasHasil hasil, gpointer user, GError **error);
 void berkas_free(Berkas *b);
 
+/* Berkas masuk ditulis di thread sendiri. Kabarnya datang di thread utama: MAJU berisi jumlah
+ * byte yang sudah tertulis, lalu paling banyak satu JADI (teks = path akhir), GAGAL, atau RUSAK
+ * (teks = sebabnya; sha256 tidak cocok). */
+typedef struct _Penulis Penulis;
+typedef enum { TULIS_MAJU, TULIS_JADI, TULIS_GAGAL, TULIS_RUSAK } TulisKabar;
+typedef void (*PenulisKabar)(TulisKabar apa, guint64 n, const char *teks, gpointer user);
+
+Penulis *penulis_new(const char *nama, const char *sha256, PenulisKabar kabar, gpointer user, GDestroyNotify bebas);
+void penulis_isi(Penulis *p, GBytes *isi);
+void penulis_akhir(Penulis *p, gboolean lengkap);           /* melepas p; bila tidak lengkap, berkasnya dibuang */
+void penulis_henti(void);                                   /* program berhenti: potongan yang belum lengkap dibuang */
+
 /* Dipakai juga oleh penerima LocalSend. */
 char *berkas_folder(void);                                  /* Unduhan/Tsunagu-Pad, dibuat bila belum ada */
 char *berkas_nama_aman(const char *nama);
-char *berkas_simpan(const char *sementara, const char *folder, const char *nama, GError **error); /* path akhir */
 void berkas_kabar(const char *path, const char *dari);      /* event untuk notifikasi panel */

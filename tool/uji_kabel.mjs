@@ -25,7 +25,7 @@ const rumah = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-kabel-'));
 const jeda = Number(process.env.JEDA || 2500);
 
 function jalankan(port, tambahan = []) {
-  const p = spawn(program, ['share', '--port', String(port), '--no-input', '--web-dir', path.join(sini, '..', 'web'),
+  const p = spawn(program, ['share', '--port', String(port), '--no-input', '--no-localsend', '--web-dir', path.join(sini, '..', 'web'),
     '--encoder', 'cpu', ...(layar ? ['--backend', 'x11'] : ['--test-source']), ...tambahan], {
     env: { ...process.env, TSUNAGUPAD_UJI_KABEL: '127.0.0.1', XDG_CONFIG_HOME: rumah, LOCALAPPDATA: rumah },
     stdio: ['ignore', 'pipe', 'inherit'],
