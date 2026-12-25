@@ -91,8 +91,13 @@ $('cermin').hidden = !APPLE;
 /* ---------- berkas ---------- */
 
 let ws = null, kanal = null, siap = false, ulang = 0;
-const berkas = new TsunaguBerkas.Berkas((p) => { if (siap) ws.send(kanal.sealBytes(p)); },
-  TsunaguBerkas.daftar($('daftar'), () => STRINGS[lang]));
+const gambarKiriman = TsunaguBerkas.daftar($('daftar'), () => STRINGS[lang]);
+const berkas = new TsunaguBerkas.Berkas((p) => { if (siap) ws.send(kanal.sealBytes(p)); }, (it) => {
+  gambarKiriman(it);
+  /* Layar yang mati menghentikan halaman, dan kirimannya mulai dari awal lagi. */
+  TsunaguNyala.perlu('berkas', siap && Boolean(berkas.keluar || berkas.masuk.size));
+});
+TsunaguNyala.siapkan();
 
 const denyut = new TsunaguDenyut((t) => { if (siap) ws.send(kanal.seal({ type: 'ping', t })); },
   () => { const s = ws; s.close(); s.onclose({ code: 0 }); });

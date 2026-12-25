@@ -267,9 +267,10 @@ dengan HP sungguhan.
 
 Kiriman pertama dari sebuah perangkat selalu ditanyakan dulu. Berkasnya disimpan
 di `Unduhan/Tsunagu-Pad`. Bila Wi-Fi hilang sebentar di tengah kiriman, aplikasi
-dan halaman Tsunagu-Pad mengirim lagi berkas yang belum selesai. AirDrop dan
-Quick Share sendiri tidak bisa dipakai: Apple dan Google tidak menyediakan cara
-resmi untuk Linux maupun, bagi AirDrop, Windows.
+dan halaman Tsunagu-Pad mengirim lagi berkas yang belum selesai; kiriman dari
+laptop dilaporkan gagal dan perlu dikirim lagi. AirDrop dan Quick Share sendiri
+tidak bisa dipakai: Apple dan Google tidak menyediakan cara resmi untuk Linux
+maupun, bagi AirDrop, Windows.
 
 ### Jetson lewat kabel USB-C
 
@@ -608,6 +609,9 @@ ulang, dihentikan otomatis saat Tsunagu-Pad dinyalakan kembali.
   gagal, Pencil bekerja sebagai penunjuk biasa.
 - **Satu perangkat sekaligus** untuk tiap arah. Sambungan baru menggantikan yang
   lama.
+- **Sentuh halamannya sekali supaya layar tetap menyala.** Selama gambar lewat
+  kabel, presentasi, atau kiriman berkas berjalan, iPad atau HP tidak mengunci
+  diri, tetapi Safari dan Firefox baru mengizinkannya sesudah halamannya disentuh.
 
 ## Keamanan
 

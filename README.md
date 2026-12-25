@@ -265,9 +265,10 @@ emulator, not yet with a real phone.
 
 The first transfer from a device is always asked about. Files are saved in
 `Downloads/Tsunagu-Pad`. If Wi-Fi drops briefly during a transfer, the
-Tsunagu-Pad app and pages send the unfinished file again. AirDrop and Quick
-Share themselves cannot be used: Apple and Google offer no official way on Linux
-or, for AirDrop, on Windows.
+Tsunagu-Pad app and pages send the unfinished file again; a transfer from the
+laptop is reported as failed and has to be sent again. AirDrop and Quick Share
+themselves cannot be used: Apple and Google offer no official way on Linux or,
+for AirDrop, on Windows.
 
 ### A Jetson over USB-C
 
@@ -571,6 +572,9 @@ stopped automatically when Tsunagu-Pad starts again.
   settings; if that fails, the Pencil acts as a plain pointer.
 - **One device at a time** in each direction. A new connection replaces the
   previous one.
+- **Tap the page once to keep the screen on.** While a cable picture, a
+  presentation, or a file transfer is running, the iPad or phone does not lock
+  itself, but Safari and Firefox only allow this after the page has been touched.
 
 ## Security
 

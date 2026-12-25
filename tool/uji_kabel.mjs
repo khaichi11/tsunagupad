@@ -65,6 +65,9 @@ try {
   /* Tanpa kode akses di alamat dan tanpa izin: tinggal colok. */
   const h = await peramban.halaman(`http://127.0.0.1:${port}/`);
   harap('gambar tampil tanpa QR dan tanpa izin', await h.sampai('overlay.hidden && kabel && kabel.frame > 0'), await h.nilai('$("status").textContent'));
+  /* Chromium tanpa codec H.264 tidak bisa memutar videonya. */
+  harap('layar penerimanya dijaga tetap menyala', await h.sampai(`isSecureContext ||
+    [...document.querySelectorAll('video[title]')].some((v) => !v.paused || v.error?.code === 4)`));
   if (warna) {
     spawnSync('xsetroot', ['-solid', warna, '-cursor_name', 'left_ptr']);
     await tunggu(700);

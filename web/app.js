@@ -331,6 +331,8 @@ function mulaiKabel(tiket) {
   kabel = new TsunaguKabel(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/aliran?${tiket}`,
     { kanvas: $('kabel'), kursor: $('kursor'), bidang: surface },
     { mulai: () => { if (overlayMode === 'wait') hideOverlay(); } });
+  /* Gambarnya digambar di kanvas. Lewat Wi-Fi gambarnya video, yang menahan layar sendiri. */
+  TsunaguNyala.perlu('kabel', true);
 }
 
 async function acceptOffer(sdp) {
@@ -377,6 +379,7 @@ function closePeer() {
   if (kabel) {
     kabel.berhenti();
     kabel = null;
+    TsunaguNyala.perlu('kabel', false);
   }
   $('kabel').hidden = true;
 }
