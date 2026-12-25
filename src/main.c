@@ -916,7 +916,7 @@ static int cmd_receive(int argc, char **argv)
         return fail(err->message);
     if (!no_files)
         mulai_localsend(&app);
-    Jetson *jetson = app.no_cable ? NULL : jetson_new(!no_window);
+    app.jetson = app.no_cable ? NULL : jetson_new(!no_window);
 
 #ifdef G_OS_WIN32
     char *uxplay = no_airplay ? NULL : win_find_uxplay();
@@ -955,7 +955,7 @@ static int cmd_receive(int argc, char **argv)
 
     g_source_remove(siap_timer);
     airplay_free(penerima);
-    jetson_free(jetson);
+    jetson_free(g_steal_pointer(&app.jetson));
     localsend_free(g_steal_pointer(&app.localsend));
     hp_free(g_steal_pointer(&app.hp));
     server_stop(&app);

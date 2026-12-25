@@ -787,7 +787,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         });
         this.menu.addMenuItem(this._autoSwitch);
 
-        /* Jendela layar HP yang sempat ditutup. */
+        /* Jendela HP atau Jetson yang sempat ditutup. */
         this._windowItem = this.menu.addAction('Tampilkan layar HP', () => izinPanggil('Jendela'));
         this._windowItem.add_style_class_name('tsunagupad-link');
 
@@ -1023,7 +1023,12 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
         this._fullscreenSwitch.visible = !share;
         this._autoSwitch.visible = !share;
-        this._windowItem.visible = !share && this._sumber.hp?.state === 'ditutup';
+        const tertutup = share ? [] : [
+            ...this._sumber.hp?.state === 'ditutup' ? ['HP'] : [],
+            ...this._sumber.jetson === 'ditutup' ? ['Jetson'] : [],
+        ];
+        this._windowItem.visible = tertutup.length > 0;
+        this._windowItem.label.text = `Tampilkan layar ${tertutup.join(' dan ')}`;
 
         const showQr = running && !!this._daemonKind && !!this._qrRows;
         this._infoItem.visible = showQr;
@@ -1179,8 +1184,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
             return `Buka Tsunagu-Pad di ${nama}`;
         if (['tersambung', 'ditutup', 'berhenti'].includes(hp?.state))
             return `${nama} tersambung`;
-        if (jetson === 'menunggu' || jetson === 'tertancap')
-            return 'Menunggu Jetson…';
+        if (jetson)
+            return jetson === 'ditutup' ? 'Jetson tersambung' : 'Menunggu Jetson…';
         return 'Menunggu HP atau iPad…';
     }
 

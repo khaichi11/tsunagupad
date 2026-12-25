@@ -1137,8 +1137,8 @@ static char *status_terima(void)
         return g_strdup_printf("Buka Tsunagu-Pad di %s", nama);
     if (hp_state)
         return g_strdup_printf("%s tersambung", nama);
-    if (g_strcmp0(jetson_state, "menunggu") == 0 || g_strcmp0(jetson_state, "tertancap") == 0)
-        return g_strdup("Menunggu Jetson…");
+    if (jetson_state)
+        return g_strdup(g_str_equal(jetson_state, "ditutup") ? "Jetson tersambung" : "Menunggu Jetson…");
     return g_strdup("Menunggu HP atau iPad…");
 }
 
@@ -1851,8 +1851,10 @@ static void build_rows(void)
                 NULL, FALSE, TRUE);
     g_free(info);
     if (show_qr) {
-        if (g_strcmp0(hp_state, "ditutup") == 0)
-            add_row(ROW_ACTION, ID_JENDELA, "Tampilkan layar HP", NULL, FALSE, TRUE);
+        gboolean hp_tutup = g_strcmp0(hp_state, "ditutup") == 0, jetson_tutup = g_strcmp0(jetson_state, "ditutup") == 0;
+        if (hp_tutup || jetson_tutup)
+            add_row(ROW_ACTION, ID_JENDELA, !jetson_tutup ? "Tampilkan layar HP" : !hp_tutup ? "Tampilkan layar Jetson"
+                    : "Tampilkan layar HP dan Jetson", NULL, FALSE, TRUE);
         Row *b = add_row(ROW_BUTTONS, 0, NULL, NULL, FALSE, TRUE);
         row_opt(b, "Kirim berkas…", ID_KIRIM, FALSE);
         row_opt(b, copied ? "Tersalin" : "Salin alamat", ID_COPY, FALSE);

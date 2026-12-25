@@ -104,12 +104,15 @@ static void arah_baca(Arah *a);
 static void arah_selesai(Arah *a)
 {
     Pasangan *p = a->p;
-    /* Satu arah putus berarti sambungannya selesai: tutup keduanya supaya arah lain ikut bangun. */
-    g_io_stream_close(G_IO_STREAM(p->dekat), NULL, NULL);
-    g_io_stream_close(G_IO_STREAM(p->jauh), NULL, NULL);
+    /* Satu arah putus berarti sambungannya selesai. Soketnya diputus, belum ditutup: arah
+     * lain masih menunggu di soket itu dan harus bangun dulu. */
+    g_socket_shutdown(g_socket_connection_get_socket(p->dekat), TRUE, TRUE, NULL);
+    g_socket_shutdown(g_socket_connection_get_socket(p->jauh), TRUE, TRUE, NULL);
     g_free(a);
     if (--p->sisa)
         return;
+    g_io_stream_close(G_IO_STREAM(p->dekat), NULL, NULL);
+    g_io_stream_close(G_IO_STREAM(p->jauh), NULL, NULL);
     g_object_unref(p->dekat);
     g_object_unref(p->jauh);
     g_free(p);

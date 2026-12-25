@@ -32,6 +32,7 @@
 #include "cari.h"
 #include "crypto.h"
 #include "hp.h"
+#include "jetson.h"
 #include "kabel.h"
 #include "localsend.h"
 #include "tsunagupad.h"
@@ -1193,6 +1194,14 @@ static void izin_lupakan(void)
     tsunagu_event("izin", "state", "forgotten", NULL);
 }
 
+/* Dari panel: tampilkan lagi jendela HP atau Jetson yang ditutup pengguna. */
+static void jendela_lagi(void)
+{
+    if (izin_app->hp)
+        hp_jendela(izin_app->hp);
+    jetson_jendela(izin_app->jetson);
+}
+
 #ifndef G_OS_WIN32
 static void izin_panggil(GDBusConnection *conn, const char *sender, const char *path, const char *iface,
                          const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer data)
@@ -1205,8 +1214,7 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
     } else if (g_strcmp0(method, "LupakanSemua") == 0) {
         izin_lupakan();
     } else if (g_strcmp0(method, "Jendela") == 0) {
-        if (izin_app->hp)
-            hp_jendela(izin_app->hp);
+        jendela_lagi();
     } else if (g_strcmp0(method, "KirimBerkas") == 0) {
         const char **daftar;
         g_variant_get(params, "(^a&s)", &daftar);
@@ -1278,8 +1286,8 @@ static gboolean izin_baris(gpointer data)
         izin_jawab(w[1], g_str_equal(w[2], "1"));
     else if (w[0] && g_str_equal(w[0], "lupakan"))
         izin_lupakan();
-    else if (w[0] && g_str_equal(w[0], "jendela") && izin_app->hp)
-        hp_jendela(izin_app->hp);
+    else if (w[0] && g_str_equal(w[0], "jendela"))
+        jendela_lagi();
     else if (w[0] && g_str_equal(w[0], "kiriman") && w[1] && w[2])
         localsend_jawab(izin_app->localsend, w[1], g_str_equal(w[2], "1"));
     g_strfreev(w);

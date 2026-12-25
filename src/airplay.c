@@ -136,7 +136,7 @@ static void henti(Airplay *a)
             g_subprocess_force_exit(a->proses);
     }
     /* Panggilan yang dibatalkan harus selesai sebelum datanya dibebaskan. */
-    while (g_main_context_iteration(NULL, FALSE))
+    for (int i = 0; i < 1000 && g_main_context_iteration(NULL, FALSE); i++)
         ;
     g_clear_object(&a->proses);
     g_clear_object(&a->baris);
