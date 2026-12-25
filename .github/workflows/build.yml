@@ -25,7 +25,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsoup-3.0-dev \
-            libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libpipewire-0.3-dev \
+            libjson-glib-dev libqrencode-dev libx11-dev libxtst-dev libxext-dev libxfixes-dev \
+            libpipewire-0.3-dev libusb-1.0-0-dev xvfb x11-xserver-utils \
             libgstreamer-plugins-bad1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice
       - name: Build
@@ -36,6 +37,11 @@ jobs:
           for i in $(seq 1 60); do grep -q '"ready"' share.log && break; sleep 0.5; done
           node tool/test_channel.mjs 18765 "$HOME/.config/tsunagupad/token"
           kill %1
+      - name: Uji jalur kabel USB-C (pola uji dan layar X11 sungguhan)
+        run: |
+          node tool/uji_kabel.mjs "$PWD/build/tsunagupad"
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            node tool/uji_kabel.mjs "$PWD/build/tsunagupad" layar "--warna=#3366cc"
       - name: Paket .deb
         run: tool/build_deb.sh
       - uses: actions/upload-artifact@v7
@@ -156,6 +162,11 @@ jobs:
           $rc = $LASTEXITCODE
           Stop-Process -Id $p.Id -Force
           exit $rc
+      - name: Uji jalur kabel USB-C pada program yang terpasang
+        shell: pwsh
+        run: |
+          node tool/uji_kabel.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
       - name: Uji layar kedua (monitor virtual disambungkan lalu dilepas)
         shell: pwsh
         run: |

@@ -14,6 +14,7 @@
 
 typedef struct _Input Input;
 typedef struct _Client Client;
+typedef struct _Kabel Kabel;        /* jalur gambar untuk kabel USB-C, lihat kabel.h */
 typedef struct _Portal Portal;
 typedef struct _Virtmon Virtmon;
 typedef struct _Pwcap Pwcap;
@@ -48,6 +49,7 @@ typedef struct {
     gboolean allow_public;      /* terima iPad dari alamat publik, bukan hanya jaringan lokal/Tailscale */
     gboolean pick_screen;       /* lupakan pilihan layar yang tersimpan, tanya lagi */
     gboolean test_source;
+    gboolean no_cable;          /* --no-cable: kabel USB-C diperlakukan seperti jaringan biasa */
     char *web_dir;
     char *token;
 #ifdef G_OS_WIN32
@@ -70,6 +72,7 @@ typedef struct {
     Client *client;             /* iPad yang sedang terhubung (sudah lolos token) */
     guint session;              /* naik setiap ada klien baru, untuk membuang callback basi */
     GstElement *pipeline, *webrtc, *pay, *enc;
+    Kabel *kabel;               /* terisi bila klien memakai jalur kabel, bukan WebRTC */
     gboolean offer_sent;
     int kbps_now;               /* bitrate encoder saat ini (adaptif) */
     guint stats_timer;
@@ -85,6 +88,8 @@ gboolean server_start(App *app, GError **error);
 void server_stop(App *app);
 void server_send(App *app, JsonBuilder *b);     /* kirim ke klien aktif */
 const char *server_client_addr(App *app);
+gboolean server_client_kabel(App *app);        /* klien aktif memakai jalur kabel */
+void server_send_kabel(GBytes *pesan, gpointer app);
 
 /* share.c */
 gboolean share_start(App *app, GError **error);

@@ -374,6 +374,17 @@ static char *find_uxplay(void)
 
 #endif
 
+#ifndef G_OS_WIN32
+/* Bawaan Xlib mematikan program pada galat apa pun, padahal galat sesaat itu
+ * wajar: ukuran layar berganti tepat saat gambarnya sedang diambil. */
+static int x11_galat(Display *dpy, XErrorEvent *ev)
+{
+    if (g_getenv("TSUNAGUPAD_DEBUG"))
+        g_printerr("X11: galat %d pada permintaan %d.%d\n", ev->error_code, ev->request_code, ev->minor_code);
+    return 0;
+}
+#endif
+
 static int cmd_share(int argc, char **argv)
 {
     App app = { 0 };
@@ -420,6 +431,8 @@ static int cmd_share(int argc, char **argv)
         { "no-input", 0, 0, G_OPTION_ARG_NONE, &no_input, "iPad hanya menonton, tanpa kontrol", NULL },
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
           "Terima iPad dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
+        { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable,
+          "Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin", NULL },
         { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, "Pola uji, bukan layar asli", NULL },
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
@@ -624,6 +637,7 @@ static int cmd_share(int argc, char **argv)
         Display *dpy = XOpenDisplay(NULL);
         if (!dpy)
             return fail("Tidak bisa membuka display X11. Tsunagu-Pad saat ini butuh sesi \"Ubuntu on Xorg\".");
+        XSetErrorHandler(x11_galat);
         app.rw = DisplayWidth(dpy, DefaultScreen(dpy));
         app.rh = DisplayHeight(dpy, DefaultScreen(dpy));
         screen_watch.dpy = dpy;

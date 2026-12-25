@@ -72,7 +72,7 @@ Maintainer: khaichi11 <khaichi11@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libgstreamer1.0-0,
  libgstreamer-plugins-base1.0-0, libgstreamer-plugins-bad1.0-0,
- libsoup-3.0-0, libjson-glib-1.0-0, libqrencode4, libx11-6, libxtst6,
+ libsoup-3.0-0, libjson-glib-1.0-0, libqrencode4, libx11-6, libxtst6, libxext6, libxfixes3,
  libpipewire-0.3-0t64 | libpipewire-0.3-0,
  gstreamer1.0-plugins-base, gstreamer1.0-plugins-good,
  gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-pipewire,

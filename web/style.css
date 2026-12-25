@@ -5,7 +5,8 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--fg); font: 17px/1.35 var(--font); letter-spacing: -.01em; -webkit-font-smoothing: antialiased; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
-#video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#video, #kabel { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#kursor { position: fixed; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; z-index: 6; }
 /* Pointer iPad disembunyikan di area video agar tidak ada dua kursor saat
    mouse atau trackpad dipakai; kursor Ubuntu dari video tetap terlihat. */
 #surface { position: fixed; inset: 0; touch-action: none; cursor: none; }

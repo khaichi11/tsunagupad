@@ -24,7 +24,7 @@ const store = {
    fragmen supaya muat ulang berikutnya tidak lagi mengirimnya lewat jaringan. */
 const query = new URLSearchParams(location.search);
 const fragment = new URLSearchParams(location.hash.slice(1));
-const token = fragment.get('k') || query.get('k') || store.get('tsunagupad.token') || '';
+let token = fragment.get('k') || query.get('k') || store.get('tsunagupad.token') || '';
 if (fragment.get('k') || query.get('k')) store.set('tsunagupad.token', token);
 if (query.get('k')) {
   try { history.replaceState(null, '', `${location.pathname}#k=${encodeURIComponent(token)}`); } catch { /* biarkan */ }
@@ -135,6 +135,7 @@ let ws = null;
 let channel = null;   // kanal terenkripsi; ada setelah tantangan server dijawab
 let ready = false;    // server sudah menerima jawaban (pesan "welcome" datang)
 let pc = null;
+let kabel = null;     // penerima jalur kabel USB-C (web/kabel.js); pengganti pc
 let info = null;
 let chain = Promise.resolve();
 let reconnectTimer = 0;
@@ -181,10 +182,24 @@ function send(msg) {
   if (ws && ws.readyState === WebSocket.OPEN && channel && ready) ws.send(channel.seal(msg));
 }
 
+/* Lewat kabel USB-C, komputernya sendiri yang memberi kode akses: tidak perlu QR. */
+async function kodeDariKabel() {
+  try {
+    const r = await fetch('kabel.json', { cache: 'no-store' });
+    const k = r.ok ? (await r.json()).k : '';
+    if (!k || k === token) return false;
+    token = k;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   if (!token) {
-    showKey('no_token');
+    showKey('connecting', { spinner: true });
+    kodeDariKabel().then((ada) => { if (ada) connect(); else showKey('no_token'); });
     return;
   }
   if (ws) {
@@ -213,7 +228,8 @@ function connect() {
           sock.close();
           return;
         }
-        sock.send(JSON.stringify(TsunaguSecure.helloLengkap(channel)));
+        const tambahan = msg.kabel && window.createImageBitmap ? { kabel: true } : {};
+        sock.send(JSON.stringify(TsunaguSecure.helloLengkap(channel, tambahan)));
       } else if (msg.type === 'error') {
         lastError = msg.message;
       }
@@ -242,7 +258,7 @@ function connect() {
     closePeer();
     if (ev.code === 4001) {
       if (lastError && !/kode akses|access key/i.test(lastError)) showText(lastError, { button: 'retry' });
-      else showKey('bad_token', { button: 'retry' });
+      else kodeDariKabel().then((ada) => { if (ada) connect(); else showKey('bad_token', { button: 'retry' }); });
     } else if (ev.code === 4000) {
       showKey('taken', { button: 'takeover' });
     } else if (ev.code === 4005) {
@@ -253,7 +269,7 @@ function connect() {
       showKey('locked', { button: 'retry' });
     } else {
       showKey('dropped', { spinner: true });
-      reconnectTimer = setTimeout(connect, 1500);
+      reconnectTimer = setTimeout(connect, ev.code === 4006 ? 300 : 1500);
     }
   };
 }
@@ -273,6 +289,9 @@ async function onSignal(msg) {
           .catch(() => { /* kandidat yang tidak cocok diabaikan */ });
       }
       break;
+    case 'kabel':
+      mulaiKabel(msg.tiket);
+      break;
     case 'pong':
       rtt = performance.now() - msg.t;
       break;
@@ -280,6 +299,14 @@ async function onSignal(msg) {
       showText(msg.message, { button: 'retry' });
       break;
   }
+}
+
+function mulaiKabel(tiket) {
+  closePeer();
+  $('kabel').hidden = false;
+  kabel = new TsunaguKabel(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/aliran?${tiket}`,
+    { kanvas: $('kabel'), kursor: $('kursor'), bidang: surface },
+    { mulai: () => { if (overlayMode === 'wait') hideOverlay(); } });
 }
 
 async function acceptOffer(sdp) {
@@ -317,6 +344,11 @@ function closePeer() {
   }
   video.srcObject = null;
   lastStats = null;
+  if (kabel) {
+    kabel.berhenti();
+    kabel = null;
+  }
+  $('kabel').hidden = true;
 }
 
 function playVideo() {
@@ -338,7 +370,23 @@ let lastStats = null;
 let frozenTicks = 0;
 let statsTick = 0;
 
+let kabelLalu = null;
+
+function statistikKabel() {
+  const kini = performance.now();
+  if (kabelLalu && kabelLalu.dari === kabel) {
+    const dt = (kini - kabelLalu.t) / 1000;
+    const fps = (kabel.frame - kabelLalu.frame) / dt;
+    const mbps = (kabel.byte - kabelLalu.byte) * 8 / 1e6 / dt;
+    const delay = kabel.jeda + rtt / 2;
+    hud.textContent = `${fps.toFixed(0)} fps · ±${delay.toFixed(0)} ms · ${mbps.toFixed(1)} Mbps · USB-C`;
+    if (++statsTick % 2 === 0) send({ type: 'stats', fps, delay });
+  }
+  kabelLalu = { dari: kabel, t: kini, frame: kabel.frame, byte: kabel.byte };
+}
+
 async function pollStats() {
+  if (kabel) statistikKabel();
   if (!pc) return;
   let inbound = null;
   (await pc.getStats()).forEach((s) => {
@@ -381,9 +429,9 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // Posisi layar iPad ke 0..1 di dalam gambar video (memperhitungkan bingkai hitam).
 function norm(clientX, clientY) {
-  const r = video.getBoundingClientRect();
-  const vw = video.videoWidth || info?.width || r.width;
-  const vh = video.videoHeight || info?.height || r.height;
+  const r = (kabel ? kabel.kanvas : video).getBoundingClientRect();
+  const vw = kabel?.lebar || video.videoWidth || info?.width || r.width;
+  const vh = kabel?.tinggi || video.videoHeight || info?.height || r.height;
   const scale = Math.min(r.width / vw, r.height / vh);
   const w = vw * scale;
   const h = vh * scale;
@@ -410,7 +458,7 @@ let dotTimer = 0;
 
 function showDot(x, y, hold) {
   lastPointer = { x, y };
-  if (info?.second) {
+  if (info?.second || kabel?.adaKursor) {
     penDot.hidden = true;
     return;
   }
@@ -896,7 +944,7 @@ $('btn-keys').addEventListener('click', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  const healthy = ws && ws.readyState === WebSocket.OPEN && pc && pc.connectionState === 'connected';
+  const healthy = ws && ws.readyState === WebSocket.OPEN && (kabel ? kabel.hidup : pc && pc.connectionState === 'connected');
   if (!healthy) connect();
 });
 

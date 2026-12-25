@@ -9,12 +9,15 @@
 <meta name="apple-mobile-web-app-title" content="Tsunagu-Pad">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <title>Tsunagu-Pad</title>
 </head>
 <body>
 <video id="video" autoplay playsinline muted disablepictureinpicture></video>
+<canvas id="kabel" hidden></canvas>
 <div id="surface"></div>
+<canvas id="kursor" hidden></canvas>
 <div id="hud" hidden></div>
 <div id="keybar" hidden></div>
 <div id="pen-dot" hidden></div>
@@ -72,6 +75,7 @@
 
 <textarea id="kbd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
           enterkeyhint="enter" data-i18n-aria="typing"></textarea>
+<script src="kabel.js"></script>
 <script src="secure.js"></script>
 <script src="app.js"></script>
 </body>

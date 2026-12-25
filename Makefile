@@ -16,7 +16,8 @@ PKG_CONFIG ?= pkg-config
 WINDRES    ?= windres
 PYTHON     ?= python3
 
-WIN_PKGS := gstreamer-1.0 gstreamer-rtp-1.0 gstreamer-webrtc-1.0 gstreamer-sdp-1.0 \
+WIN_PKGS := gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-rtp-1.0 \
+            gstreamer-webrtc-1.0 gstreamer-sdp-1.0 \
             libsoup-3.0 json-glib-1.0 gio-2.0 libqrencode
 WIN_DEFS := -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DTSUNAGUPAD_VERSION='"$(VERSION)"'
 CFLAGS   ?= -O2 -g
@@ -30,6 +31,7 @@ TRAY_LIBS     := $(shell $(PKG_CONFIG) --libs glib-2.0 json-glib-1.0) \
                  -liphlpapi -lshell32 -luser32 -lgdi32 -lws2_32 -ladvapi32
 
 WIN_SRC := src/main.c src/server.c src/share.c src/encoder.c src/playout.c src/qr.c src/crypto.c \
+           src/kabel.c \
            $(wildcard src/win/*.c)
 WIN_OBJ := $(WIN_SRC:src/%.c=build/win/%.o)
 comma := ,
@@ -42,9 +44,12 @@ build/tsunagupad.exe: $(WIN_OBJ) build/win/tsunagupad.res.o
 build/tsunagupad-tray.exe: tray/tray.c build/win/tray.res.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(TRAY_CFLAGS) $(LDFLAGS) -mwindows -o $@ $^ $(TRAY_LIBS)
 
-build/win/%.o: src/%.c src/tsunagupad.h src/webrtc-lite.h src/crypto.h src/win/win.h
+# Ketergantungan header dicatat kompiler sendiri (-MMD).
+build/win/%.o: src/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DAEMON_CFLAGS) -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DAEMON_CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(WIN_OBJ:.o=.d)
 
 build/version.h: Makefile
 	@mkdir -p build
@@ -75,7 +80,8 @@ EXT_DIR  ?= $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
 USER_UNIT_DIR ?= $(HOME)/.config/systemd/user
 AUTOSTART_UNIT := tsunagupad-share.service
 
-PKGS     := gstreamer-1.0 gstreamer-rtp-1.0 libpipewire-0.3 libsoup-3.0 json-glib-1.0 gio-unix-2.0 libqrencode x11 xtst
+PKGS     := gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-rtp-1.0 libpipewire-0.3 \
+            libsoup-3.0 json-glib-1.0 gio-unix-2.0 libqrencode x11 xtst xext xfixes
 CFLAGS   ?= -O2 -g
 CFLAGS   += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
             $(shell pkg-config --cflags $(PKGS)) \
@@ -91,8 +97,11 @@ all: build/tsunagupad
 build/tsunagupad: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-build/%.o: src/%.c src/tsunagupad.h src/webrtc-lite.h src/crypto.h | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+# Ketergantungan header dicatat kompiler sendiri (-MMD).
+build/%.o: src/%.c Makefile | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(OBJ:.o=.d)
 
 build:
 	mkdir -p build

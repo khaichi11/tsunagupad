@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "crypto.h"
+#include "kabel.h"
 #include "tsunagupad.h"
 
 /* Percobaan kode akses yang salah: setelah AUTH_MAX_FAILS dalam AUTH_WINDOW
@@ -58,6 +59,11 @@ struct _Client {
     guint tombol_ke;
     gint64 klik_terakhir;    /* klik mouse terakhir dari mode presentasi (ms) */
     guint auth_timeout;
+    gboolean usb;            /* datang lewat kabel USB-C yang ditancapkan ke mesin ini */
+    gboolean bisa_kabel;     /* sambungannya cukup lega untuk jalur kabel */
+    gboolean kabel;          /* halaman memilih jalur kabel */
+    char tiket[33];          /* sekali pakai, untuk membuka /aliran */
+    SoupWebsocketConnection *kabel_conn;
     guint8 server_nonce[NONCE_LEN];
     guint8 client_nonce[NONCE_LEN];
     Channel channel;
@@ -158,6 +164,33 @@ static gboolean origin_ok(SoupServerMessage *msg)
     return rest && g_ascii_strcasecmp(rest, host) == 0;
 }
 
+/* Lewat kabel USB-C yang ditancapkan ke mesin ini (Jetson). */
+static gboolean lewat_usb(App *app, SoupServerMessage *msg)
+{
+    return !app->no_cable && kabel_dari_usb(soup_server_message_get_local_address(msg),
+                                            soup_server_message_get_remote_address(msg));
+}
+
+static gboolean dari_mesin_ini(SoupServerMessage *msg)
+{
+    GSocketAddress *sa = soup_server_message_get_remote_address(msg);
+    return G_IS_INET_SOCKET_ADDRESS(sa) &&
+           g_inet_address_get_is_loopback(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(sa)));
+}
+
+/* Host berupa alamat IP, bukan nama. Situs jahat bisa mengarahkan namanya
+ * sendiri ke alamat ini (DNS rebinding), tetapi tidak bisa memalsukan Host. */
+static gboolean host_alamat_ip(SoupServerMessage *msg)
+{
+    const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
+    if (!host)
+        return FALSE;
+    char *h = g_strndup(host, strcspn(host, ":"));
+    gboolean ya = g_hostname_is_ip_address(h);
+    g_free(h);
+    return ya;
+}
+
 static gboolean auth_locked(const char *addr)
 {
     if (!auth_records)
@@ -238,6 +271,23 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
         path = "/index.html";
     if (strstr(path, "..") || strchr(path, '\\') || strchr(path, ':')) {
         soup_server_message_set_status(msg, SOUP_STATUS_FORBIDDEN, NULL);
+        return;
+    }
+
+    /* Kabel USB-C setara kabel HDMI: yang memegang ujungnya boleh melihat layar
+     * tanpa memindai QR. Kodenya hanya dijawab lewat kabel itu, dan halaman situs
+     * lain tidak bisa membacanya (tanpa izin CORS, Host harus alamat IP). */
+    if (g_strcmp0(path, "/kabel.json") == 0) {
+        const char *situs = soup_message_headers_get_one(soup_server_message_get_request_headers(msg),
+                                                         "Sec-Fetch-Site");
+        if (lewat_usb(app, msg) && host_alamat_ip(msg) && origin_ok(msg) &&
+            (!situs || g_str_equal(situs, "same-origin") || g_str_equal(situs, "none"))) {
+            char *isi = g_strdup_printf("{\"k\":\"%s\"}", app->token);
+            soup_server_message_set_response(msg, "application/json", SOUP_MEMORY_TAKE, isi, strlen(isi));
+            soup_server_message_set_status(msg, SOUP_STATUS_OK, NULL);
+        } else {
+            soup_server_message_set_status(msg, SOUP_STATUS_NOT_FOUND, NULL);
+        }
         return;
     }
 
@@ -330,6 +380,31 @@ static void send_simple(Client *c, const char *type, const char *key, const char
     g_object_unref(b);
 }
 
+gboolean server_client_kabel(App *app)
+{
+    return app->client && app->client->kabel;
+}
+
+void server_send_kabel(GBytes *pesan, gpointer data)
+{
+    App *app = data;
+    SoupWebsocketConnection *k = app->client ? app->client->kabel_conn : NULL;
+    if (k && soup_websocket_connection_get_state(k) == SOUP_WEBSOCKET_STATE_OPEN)
+        soup_websocket_connection_send_message(k, SOUP_WEBSOCKET_DATA_BINARY, pesan);
+}
+
+static void kabel_lepas(Client *c)
+{
+    if (!c->kabel_conn)
+        return;
+    SoupWebsocketConnection *k = c->kabel_conn;
+    c->kabel_conn = NULL;
+    g_signal_handlers_disconnect_by_data(k, c);
+    if (soup_websocket_connection_get_state(k) == SOUP_WEBSOCKET_STATE_OPEN)
+        soup_websocket_connection_close(k, 1000, "done");
+    g_object_unref(k);
+}
+
 /* Lepas klien aktif: hentikan stream dan lepaskan tombol yang masih ditekan. */
 static void drop_active(App *app)
 {
@@ -339,6 +414,7 @@ static void drop_active(App *app)
     app->client = NULL;
     idle_inhibit_set(FALSE);
     share_stop(app);
+    kabel_lepas(c);
     input_release_all(app->input);
     tsunagu_event("client", "state", "disconnected", "addr", c->addr, NULL);
 }
@@ -348,6 +424,7 @@ static void izin_lepas(Client *c);
 static void client_free(Client *c)
 {
     izin_lepas(c);
+    kabel_lepas(c);
     if (c->auth_timeout)
         g_source_remove(c->auth_timeout);
     g_free(c->nama);
@@ -1155,12 +1232,14 @@ static void handle_hello(Client *c, JsonObject *o)
         c->punya_jam = TRUE;
     }
     c->pratinjau = json_object_get_boolean_member_with_default(o, "pratinjau", FALSE);
+    c->kabel = c->bisa_kabel && !c->presentasi &&
+               json_object_get_boolean_member_with_default(o, "kabel", FALSE);
     if (c->auth_timeout) {
         g_source_remove(c->auth_timeout);
         c->auth_timeout = 0;
     }
 
-    if (izin_aktif(app) && !perangkat_dipercaya(c, o)) {
+    if (izin_aktif(app) && !c->usb && !perangkat_dipercaya(c, o)) {
         const char *pid = json_object_get_string_member_with_default(o, "pid", NULL);
         guint8 cek[32];
         if (!pid || !hex_ke_byte(pid, cek, 32)) {
@@ -1174,6 +1253,16 @@ static void handle_hello(Client *c, JsonObject *o)
         return;
     }
     lanjut_masuk(c);
+}
+
+static void mulai_aliran(Client *c)
+{
+    GError *err = NULL;
+    if (!share_start(c->app, &err)) {
+        send_simple(c, "error", "message", err->message);
+        tsunagu_event("error", "message", err->message, NULL);
+        g_error_free(err);
+    }
 }
 
 /* Bagian kedua masuk: perangkat sudah tepercaya (atau baru saja diizinkan). */
@@ -1203,7 +1292,7 @@ static void lanjut_masuk(Client *c)
     json_builder_set_member_name(b, "fps");
     json_builder_add_int_value(b, app->fps);
     json_builder_set_member_name(b, "encoder");
-    json_builder_add_string_value(b, app->enc_name);
+    json_builder_add_string_value(b, c->kabel ? "kabel" : app->enc_name);
     json_builder_set_member_name(b, "input");
     json_builder_add_boolean_value(b, app->input != NULL);
     json_builder_set_member_name(b, "second");
@@ -1231,12 +1320,20 @@ static void lanjut_masuk(Client *c)
             return;
     }
 
-    GError *err = NULL;
-    if (!share_start(app, &err)) {
-        send_simple(c, "error", "message", err->message);
-        tsunagu_event("error", "message", err->message, NULL);
-        g_error_free(err);
+    if (c->kabel) {
+        /* Gambar lewat sambungan kedua yang tidak dienkripsi, karena jalurnya
+         * kabel atau mesin ini sendiri. Karcisnya lewat kanal aman ini;
+         * alirannya dimulai begitu sambungan itu terbuka. */
+        guint8 acak[16];
+        if (!secure_random(acak, sizeof acak)) {
+            reject(c, "Angka acak tidak tersedia.", 1011, "random");
+            return;
+        }
+        byte_ke_hex(acak, sizeof acak, c->tiket);
+        send_simple(c, "kabel", "tiket", c->tiket);
+        return;
     }
+    mulai_aliran(c);
 }
 
 static void handle_message(Client *c, JsonObject *o)
@@ -1303,6 +1400,8 @@ static void handle_message(Client *c, JsonObject *o)
             c->klik_terakhir = now;
         }
         input_handle(app->input, o);
+        if (app->kabel)
+            kabel_bangun(app->kabel);
     }
 }
 
@@ -1354,6 +1453,53 @@ static void on_closed(SoupWebsocketConnection *conn, gpointer user_data)
     client_free(c);
 }
 
+/* ---------- sambungan gambar untuk jalur kabel ---------- */
+
+static void on_kabel_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gpointer user_data)
+{
+    Client *c = user_data;
+    gsize len;
+    const char *d = g_bytes_get_data(bytes, &len);
+    char angka[16];
+    if (type != SOUP_WEBSOCKET_DATA_TEXT || len < 2 || len >= sizeof angka || d[0] != 'a' || !c->app->kabel)
+        return;
+    memcpy(angka, d + 1, len - 1);
+    angka[len - 1] = '\0';
+    kabel_ack(c->app->kabel, (guint32) g_ascii_strtoull(angka, NULL, 10));
+}
+
+static void on_kabel_tutup(SoupWebsocketConnection *conn, gpointer user_data)
+{
+    /* Gambar putus berarti halaman harus menyambung ulang seluruhnya. */
+    Client *c = user_data;
+    kabel_lepas(c);
+    if (soup_websocket_connection_get_state(c->conn) == SOUP_WEBSOCKET_STATE_OPEN)
+        soup_websocket_connection_close(c->conn, 4006, "kabel");
+}
+
+static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
+                          SoupWebsocketConnection *conn, gpointer user_data)
+{
+    App *app = user_data;
+    Client *c = app->client;
+    const char *tiket = g_uri_get_query(soup_server_message_get_uri(msg));
+    if (!client_allowed(app, msg) || !origin_ok(msg) || !c || !c->kabel || c->kabel_conn || !*c->tiket ||
+        !tiket || strlen(tiket) != 32 || !equal_time((const guint8 *) tiket, (const guint8 *) c->tiket, 32)) {
+        soup_websocket_connection_close(conn, 4003, "forbidden");
+        return;
+    }
+    memset(c->tiket, 0, sizeof c->tiket);
+    c->kabel_conn = g_object_ref(conn);
+    GSocket *sock = soup_server_message_get_socket(msg);
+    if (sock)
+        g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
+    soup_websocket_connection_set_max_incoming_payload_size(conn, 1024);
+    soup_websocket_connection_set_keepalive_interval(conn, 5);
+    g_signal_connect(conn, "message", G_CALLBACK(on_kabel_pesan), c);
+    g_signal_connect(conn, "closed", G_CALLBACK(on_kabel_tutup), c);
+    mulai_aliran(c);
+}
+
 static gboolean auth_expired(gpointer user_data)
 {
     Client *c = user_data;
@@ -1398,7 +1544,10 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
     c->auth_timeout = g_timeout_add_seconds(15, auth_expired, c);
 
     char *nonce = g_base64_encode(c->server_nonce, sizeof c->server_nonce);
-    char *challenge = g_strdup_printf("{\"type\":\"challenge\",\"v\":2,\"nonce\":\"%s\"}", nonce);
+    c->usb = lewat_usb(app, msg);
+    c->bisa_kabel = !app->no_cable && (c->usb || dari_mesin_ini(msg));
+    char *challenge = g_strdup_printf("{\"type\":\"challenge\",\"v\":2,\"nonce\":\"%s\"%s}", nonce,
+                                      c->bisa_kabel ? ",\"kabel\":true" : "");
     send_text_plain(c, challenge);
     g_free(challenge);
     g_free(nonce);
@@ -1407,7 +1556,10 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 gboolean server_start(App *app, GError **error)
 {
     app->server = soup_server_new("server-header", "Tsunagu-Pad", NULL);
+    /* Isi pesan sudah terenkripsi atau JPEG: memampatkannya hanya membuang tenaga. */
+    soup_server_remove_websocket_extension(app->server, SOUP_TYPE_WEBSOCKET_EXTENSION_DEFLATE);
     soup_server_add_websocket_handler(app->server, "/ws", NULL, NULL, ws_handler, app, NULL);
+    soup_server_add_websocket_handler(app->server, "/aliran", NULL, NULL, kabel_handler, app, NULL);
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
     izin_mulai(app);
     return soup_server_listen_all(app->server, app->port, 0, error);

@@ -3,6 +3,7 @@
  */
 #include <string.h>
 
+#include "kabel.h"
 #include "tsunagupad.h"
 #include "webrtc-lite.h"
 #ifdef G_OS_WIN32
@@ -50,7 +51,7 @@ static gboolean debug_enabled(void)
 static void session_clear(gpointer data)
 {
     Session *s = data;
-    gst_object_unref(s->webrtc);
+    gst_clear_object(&s->webrtc);
 }
 
 static Session *session_ref(Session *s)
@@ -845,10 +846,24 @@ static void feed_clear(void)
 
 #endif /* !G_OS_WIN32 */
 
+/* Jalur kabel: gambar dari pipeline diambil lewat appsink, tanpa encoder. */
+static gboolean kabel_mulai(App *app, GstElement *pipeline, GError **error)
+{
+    GstElement *sink = pipeline ? gst_bin_get_by_name(GST_BIN(pipeline), "kabel") : NULL;
+    app->kabel = kabel_new(sink, app->rx, app->ry, app->rw, app->rh, MAX(app->fps, 60),
+                           server_send_kabel, app, error);
+    if (sink)
+        gst_object_unref(sink);
+    if (app->kabel)
+        tsunagu_event("stream", "state", "playing", NULL);
+    return app->kabel != NULL;
+}
+
 gboolean share_start(App *app, GError **error)
 {
     share_stop(app);
     app->session++;
+    gboolean kabel = server_client_kabel(app);
     memset(&adapt, 0, sizeof adapt);
     app->kbps_now = encoder_can_retune(app->enc_name) ? MIN(app->kbps, KBPS_START) : app->kbps;
 
@@ -889,8 +904,9 @@ gboolean share_start(App *app, GError **error)
          * untuk encoder cadangan tanpa Direct3D. */
         src = g_strdup_printf("d3d11screencapturesrc name=capture monitor-handle=%" G_GUINT64_FORMAT
                               " show-cursor=%s%s ! capsfilter caps=\"video/x-raw(memory:D3D11Memory),"
-                              "framerate=%d/1; video/x-raw,framerate=%d/1\"",
-                              mon.handle, app->hide_cursor ? "false" : "true", crop, app->fps, app->fps);
+                              "framerate=%d/1; video/x-raw,framerate=%d/1\"%s",
+                              mon.handle, app->hide_cursor ? "false" : "true", crop, app->fps, app->fps,
+                              kabel ? " ! d3d11download" : "");
         g_free(crop);
     }
 #else
@@ -899,7 +915,10 @@ gboolean share_start(App *app, GError **error)
          * kedua sering diam, dan aliran yang berhenti membuat dekoder di iPad
          * menyusun ulang setiap kali gambar berubah lagi. vacompositor berdetak
          * pada laju tetap dan mengulang frame terakhir, seluruhnya di GPU. */
-        if (g_str_has_prefix(app->enc_name, "intel"))
+        if (kabel)          /* hanya frame yang berubah; tidak perlu laju tetap */
+            src = g_strdup("appsrc name=feed is-live=true format=time block=false "
+                           "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream");
+        else if (g_str_has_prefix(app->enc_name, "intel"))
             src = g_strdup_printf(
                 "appsrc name=feed is-live=true format=time block=false "
                 "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream ! "
@@ -919,7 +938,12 @@ gboolean share_start(App *app, GError **error)
         src = g_strdup_printf("videotestsrc is-live=true pattern=ball ! "
                               "video/x-raw,format=BGRx,width=%d,height=%d,framerate=%d/1",
                               app->rw, app->rh, app->fps);
-    else if (app->portal) {
+    else if (app->portal && kabel) {
+        /* Mutter mengirim frame hanya saat layar berubah, dan itu yang dicari. */
+        src = g_strdup_printf("pipewiresrc fd=%d path=%u do-timestamp=true always-copy=true ! "
+                              "video/x-raw,max-framerate=60/1",
+                              portal_pipewire_fd(app->portal), portal_node(app->portal));
+    } else if (app->portal) {
         /* Mutter hanya mengirim frame saat layar berubah. keepalive-time mengulang frame
          * terakhir supaya iPad yang baru tersambung tetap mendapat keyframe.
          * max-framerate dinegosiasikan ke mutter: layar 165 Hz tidak lagi menyalin 165
@@ -968,16 +992,22 @@ gboolean share_start(App *app, GError **error)
                 portal_pipewire_fd(app->portal), portal_node(app->portal), caps, app->fps);
         }
         g_free(caps);
+    } else if (kabel && kabel_x11_bisa()) {
+        return kabel_mulai(app, NULL, error);       /* layar X11 ditangkap langsung */
     } else
         src = g_strdup_printf("ximagesrc use-damage=false show-pointer=true "
                               "startx=%d starty=%d endx=%d endy=%d ! video/x-raw,framerate=%d/1",
                               app->rx, app->ry, app->rx + app->rw - 1, app->ry + app->rh - 1, app->fps);
 #endif /* G_OS_WIN32 */
-    char *enc = encoder_fragment(app->enc_name, app->out_w, app->out_h, app->fps,
-                                 app->kbps_now, app->kbps);
+    char *enc = kabel ? NULL : encoder_fragment(app->enc_name, app->out_w, app->out_h, app->fps,
+                                                app->kbps_now, app->kbps);
 
     /* queue leaky: kalau encoder sibuk, frame lama dibuang, bukan ditumpuk (anti-lag). */
-    char *desc = g_strdup_printf(
+    char *desc = kabel ? g_strdup_printf(
+        "%s ! identity name=cap silent=true ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
+        "videoconvertscale ! video/x-raw,format=BGRx,width=%d,height=%d ! "
+        "appsink name=kabel sync=false max-buffers=1 drop=true",
+        src, app->rw, app->rh) : g_strdup_printf(
         "%s ! identity name=cap silent=true ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! %s ! "
         "video/x-h264,profile=(string){ constrained-baseline, baseline },"
         "stream-format=byte-stream ! "
@@ -1031,13 +1061,17 @@ gboolean share_start(App *app, GError **error)
 
     }
 #endif
-    playout_delay_attach(app->pay);
-
     Session *s = g_atomic_rc_box_new0(Session);
     s->app = app;
     s->id = app->session;
-    s->webrtc = gst_object_ref(app->webrtc);
+    s->webrtc = app->webrtc ? gst_object_ref(app->webrtc) : NULL;
     current = s;
+    GstBus *bus = gst_element_get_bus(pipeline);
+    gst_bus_add_watch_full(bus, G_PRIORITY_DEFAULT, on_bus, session_ref(s), session_unref);
+    gst_object_unref(bus);
+    if (kabel)
+        goto jalankan;
+    playout_delay_attach(app->pay);
 
     GObject *ice = NULL;
     g_object_get(app->webrtc, "ice-agent", &ice, NULL);
@@ -1074,10 +1108,6 @@ gboolean share_start(App *app, GError **error)
                       session_unref);
     gst_object_unref(pad);
 
-    GstBus *bus = gst_element_get_bus(pipeline);
-    gst_bus_add_watch_full(bus, G_PRIORITY_DEFAULT, on_bus, session_ref(s), session_unref);
-    gst_object_unref(bus);
-
     /* Cadangan kalau caps berisi SPS/PPS tidak kunjung datang. */
     g_timeout_add_full(G_PRIORITY_DEFAULT, 2500, create_offer, session_ref(s), session_unref);
 
@@ -1098,9 +1128,14 @@ gboolean share_start(App *app, GError **error)
         idle_skip_attach(pipeline);
 #endif
 
+jalankan:
     if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
         share_stop(app);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Pipeline tidak bisa dijalankan");
+        return FALSE;
+    }
+    if (kabel && !kabel_mulai(app, pipeline, error)) {
+        share_stop(app);
         return FALSE;
     }
 #ifndef G_OS_WIN32
@@ -1117,7 +1152,8 @@ gboolean share_start(App *app, GError **error)
         }
         g_mutex_lock(&feed.lock);
         feed.cap = cap;
-        feed.keepalive = g_timeout_add(MAX(1000 / MAX(app->fps, 1), 4), feed_keepalive, NULL);
+        if (!kabel)
+            feed.keepalive = g_timeout_add(MAX(1000 / MAX(app->fps, 1), 4), feed_keepalive, NULL);
         g_mutex_unlock(&feed.lock);
 
         /* Monitor virtual baru dibuat Mutter setelah aliran dinegosiasikan,
@@ -1132,9 +1168,16 @@ gboolean share_start(App *app, GError **error)
 
 void share_stop(App *app)
 {
-    if (!app->pipeline)
+    if (!app->pipeline && !app->kabel)
         return;
     app->session++;
+    if (app->kabel) {
+        g_clear_pointer(&app->kabel, kabel_free);
+        if (!app->pipeline) {
+            tsunagu_event("stream", "state", "stopped", NULL);
+            return;
+        }
+    }
 
     if (app->stats_timer) {
         g_source_remove(app->stats_timer);
@@ -1146,7 +1189,8 @@ void share_stop(App *app)
     gst_object_unref(bus);
 
     if (current) {
-        g_signal_handlers_disconnect_by_data(app->webrtc, current);
+        if (app->webrtc)
+            g_signal_handlers_disconnect_by_data(app->webrtc, current);
         session_unref(current);
         current = NULL;
     }
@@ -1185,6 +1229,8 @@ void share_on_ice(App *app, int mline, const char *candidate)
 /* Minta keyframe baru (saat baru tersambung atau iPad melihat gambar rusak). */
 void share_keyframe(App *app)
 {
+    if (app->kabel)
+        kabel_segarkan(app->kabel);
     if (!app->pay)
         return;
     GstStructure *st = gst_structure_new("GstForceKeyUnit", "all-headers", G_TYPE_BOOLEAN, TRUE, NULL);
