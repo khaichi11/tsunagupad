@@ -142,6 +142,7 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw delete allow 5353/udp >/dev/null 2>&1 || true
     for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fe80::/10 fc00::/7; do
         ufw allow from "$net" to any port 8765 proto tcp comment 'Tsunagu-Pad halaman iPad' >/dev/null
+        ufw allow from "$net" to any port 8765 proto udp comment 'Tsunagu-Pad dicari HP' >/dev/null
         ufw allow from "$net" to any port 50000:50100 proto udp comment 'Tsunagu-Pad video WebRTC' >/dev/null
         ufw allow from "$net" to any port 7000,7001,7100 proto tcp comment 'Tsunagu-Pad AirPlay' >/dev/null
         ufw allow from "$net" to any port 6000,6001,7011 proto udp comment 'Tsunagu-Pad AirPlay' >/dev/null

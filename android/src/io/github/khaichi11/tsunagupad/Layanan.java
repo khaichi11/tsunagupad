@@ -202,7 +202,7 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
         lepasTautan();
         galat = null;
         laptop = l.nama;
-        pasang(new TautanJaringan(l, "hp", Laptop.namaHp(), Laptop.rahasia(this), this));
+        pasang(new TautanJaringan(this, l, "hp", Laptop.namaHp(), Laptop.rahasia(this), this));
     }
 
     private void pasang(Tautan t) {

@@ -32,6 +32,7 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
     sudo ufw delete allow 5353/udp >/dev/null 2>&1 || true
     for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fe80::/10 fc00::/7; do
         sudo ufw delete allow from "$net" to any port 8765 proto tcp >/dev/null 2>&1 || true
+        sudo ufw delete allow from "$net" to any port 8765 proto udp >/dev/null 2>&1 || true
         sudo ufw delete allow from "$net" to any port 50000:50100 proto udp >/dev/null 2>&1 || true
         sudo ufw delete allow from "$net" to any port 7000,7001,7100 proto tcp >/dev/null 2>&1 || true
         sudo ufw delete allow from "$net" to any port 6000,6001,7011 proto udp >/dev/null 2>&1 || true

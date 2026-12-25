@@ -101,7 +101,7 @@ async function setujui() {
   }, 60000);
   return tampil() ? ditekan.trim() || 'tanpa jendela' : null;
 }
-const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.2&p=${port}&n=Laptop&k=${kode()}'`);
+const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.99,10.0.2.2&p=${port}&n=Laptop&k=${kode()}'`);
 
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));

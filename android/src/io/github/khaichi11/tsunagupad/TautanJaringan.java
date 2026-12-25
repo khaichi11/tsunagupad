@@ -4,6 +4,10 @@
  */
 package io.github.khaichi11.tsunagupad;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.util.Base64;
 
 import org.json.JSONException;
@@ -14,26 +18,31 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.DatagramSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 
 final class TautanJaringan extends Tautan {
     private static final int MAKS = 8 << 20;
 
+    private final Context konteks;
     private final Laptop laptop;
     private final String mode, nama;
     private final byte[] rahasia;
+    private volatile Hubung hubung;
     private volatile Socket soket;
     private OutputStream keluar;
     private Kanal kanal;
     private byte[] isi = new byte[65536];
 
     /** mode: "hp" untuk menampilkan layar, "berkas" hanya mengirim berkas. */
-    TautanJaringan(Laptop laptop, String mode, String nama, byte[] rahasia, Pendengar p) {
+    TautanJaringan(Context c, Laptop laptop, String mode, String nama, byte[] rahasia, Pendengar p) {
         super(p);
+        konteks = c;
         this.laptop = laptop;
         this.mode = mode;
         this.nama = nama;
@@ -50,26 +59,42 @@ final class TautanJaringan extends Tautan {
         new Thread(this::jalan, "jaringan").start();
     }
 
-    private Socket hubungi() throws IOException {
-        IOException galat = null;
-        for (String h : laptop.alamat) {
-            if (!hidup)
-                throw new IOException("batal");
-            Socket s = new Socket();
-            try {
-                /* Penyangga kecil: jalur yang lambat harus terasa di antrean gambar,
-                 * bukan menumpuk diam-diam di dalam kernel. */
-                s.setSendBufferSize(128 * 1024);
-                s.setTcpNoDelay(true);
-                s.connect(new InetSocketAddress(h, laptop.port), 2500);
-                laptop.utamakan(h);
-                return s;
-            } catch (IOException | RuntimeException e) {
-                s.close();
-                galat = new IOException(e);
-            }
+    /** Jaringan bawaan HP (null), dan Wi-Fi atau kabel jaringan yang bukan bawaannya: tanpa ini
+     *  hotspot laptop yang tidak punya internet dilewati, karena HP memilih data seluler. */
+    private List<Hubung.Jalur> jalur() {
+        List<Hubung.Jalur> l = new ArrayList<>();
+        l.add(null);
+        ConnectivityManager m = konteks.getSystemService(ConnectivityManager.class);
+        Network utama = m.getActiveNetwork();
+        for (Network n : m.getAllNetworks()) {
+            NetworkCapabilities k = m.getNetworkCapabilities(n);
+            if (n.equals(utama) || k == null || k.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && !k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                continue;
+            l.add(new Hubung.Jalur() {
+                @Override
+                public void ikat(Socket s) throws IOException {
+                    n.bindSocket(s);
+                }
+
+                @Override
+                public void ikat(DatagramSocket s) throws IOException {
+                    n.bindSocket(s);
+                }
+            });
         }
-        throw galat != null ? galat : new IOException("alamat");
+        return l;
+    }
+
+    private Socket hubungi() throws IOException {
+        Hubung h = new Hubung(laptop.kode, laptop.port, jalur());
+        hubung = h;
+        if (!hidup)
+            throw new IOException("batal");
+        Socket s = h.ke(laptop.semuaAlamat());
+        laptop.utamakan(s.getInetAddress().getHostAddress());
+        return s;
     }
 
     private void jalan() {
@@ -281,6 +306,9 @@ final class TautanJaringan extends Tautan {
 
     @Override
     void tutupJalur() {
+        Hubung h = hubung;
+        if (h != null)
+            h.batal();
         Socket s = soket;
         if (s == null)
             return;

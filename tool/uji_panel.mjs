@@ -126,7 +126,13 @@ try {
   js('t._stopDaemon();');
   harap('berhenti', await sampai('!t.checked && !t._infoItem.visible'));
   const baris = fs.readFileSync(log, 'utf8').split('\n');
-  const galat = baris.flatMap((b, i) => (/JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) ? [i] : []));
+  /* Jejak panggilan ditulis sesudah pesannya. Di GNOME 46 pipa keluaran program selalu
+   * memunculkan peringatan nama pustaka lama dari GJS sendiri; itu bukan galat. */
+  let pesan = '';
+  const galat = baris.flatMap((b, i) => {
+    if (/\*\*:|JS ERROR|-Message:/.test(b)) pesan = b;
+    return /JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) && !pesan.includes('platform-specific library') ? [i] : [];
+  });
   harap('tidak ada galat JavaScript', galat.length === 0);
   if (galat.length) console.log(baris.slice(Math.max(0, galat[0] - 12), galat[0] + 12).join('\n'));
   harap('argumen program', fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').includes('receive --name Tsunagu-Pad Ubuntu'));

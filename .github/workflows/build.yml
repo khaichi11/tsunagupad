@@ -144,6 +144,8 @@ jobs:
       - name: Uji HP lewat Wi-Fi (gambar, kontrol, berkas, izin)
         if: runner.arch == 'X64'
         run: dbus-run-session -- node tool/uji_hp.mjs "$PWD/build/tsunagupad"
+      - name: Uji HP menemukan laptop yang alamatnya berubah
+        run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"
       - name: Uji HP lewat kabel USB (libusb tiruan)
         if: runner.arch == 'X64'
         run: |
@@ -294,6 +296,11 @@ jobs:
         shell: pwsh
         run: |
           node tool/uji_hp.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Uji HP menemukan laptop yang alamatnya berubah
+        shell: pwsh
+        run: |
+          node tool/uji_cari.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji panel di samping jam
         shell: pwsh

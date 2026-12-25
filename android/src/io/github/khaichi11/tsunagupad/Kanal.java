@@ -46,7 +46,7 @@ final class Kanal {
         return m;
     }
 
-    private static byte[] turunan(byte[] kunci, String label, byte[] sn, byte[] cn) throws GeneralSecurityException {
+    static byte[] turunan(byte[] kunci, String label, byte[] sn, byte[] cn) throws GeneralSecurityException {
         Mac m = mac(kunci);
         m.update(label.getBytes(StandardCharsets.UTF_8));
         m.update((byte) 0);

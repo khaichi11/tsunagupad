@@ -69,7 +69,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
             return;
         }
         teks.setText(getString(R.string.menyambung, l.nama));
-        sendiri = new TautanJaringan(l, "berkas", Laptop.namaHp(), Laptop.rahasia(this), this);
+        sendiri = new TautanJaringan(this, l, "berkas", Laptop.namaHp(), Laptop.rahasia(this), this);
         berkas = new Berkas(this, sendiri, n -> { });
         sendiri.mulai();
     }

@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "berkas.h"
+#include "cari.h"
 #include "crypto.h"
 #include "hp.h"
 #include "kabel.h"
@@ -1727,6 +1728,8 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
     g_free(nonce);
 }
 
+static Cari *pencari;
+
 gboolean server_start(App *app, GError **error)
 {
     penerima_berkas = g_ptr_array_new();
@@ -1738,16 +1741,17 @@ gboolean server_start(App *app, GError **error)
     soup_server_add_websocket_handler(app->server, "/lihat", NULL, NULL, lihat_handler, app, NULL);
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
     izin_mulai(app);
-    if (soup_server_listen_all(app->server, app->port, 0, error))
-        return TRUE;
+    gboolean ok = soup_server_listen_all(app->server, app->port, 0, error);
     /* Mode terima boleh berdampingan dengan mode berbagi yang dinyalakan dari terminal. */
-    for (guint i = 0; app->hp && i < 4; i++)
+    for (guint i = 0; !ok && app->hp && i < 4; i++)
         if (soup_server_listen_all(app->server, app->port + 10 + i, 0, NULL)) {
             app->port += 10 + i;
             g_clear_error(error);
-            return TRUE;
+            ok = TRUE;
         }
-    return FALSE;
+    if (ok)
+        pencari = cari_new(app);
+    return ok;
 }
 
 void server_stop(App *app)
@@ -1761,5 +1765,6 @@ void server_stop(App *app)
     }
     soup_server_disconnect(app->server);
     g_clear_object(&app->server);
+    g_clear_pointer(&pencari, cari_free);
     izin_berhenti();
 }

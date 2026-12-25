@@ -14,9 +14,12 @@ import java.util.Arrays;
 import java.util.List;
 
 final class Laptop {
+    private static final int MAKS = 8;
+
     final String nama, kode;
     final int port;
-    final List<String> alamat;
+    private final List<String> alamat;
+    private SharedPreferences simpanan;
 
     private Laptop(String nama, List<String> alamat, int port, String kode) {
         this.nama = nama;
@@ -40,19 +43,27 @@ final class Laptop {
             return null;
         List<String> a = new ArrayList<>();
         for (String x : h.split(","))
-            if (x.matches("[0-9A-Za-z.:-]{3,64}") && a.size() < 8)
+            if (x.matches("[0-9A-Za-z.:-]{3,64}") && a.size() < MAKS)
                 a.add(x);
         if (a.isEmpty())
             return null;
         return new Laptop(n == null || n.trim().isEmpty() ? "laptop" : n.trim(), a, p, k);
     }
 
-    /** Alamat yang berhasil dicoba lebih dulu lain kali. */
+    synchronized List<String> semuaAlamat() {
+        return new ArrayList<>(alamat);
+    }
+
+    /** Alamat yang berhasil dicoba lebih dulu lain kali, juga yang baru ditemukan. */
     synchronized void utamakan(String h) {
-        if (!alamat.isEmpty() && !alamat.get(0).equals(h)) {
-            alamat.remove(h);
-            alamat.add(0, h);
-        }
+        if (h == null || !alamat.isEmpty() && alamat.get(0).equals(h))
+            return;
+        alamat.remove(h);
+        alamat.add(0, h);
+        if (alamat.size() > MAKS)
+            alamat.remove(alamat.size() - 1);
+        if (simpanan != null)
+            simpanan.edit().putString("alamat", String.join(",", alamat)).apply();
     }
 
     private static SharedPreferences simpanan(Context c) {
@@ -60,7 +71,8 @@ final class Laptop {
     }
 
     synchronized void simpan(Context c) {
-        simpanan(c).edit().putString("nama", nama).putString("kode", kode).putInt("port", port)
+        simpanan = simpanan(c);
+        simpanan.edit().putString("nama", nama).putString("kode", kode).putInt("port", port)
                 .putString("alamat", String.join(",", alamat)).apply();
     }
 
@@ -69,8 +81,10 @@ final class Laptop {
         String kode = s.getString("kode", null), a = s.getString("alamat", "");
         if (kode == null || a.isEmpty())
             return null;
-        return new Laptop(s.getString("nama", "laptop"), new ArrayList<>(Arrays.asList(a.split(","))),
+        Laptop l = new Laptop(s.getString("nama", "laptop"), new ArrayList<>(Arrays.asList(a.split(","))),
                 s.getInt("port", 8765), kode);
+        l.simpanan = s;
+        return l;
     }
 
     /** Rahasia HP ini: laptop hanya menerima perangkat yang pernah diizinkan di layarnya. */
