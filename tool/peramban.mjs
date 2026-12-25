@@ -70,7 +70,11 @@ export async function halamanTerbuka(port, teks, ms = 20000) {
   for (const batas = Date.now() + ms; Date.now() < batas; await tunggu(150)) {
     const daftar = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => []);
     const t = daftar.find((x) => x.type === 'page' && x.url.includes(teks));
-    if (t) return kendali(port, t);
+    if (!t) continue;
+    /* Alamatnya sudah terlihat sebelum skrip halamannya dijalankan. */
+    const h = await kendali(port, t);
+    await h.sampai(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(teks)})`, ms);
+    return h;
   }
   return null;
 }
