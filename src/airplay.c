@@ -1,0 +1,232 @@
+/* iPad -> komputer lewat AirPlay: menjalankan UxPlay (open source, GPL) sebagai anak
+ * proses dan menyalakannya lagi bila berhenti sendiri. Keluarannya diteruskan apa
+ * adanya karena panel membaca keadaan sambungan dari situ. Port tetap (-p) supaya
+ * mudah dibuka di firewall. SPDX-License-Identifier: MIT
+ */
+#include <gio/gio.h>
+#include <stdio.h>
+#include <string.h>
+#ifndef G_OS_WIN32
+#include <signal.h>
+#include <sys/prctl.h>
+#else
+#include "win/win.h"
+#endif
+
+#include "airplay.h"
+#include "tsunagupad.h"
+
+#define ULANG_MAKS 30           /* detik */
+
+struct _Airplay {
+    GPtrArray *args;
+    gint64 mulai;
+    guint gagal, ulang;
+    gboolean jalan;
+#ifndef G_OS_WIN32
+    GSubprocess *proses;
+    GDataInputStream *baris;
+    GCancellable *batal;
+    char *akhir;                /* baris terakhir, untuk menjelaskan kegagalan */
+#endif
+};
+
+static void mulai(Airplay *a);
+
+static gboolean mulai_lagi(gpointer data)
+{
+    Airplay *a = data;
+    a->ulang = 0;
+    mulai(a);
+    return G_SOURCE_REMOVE;
+}
+
+/* UxPlay berhenti sendiri (atau gagal dimulai): dicoba lagi, makin lama makin jarang. */
+static void berhenti(Airplay *a, const char *sebab)
+{
+    a->jalan = FALSE;
+    if (g_get_monotonic_time() - a->mulai > 20 * G_USEC_PER_SEC)
+        a->gagal = 0;
+    a->gagal++;
+    if (a->gagal == 3) {
+        char *m = g_strdup_printf("Penerima AirPlay berhenti terus%s%s", sebab && *sebab ? ": " : ".", sebab ? sebab : "");
+        tsunagu_event("warning", "message", m, NULL);
+        g_free(m);
+    }
+    a->ulang = g_timeout_add_seconds(MIN(ULANG_MAKS, 1u << MIN(a->gagal, 5)), mulai_lagi, a);
+}
+
+#ifndef G_OS_WIN32
+
+static void baca(Airplay *a);
+
+static void selesai(GObject *o, GAsyncResult *r, gpointer data)
+{
+    GError *e = NULL;
+    if (!g_subprocess_wait_finish(G_SUBPROCESS(o), r, &e) && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_error_free(e);
+        return;
+    }
+    g_clear_error(&e);
+    Airplay *a = data;
+    g_clear_object(&a->proses);
+    berhenti(a, a->akhir);
+}
+
+static void sebaris(GObject *o, GAsyncResult *r, gpointer data)
+{
+    GError *e = NULL;
+    char *t = g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(o), r, NULL, &e);
+    if (!t) {
+        g_clear_error(&e);
+        return;                 /* habis atau dibatalkan */
+    }
+    Airplay *a = data;
+    fprintf(stdout, "%s\n", t);
+    fflush(stdout);
+    if (*t) {
+        g_free(a->akhir);
+        a->akhir = t;
+    } else {
+        g_free(t);
+    }
+    baca(a);
+}
+
+static void baca(Airplay *a)
+{
+    g_data_input_stream_read_line_async(a->baris, G_PRIORITY_DEFAULT, a->batal, sebaris, a);
+}
+
+static void anak(gpointer data)
+{
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+}
+
+static void mulai(Airplay *a)
+{
+    a->mulai = g_get_monotonic_time();
+    GError *e = NULL;
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
+    g_subprocess_launcher_set_child_setup(l, anak, NULL, NULL);
+    a->proses = g_subprocess_launcher_spawnv(l, (const char *const *) a->args->pdata, &e);
+    g_object_unref(l);
+    if (!a->proses) {
+        berhenti(a, e->message);
+        g_error_free(e);
+        return;
+    }
+    a->jalan = TRUE;
+    g_clear_object(&a->baris);
+    a->baris = g_data_input_stream_new(g_subprocess_get_stdout_pipe(a->proses));
+    baca(a);
+    g_subprocess_wait_async(a->proses, a->batal, selesai, a);
+}
+
+static void henti(Airplay *a)
+{
+    g_cancellable_cancel(a->batal);
+    if (a->proses) {
+        g_subprocess_send_signal(a->proses, SIGTERM);
+        for (int i = 0; i < 30 && g_subprocess_get_identifier(a->proses); i++) {
+            g_main_context_iteration(NULL, FALSE);
+            g_usleep(100 * 1000);
+        }
+        if (g_subprocess_get_identifier(a->proses))
+            g_subprocess_force_exit(a->proses);
+    }
+    /* Panggilan yang dibatalkan harus selesai sebelum datanya dibebaskan. */
+    while (g_main_context_iteration(NULL, FALSE))
+        ;
+    g_clear_object(&a->proses);
+    g_clear_object(&a->baris);
+    g_object_unref(a->batal);
+    g_free(a->akhir);
+}
+
+#else
+
+static void selesai(int kode, gpointer data)
+{
+    char *t = g_strdup_printf("kode %d", kode);
+    berhenti(data, t);
+    g_free(t);
+}
+
+static void mulai(Airplay *a)
+{
+    a->mulai = g_get_monotonic_time();
+    GError *e = NULL;
+    a->jalan = win_uxplay_mulai((const char *const *) a->args->pdata, selesai, a, &e);
+    if (!a->jalan) {
+        berhenti(a, e->message);
+        g_error_free(e);
+    }
+}
+
+static void henti(Airplay *a)
+{
+    if (a->jalan)
+        win_uxplay_henti();
+}
+
+#endif
+
+static void tambah(GPtrArray *p, const char *satu, ...)
+{
+    va_list ap;
+    va_start(ap, satu);
+    for (const char *s = satu; s; s = va_arg(ap, const char *))
+        g_ptr_array_add(p, g_strdup(s));
+    va_end(ap);
+}
+
+Airplay *airplay_new(const char *uxplay, const AirplayOpsi *o)
+{
+    Airplay *a = g_new0(Airplay, 1);
+    a->args = g_ptr_array_new_with_free_func(g_free);
+#ifndef G_OS_WIN32
+    a->batal = g_cancellable_new();
+    /* UxPlay menahan log bila keluarannya pipe; stdbuf membuatnya per baris. */
+    char *stdbuf = g_find_program_in_path("stdbuf");
+    if (stdbuf)
+        tambah(a->args, stdbuf, "-oL", "-eL", NULL);
+    g_free(stdbuf);
+#endif
+    char fps[16];
+    g_snprintf(fps, sizeof fps, "%d", CLAMP(o->fps, 10, 60));
+    /* -reset 0 dan -nc: iPad kadang menghentikan paket sebentar saat layar dikunci atau
+     * pindah aplikasi. Jeda itu bukan tanda sesi mati, dan jendelanya tetap ada supaya
+     * sambungan berikutnya langsung terlihat. */
+    tambah(a->args, uxplay, "-n", o->nama, "-nh", "-p", "-fps", fps, "-vsync", "no", "-nohold", "-reset", "0", "-nc", NULL);
+#ifdef G_OS_WIN32
+    /* Direct3D 11: dekoder perangkat keras dan jendela biasa yang bisa dijadikan
+     * layar penuh (juga dengan Alt+Enter). */
+    tambah(a->args, "-vs", "d3d11videosink", NULL);
+#else
+    /* Di X11, XVideo memberi jendela terkelola GNOME yang lebih andal daripada
+     * overlay OpenGL/VAAPI. Decoder software juga menghindari driver Intel
+     * yang kadang berhasil menerima stream tetapi gagal mempresentasikan frame. */
+    tambah(a->args, "-avdec", "-vs", "xvimagesink", NULL);
+#endif
+    if (o->penuh)
+        tambah(a->args, "-fs", NULL);
+    if (o->pin)
+        tambah(a->args, "-pin", NULL);
+    if (o->tanpa_suara)
+        tambah(a->args, "-a", NULL);
+    g_ptr_array_add(a->args, NULL);
+    mulai(a);
+    return a;
+}
+
+void airplay_free(Airplay *a)
+{
+    if (!a)
+        return;
+    if (a->ulang)
+        g_source_remove(a->ulang);
+    henti(a);
+    g_ptr_array_unref(a->args);
+    g_free(a);
+}

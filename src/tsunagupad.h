@@ -19,6 +19,8 @@ typedef struct _Portal Portal;
 typedef struct _Virtmon Virtmon;
 typedef struct _Pwcap Pwcap;
 typedef struct _Vdisp Vdisp;        /* Windows: layar kedua lewat driver layar virtual */
+typedef struct _Hp Hp;              /* layar HP di komputer ini, lihat hp.h */
+typedef struct _Localsend Localsend;    /* berkas lewat protokol LocalSend, lihat localsend.h */
 
 /* Satu pembaruan dari aliran monitor virtual: bisa berisi gambar layar, data
  * kursor, atau keduanya. Penunjuk di dalamnya hanya berlaku selama callback. */
@@ -50,6 +52,7 @@ typedef struct {
     gboolean pick_screen;       /* lupakan pilihan layar yang tersimpan, tanya lagi */
     gboolean test_source;
     gboolean no_cable;          /* --no-cable: kabel USB-C diperlakukan seperti jaringan biasa */
+    const char *nama_airplay;   /* nama di Screen Mirroring iPad, untuk halaman pemasangan */
     char *web_dir;
     char *token;
 #ifdef G_OS_WIN32
@@ -77,11 +80,18 @@ typedef struct {
     int kbps_now;               /* bitrate encoder saat ini (adaptif) */
     guint stats_timer;
     Input *input;
+    Hp *hp;                     /* terisi di mode terima (HP/iPad/Jetson -> komputer) */
+    Localsend *localsend;
 } App;
 
 /* main.c: kirim event satu baris JSON ke stdout untuk extension panel.
  * Argumen berupa pasangan kunci/nilai string, diakhiri NULL. */
 void tsunagu_event(const char *event, ...) G_GNUC_NULL_TERMINATED;
+
+/* main.c: teks dari HP atau iPad ke papan klip komputer ini. */
+void tsunagu_klip(const char *teks);
+/* main.c: alamat IPv4 komputer ini di semua jaringan (char *). */
+GPtrArray *tsunagu_alamat(void);
 
 /* server.c */
 gboolean server_start(App *app, GError **error);
@@ -90,6 +100,11 @@ void server_send(App *app, JsonBuilder *b);     /* kirim ke klien aktif */
 const char *server_client_addr(App *app);
 gboolean server_client_kabel(App *app);        /* klien aktif memakai jalur kabel */
 void server_send_kabel(GBytes *pesan, gpointer app);
+void server_client_kirim(Client *c, const guint8 *d, gsize n);     /* pesan biner terenkripsi */
+void server_client_tolak(Client *c, const char *message);
+gboolean server_kirim_berkas(App *app, const char *path, GError **error);
+gboolean server_alamat_lokal(GSocketAddress *sa);
+void server_minta_kiriman(const char *id, const char *dari, const char *isi);  /* tanyakan ke pengguna */
 
 /* share.c */
 gboolean share_start(App *app, GError **error);

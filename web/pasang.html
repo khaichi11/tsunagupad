@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-host="Ubuntu" data-laptop="@LAPTOP@" data-airplay="@AIRPLAY@">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<title>Tsunagu-Pad</title>
+</head>
+<body class="halaman">
+<div class="card">
+  <div class="brand">
+    <div><strong>Tsunagu-Pad</strong><span id="laptop"></span></div>
+    <button id="btn-lang"></button>
+  </div>
+  <p id="status" role="status"></p>
+  <div id="android" hidden>
+    <a id="unduh" class="tombol" data-i18n="unduh" href="https://github.com/khaichi11/tsunagupad/releases/latest"></a>
+    <a id="buka" class="tombol kedua" data-i18n="buka" href="#"></a>
+    <p class="hint" data-i18n="cara"></p>
+    <p class="hint"><a id="unduh-kontrol" data-i18n="kontrol" href="tsunagupad-kontrol.apk" hidden></a></p>
+    <p class="hint"><a data-i18n="ditolak" href="https://github.com/khaichi11/tsunagupad#hp"></a></p>
+  </div>
+  <div id="berkas">
+    <button id="kirim" class="tombol" data-i18n="kirim"></button>
+    <input id="pilih" type="file" multiple hidden>
+    <ul id="daftar" class="daftar-berkas"></ul>
+  </div>
+  <p id="cermin" class="hint" data-i18n="cermin" hidden></p>
+</div>
+<script src="secure.js"></script>
+<script src="berkas.js"></script>
+<script src="pasang.js"></script>
+</body>
+</html>

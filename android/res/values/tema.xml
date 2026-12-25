@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="latar">#0b1220</color>
+    <color name="aksen">#5ec8f8</color>
+    <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/aksen</item>
+        <item name="android:windowBackground">@color/latar</item>
+        <item name="android:statusBarColor">@color/latar</item>
+        <item name="android:navigationBarColor">@color/latar</item>
+    </style>
+    <style name="Tema.Jendela" parent="@android:style/Theme.Material.Dialog.NoActionBar.MinWidth">
+        <item name="android:colorAccent">@color/aksen</item>
+    </style>
+</resources>

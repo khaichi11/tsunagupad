@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Laptop di jaringan lokal disambung tanpa TLS; isinya dienkripsi sendiri
+     dengan kode dari QR (lihat Kanal.java dan src/crypto.c). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

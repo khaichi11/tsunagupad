@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tsunagu-Pad untuk Android. Hanya memakai API resmi: MediaProjection untuk
+     menangkap layar (selalu lewat jendela izin Android), USB accessory untuk
+     kabel, dan layanan aksesibilitas untuk kontrol tanpa kabel. Bagian di antara
+     <kontrol> hanya ada di varian tsunagupad-kontrol.apk: Google Play Protect
+     menolak pemasangan manual aplikasi yang memakai aksesibilitas di sebagian
+     negara, sedangkan lewat kabel USB bagian itu tidak diperlukan.
+     SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.khaichi11.tsunagupad">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ikon"
+        android:label="@string/nama"
+        android:networkSecurityConfig="@xml/jaringan"
+        android:supportsRtl="true"
+        android:theme="@style/Tema">
+
+        <activity
+            android:name=".Utama"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Kabel USB ditancapkan ke laptop yang menjalankan Tsunagu-Pad. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED"
+                android:resource="@xml/aksesori" />
+            <!-- Tautan dari halaman yang dibuka lewat QR di laptop. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tsunagupad" />
+            </intent-filter>
+        </activity>
+
+        <!-- Menu Bagikan: kirim foto dan berkas ke laptop. -->
+        <activity
+            android:name=".Kirim"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/kirim_ke_laptop"
+            android:taskAffinity=""
+            android:theme="@style/Tema.Jendela">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".Layanan"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|connectedDevice" />
+
+        <!-- kontrol -->
+        <service
+            android:name=".Kontrol"
+            android:exported="true"
+            android:label="@string/kontrol_nama"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/aksesibilitas" />
+        </service>
+        <!-- /kontrol -->
+    </application>
+</manifest>

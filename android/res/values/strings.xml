@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nama" translatable="false">Tsunagu-Pad</string>
+    <string name="kirim_ke_laptop">Send to laptop</string>
+    <string name="kontrol_nama" translatable="false">Tsunagu-Pad</string>
+    <string name="kontrol_isi">Lets your laptop tap, swipe, and type on this phone while its screen is shown there over Wi-Fi. Only used while connected to a laptop you paired. Nothing on the screen is stored or sent elsewhere.</string>
+    <string name="kanal">Screen on laptop</string>
+    <string name="notif_layar">This screen is shown on %s</string>
+    <string name="notif_sambung">Connected to %s</string>
+    <string name="berhenti">Stop</string>
+    <string name="mulai">Show this screen on the laptop</string>
+    <string name="sambung_lagi">Connect to %s</string>
+    <string name="belum">Turn on Tsunagu-Pad on the laptop (phone/iPad to laptop mode), then plug in the USB cable or scan its QR code with the camera.</string>
+    <string name="menyambung">Connecting to %s…</string>
+    <string name="tunggu_izin">Allow this phone in the window that appears on the laptop.</string>
+    <string name="tersambung">Connected to %s</string>
+    <string name="tampil">This screen is shown on %s</string>
+    <string name="kontrol_ket">Over USB, control works right away. Over Wi-Fi, turn on Tsunagu-Pad under Accessibility first.</string>
+    <string name="kontrol_aktif">Control over Wi-Fi is on</string>
+    <string name="buka_setelan">Open Accessibility settings</string>
+    <string name="gagal_sambung">Could not connect to the laptop. Make sure both are on the same Wi-Fi or hotspot.</string>
+    <string name="ditolak">The laptop did not accept this connection. Scan the QR code again.</string>
+    <string name="putus">Disconnected.</string>
+    <string name="kirim_belum">Not connected to a laptop yet. Plug in the USB cable or open Tsunagu-Pad first.</string>
+    <string name="kirim_jalan">Sending %1$s (%2$d of %3$d)…</string>
+    <string name="kirim_selesai">Sent. The files are in the laptop\'s Downloads folder.</string>
+    <string name="kirim_gagal">Could not send %s.</string>
+    <string name="klip_terkirim">Text copied to the laptop\'s clipboard.</string>
+    <string name="tutup">Close</string>
+    <string name="diterima">Received from the laptop: %s</string>
+</resources>

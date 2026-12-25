@@ -584,7 +584,7 @@ static gpointer kabel_utas(gpointer data)
             break;
 
         gint64 kini = terakhir = g_get_monotonic_time();
-        int n = 0, stride = 0;
+        int n = 0;
         if (k->sink) {
             GstSample *s = gst_app_sink_try_pull_sample(GST_APP_SINK(k->sink),
                                                         (ada_kasar(k) || semua ? 40 : 100) * GST_MSECOND);
@@ -609,6 +609,7 @@ static gpointer kabel_utas(gpointer data)
         }
 #ifndef G_OS_WIN32
         else {
+            int stride = 0;
             const guint8 *px = x11_ambil(k, &stride);
             if (!px) {
                 g_usleep(50 * 1000);

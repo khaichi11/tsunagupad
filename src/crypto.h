@@ -25,6 +25,7 @@ void chacha20_xor(const guint8 key[32], const guint8 nonce[12], guint32 counter,
 void channel_proof(const char *token, const guint8 sn[NONCE_LEN], const guint8 cn[NONCE_LEN],
                    guint8 out[32]);
 void channel_init(Channel *c, const char *token, const guint8 sn[NONCE_LEN], const guint8 cn[NONCE_LEN]);
-GBytes *channel_seal(Channel *c, const char *text, gsize len);
-/* Mengembalikan teks JSON (diakhiri NUL) atau NULL bila bingkainya palsu atau tidak berurutan. */
-char *channel_open(Channel *c, const guint8 *frame, gsize len);
+GBytes *channel_seal(Channel *c, const void *isi, gsize len);
+/* Isi pesan (ditambah NUL di ujung, tidak dihitung di n), atau NULL bila bingkainya palsu
+ * atau tidak berurutan. */
+guint8 *channel_open(Channel *c, const guint8 *frame, gsize len, gsize *n);

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Files (Nautilus): klik kanan berkas > Skrip > Tsunagu-Pad. Berkasnya ditawarkan ke
+# iPad atau HP yang sedang tersambung.
+# SPDX-License-Identifier: MIT
+program=$(command -v tsunagupad || echo "$HOME/.local/bin/tsunagupad")
+pesan=$("$program" send "$@" 2>&1) || notify-send -a Tsunagu-Pad -i video-display-symbolic Tsunagu-Pad "$pesan"

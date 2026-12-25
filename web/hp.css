@@ -1,0 +1,25 @@
+/* Tsunagu-Pad, jendela layar HP di laptop. SPDX-License-Identifier: MIT */
+:root { color-scheme: dark; --redup: rgba(235, 235, 245, .6); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+body { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
+#bidang { flex: 1; min-height: 0; position: relative; outline: none; touch-action: none; }
+#layar { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#pesan { position: absolute; inset: 0; margin: auto; height: max-content; padding: 0 24px; text-align: center; color: var(--redup); font-size: 16px; }
+#bilah { flex: none; height: 44px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; background: #111; }
+#bilah button { width: 52px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: inherit; cursor: pointer; }
+#bilah button:hover { background: rgba(255, 255, 255, .1); }
+#bilah button:active { background: rgba(255, 255, 255, .2); }
+#bilah svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+#ket { flex: 1; overflow: hidden; color: var(--redup); font-size: 12px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#ket:empty { flex: none; width: 1px; height: 20px; margin: 0 6px; background: rgba(255, 255, 255, .15); }
+:fullscreen #bilah { position: fixed; inset: auto 0 0; opacity: 0; transition: opacity .15s; }
+:fullscreen #bilah:hover { opacity: 1; }
+.tarik #bidang::after { content: ""; position: absolute; inset: 8px; border: 2px dashed #0a84ff; border-radius: 16px; background: rgba(10, 132, 255, .12); }
+#daftar { position: fixed; right: 12px; bottom: 56px; width: min(300px, calc(100vw - 24px)); max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+#daftar li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin-top: 6px; padding: 9px 12px; border-radius: 12px; background: rgba(44, 44, 46, .95); }
+.berkas-nama { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.berkas-ket { color: var(--redup); font-variant-numeric: tabular-nums; }
+[data-keadaan=gagal] .berkas-ket { grid-column: 1 / -1; color: #ff9f8f; }
+#daftar progress { grid-column: 1 / -1; width: 100%; height: 3px; accent-color: #0a84ff; }

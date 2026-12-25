@@ -28,8 +28,11 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
+#include "berkas.h"
 #include "crypto.h"
+#include "hp.h"
 #include "kabel.h"
+#include "localsend.h"
 #include "tsunagupad.h"
 
 /* Percobaan kode akses yang salah: setelah AUTH_MAX_FAILS dalam AUTH_WINDOW
@@ -39,6 +42,8 @@
 #define AUTH_LOCK      60
 /* SDP jawaban Safari sekitar 3-6 KB; batas ini jauh di atasnya. */
 #define MAX_MESSAGE    (256 * 1024)
+/* Gambar utuh dari layar HP bisa lebih besar; baru berlaku sesudah HP-nya dikenal. */
+#define MAX_MESSAGE_HP (8 * 1024 * 1024)
 
 struct _Client {
     App *app;
@@ -64,6 +69,10 @@ struct _Client {
     gboolean kabel;          /* halaman memilih jalur kabel */
     char tiket[33];          /* sekali pakai, untuk membuka /aliran */
     SoupWebsocketConnection *kabel_conn;
+    gboolean hp;             /* aplikasi Android yang menampilkan layarnya di sini */
+    gboolean hanya_berkas;   /* halaman atau menu Bagikan yang hanya memindahkan berkas */
+    gboolean masuk;          /* kode dan izinnya sudah beres */
+    Berkas *berkas;
     guint8 server_nonce[NONCE_LEN];
     guint8 client_nonce[NONCE_LEN];
     Channel channel;
@@ -104,6 +113,7 @@ static const char *content_type(const char *path)
         { ".webmanifest", "application/manifest+json" },
         { ".svg", "image/svg+xml" },
         { ".png", "image/png" },
+        { ".apk", "application/vnd.android.package-archive" },
     };
     for (guint i = 0; i < G_N_ELEMENTS(types); i++)
         if (g_str_has_suffix(path, types[i].ext))
@@ -116,7 +126,7 @@ static const char *content_type(const char *path)
 /* Loopback, jaringan privat (RFC 1918), link-local, CGNAT 100.64/10 yang
  * dipakai Tailscale, dan padanannya di IPv6 (ULA, link-local, alamat IPv4
  * yang dibungkus IPv6). */
-static gboolean address_is_local(GSocketAddress *sa)
+gboolean server_alamat_lokal(GSocketAddress *sa)
 {
     if (!G_IS_INET_SOCKET_ADDRESS(sa))
         return FALSE;
@@ -144,7 +154,7 @@ static gboolean address_is_local(GSocketAddress *sa)
 
 static gboolean client_allowed(App *app, SoupServerMessage *msg)
 {
-    return app->allow_public || address_is_local(soup_server_message_get_remote_address(msg));
+    return app->allow_public || server_alamat_lokal(soup_server_message_get_remote_address(msg));
 }
 
 /* WebSocket hanya dari halaman yang disajikan server ini sendiri. Safari
@@ -268,7 +278,7 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
         return;
     }
     if (g_strcmp0(path, "/") == 0)
-        path = "/index.html";
+        path = app->hp ? "/pasang.html" : "/index.html";
     if (strstr(path, "..") || strchr(path, '\\') || strchr(path, ':')) {
         soup_server_message_set_status(msg, SOUP_STATUS_FORBIDDEN, NULL);
         return;
@@ -314,7 +324,8 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
 #ifdef G_OS_WIN32
     /* Halaman yang sama dipakai untuk Ubuntu dan Windows; nama sistemnya
      * diganti di sini supaya tulisan di iPad menyebut komputer yang benar. */
-    if (g_str_equal(path, "/index.html") || g_str_equal(path, "/manifest.webmanifest")) {
+    if (g_str_equal(path, "/index.html") || g_str_equal(path, "/manifest.webmanifest") ||
+        g_str_equal(path, "/pasang.html")) {
         char **parts = g_strsplit(data, "Ubuntu", -1);
         g_free(data);
         data = g_strjoinv("Windows", parts);
@@ -322,6 +333,19 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
         g_strfreev(parts);
     }
 #endif
+
+    if (g_str_equal(path, "/pasang.html")) {
+        char *nama = g_markup_escape_text(g_get_host_name(), -1);
+        char *airplay = g_markup_escape_text(app->nama_airplay ? app->nama_airplay : "", -1);
+        GString *h = g_string_new_len(data, (gssize) len);
+        g_free(data);
+        g_string_replace(h, "@LAPTOP@", nama, 0);
+        g_string_replace(h, "@AIRPLAY@", airplay, 0);
+        g_free(nama);
+        g_free(airplay);
+        len = h->len;
+        data = g_string_free(h, FALSE);
+    }
 
     soup_server_message_set_response(msg, content_type(path), SOUP_MEMORY_TAKE, data, len);
     soup_server_message_set_status(msg, SOUP_STATUS_OK, NULL);
@@ -352,6 +376,15 @@ static void send_builder(Client *c, JsonBuilder *b)
     }
     g_free(text);
     json_node_unref(root);
+}
+
+void server_client_kirim(Client *c, const guint8 *d, gsize n)
+{
+    if (!c->authed || soup_websocket_connection_get_state(c->conn) != SOUP_WEBSOCKET_STATE_OPEN)
+        return;
+    GBytes *frame = channel_seal(&c->channel, d, n);
+    soup_websocket_connection_send_message(c->conn, SOUP_WEBSOCKET_DATA_BINARY, frame);
+    g_bytes_unref(frame);
 }
 
 void server_send(App *app, JsonBuilder *b)
@@ -421,10 +454,16 @@ static void drop_active(App *app)
 
 static void izin_lepas(Client *c);
 
+/* Sambungan yang bisa menerima berkas, yang terbaru di belakang. */
+static GPtrArray *penerima_berkas;
+
 static void client_free(Client *c)
 {
     izin_lepas(c);
     kabel_lepas(c);
+    if (penerima_berkas)
+        g_ptr_array_remove(penerima_berkas, c);
+    berkas_free(c->berkas);
     if (c->auth_timeout)
         g_source_remove(c->auth_timeout);
     g_free(c->nama);
@@ -453,6 +492,42 @@ static void reject(Client *c, const char *message, gushort code, const char *rea
 {
     send_simple(c, "error", "message", message);
     soup_websocket_connection_close(c->conn, code, reason);
+}
+
+void server_client_tolak(Client *c, const char *message)
+{
+    reject(c, message, 4000, "replaced");
+}
+
+/* ---------- berkas ---------- */
+
+static void kirim_berkas_klien(const guint8 *d, gsize n, gpointer data)
+{
+    server_client_kirim(data, d, n);
+}
+
+static Berkas *berkas_klien(Client *c)
+{
+    if (!c->berkas)
+        c->berkas = berkas_new(c->nama && *c->nama ? c->nama : c->addr, kirim_berkas_klien, c);
+    return c->berkas;
+}
+
+static void berkas_hasil(const char *nama, const char *galat, gpointer data)
+{
+    tsunagu_event("berkas", "state", galat ? "gagal" : "terkirim", "nama", nama, "message", galat ? galat : "", NULL);
+}
+
+/* Berkas dari laptop ini ke perangkat yang sedang tersambung, atau lewat LocalSend. */
+gboolean server_kirim_berkas(App *app, const char *path, GError **error)
+{
+    if (hp_tersambung(app->hp))
+        return hp_kirim_berkas(app->hp, path, error);
+    if (penerima_berkas && penerima_berkas->len) {
+        Client *c = penerima_berkas->pdata[penerima_berkas->len - 1];
+        return berkas_kirim(berkas_klien(c), path, berkas_hasil, NULL, error);
+    }
+    return localsend_kirim(app->localsend, path, error);
 }
 
 /* ---------- gambar contekan ----------
@@ -896,6 +971,7 @@ static guint izin_owner, izin_reg;
 static gboolean izin_milik;   /* nama bus benar-benar dimiliki proses ini */
 #endif
 
+static App *izin_app;
 static GHashTable *tepercaya;      /* sidik -> rahasia hex */
 static GHashTable *menunggu_izin;  /* sidik -> Client* */
 
@@ -1097,10 +1173,22 @@ static void handle_daftar(Client *c, JsonObject *o)
     memset(rahasia, 0, sizeof rahasia);
 }
 
+/* Berkas dari perangkat LocalSend yang belum dikenal; dijawab lewat JawabKiriman. */
+void server_minta_kiriman(const char *id, const char *dari, const char *isi)
+{
+    tsunagu_event("kiriman", "id", id, "dari", dari, "isi", isi, NULL);
+#ifndef G_OS_WIN32
+    if (izin_bus && izin_milik)
+        g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, "MintaKiriman",
+                                      g_variant_new("(sss)", id, dari, isi), NULL);
+#endif
+}
+
 static void izin_lupakan(void)
 {
     g_hash_table_remove_all(tepercaya);
     tepercaya_simpan();
+    localsend_lupakan();
     tsunagu_event("izin", "state", "forgotten", NULL);
 }
 
@@ -1115,6 +1203,27 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
         izin_jawab(pid, izinkan);
     } else if (g_strcmp0(method, "LupakanSemua") == 0) {
         izin_lupakan();
+    } else if (g_strcmp0(method, "Jendela") == 0) {
+        if (izin_app->hp)
+            hp_jendela(izin_app->hp);
+    } else if (g_strcmp0(method, "KirimBerkas") == 0) {
+        const char **daftar;
+        g_variant_get(params, "(^a&s)", &daftar);
+        for (int i = 0; daftar[i]; i++) {
+            GError *e = NULL;
+            if (!server_kirim_berkas(izin_app, daftar[i], &e)) {
+                g_dbus_method_invocation_return_dbus_error(inv, IZIN_IFACE ".Gagal", e->message);
+                g_error_free(e);
+                g_free(daftar);
+                return;
+            }
+        }
+        g_free(daftar);
+    } else if (g_strcmp0(method, "JawabKiriman") == 0) {
+        const char *id;
+        gboolean terima;
+        g_variant_get(params, "(&sb)", &id, &terima);
+        localsend_jawab(izin_app->localsend, id, terima);
     }
     g_dbus_method_invocation_return_value(inv, NULL);
 }
@@ -1123,7 +1232,11 @@ static const char izin_xml[] =
     "<node><interface name='" IZIN_IFACE "'>"
     "<method name='Jawab'><arg type='s' name='sidik' direction='in'/><arg type='b' name='izinkan' direction='in'/></method>"
     "<method name='LupakanSemua'/>"
+    "<method name='Jendela'/>"
+    "<method name='KirimBerkas'><arg type='as' name='path' direction='in'/></method>"
+    "<method name='JawabKiriman'><arg type='s' name='id' direction='in'/><arg type='b' name='terima' direction='in'/></method>"
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
+    "<signal name='MintaKiriman'><arg type='s' name='id'/><arg type='s' name='dari'/><arg type='s' name='isi'/></signal>"
     "</interface></node>";
 
 static void izin_bus_dapat(GDBusConnection *conn, const char *name, gpointer data)
@@ -1149,12 +1262,25 @@ static void izin_nama_hilang(GDBusConnection *conn, const char *name, gpointer d
 /* Windows: panel tray menulis "izin SIDIK 1|0" atau "lupakan" ke stdin. */
 static gboolean izin_baris(gpointer data)
 {
-    char *line = data;
-    char **w = g_strsplit(g_strstrip(line), " ", 3);
+    char *line = g_strstrip(data);
+    if (g_str_has_prefix(line, "kirim ")) {
+        GError *e = NULL;
+        if (!server_kirim_berkas(izin_app, line + 6, &e)) {
+            tsunagu_event("error", "message", e->message, NULL);
+            g_error_free(e);
+        }
+        g_free(line);
+        return G_SOURCE_REMOVE;
+    }
+    char **w = g_strsplit(line, " ", 3);
     if (w[0] && g_str_equal(w[0], "izin") && w[1] && w[2])
         izin_jawab(w[1], g_str_equal(w[2], "1"));
     else if (w[0] && g_str_equal(w[0], "lupakan"))
         izin_lupakan();
+    else if (w[0] && g_str_equal(w[0], "jendela") && izin_app->hp)
+        hp_jendela(izin_app->hp);
+    else if (w[0] && g_str_equal(w[0], "kiriman") && w[1] && w[2])
+        localsend_jawab(izin_app->localsend, w[1], g_str_equal(w[2], "1"));
     g_strfreev(w);
     g_free(line);
     return G_SOURCE_REMOVE;
@@ -1162,7 +1288,7 @@ static gboolean izin_baris(gpointer data)
 
 static gpointer izin_baca(gpointer data)
 {
-    char buf[256];
+    char buf[4096];
     while (fgets(buf, sizeof buf, stdin))
         g_idle_add(izin_baris, g_strdup(buf));
     return NULL;
@@ -1171,10 +1297,10 @@ static gpointer izin_baca(gpointer data)
 
 static void izin_mulai(App *app)
 {
+    izin_app = app;
     tepercaya_muat();
     menunggu_izin = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 #ifndef G_OS_WIN32
-    (void) app;
     izin_owner = g_bus_own_name(G_BUS_TYPE_SESSION, IZIN_BUS, G_BUS_NAME_OWNER_FLAGS_NONE,
                                 izin_bus_dapat, izin_nama_dapat, izin_nama_hilang, NULL, NULL);
 #else
@@ -1227,12 +1353,16 @@ static void handle_hello(Client *c, JsonObject *o)
     channel_init(&c->channel, app->token, c->server_nonce, client_nonce);
     c->authed = TRUE;
     c->presentasi = g_strcmp0(mode, "presentasi") == 0;
+    c->hp = g_strcmp0(mode, "hp") == 0;
+    c->hanya_berkas = g_strcmp0(mode, "berkas") == 0;
+    const char *nama = json_object_get_string_member_with_default(o, "nama", "");
+    c->nama = g_utf8_make_valid(nama ? nama : "", MIN(strlen(nama ? nama : ""), 60));
     if (json_object_has_member(o, "jam")) {
         c->beda_jam = g_get_real_time() / 1000 - (gint64) json_object_get_double_member_with_default(o, "jam", 0);
         c->punya_jam = TRUE;
     }
     c->pratinjau = json_object_get_boolean_member_with_default(o, "pratinjau", FALSE);
-    c->kabel = c->bisa_kabel && !c->presentasi &&
+    c->kabel = c->bisa_kabel && !c->presentasi && !c->hp && !c->hanya_berkas &&
                json_object_get_boolean_member_with_default(o, "kabel", FALSE);
     if (c->auth_timeout) {
         g_source_remove(c->auth_timeout);
@@ -1247,8 +1377,6 @@ static void handle_hello(Client *c, JsonObject *o)
             return;
         }
         g_strlcpy(c->pid, pid, sizeof c->pid);
-        const char *nama = json_object_get_string_member_with_default(o, "nama", "");
-        c->nama = g_utf8_make_valid(nama ? nama : "", MIN(strlen(nama ? nama : ""), 60));
         izin_minta(c);
         return;
     }
@@ -1269,6 +1397,26 @@ static void mulai_aliran(Client *c)
 static void lanjut_masuk(Client *c)
 {
     App *app = c->app;
+
+    if (c->hp ? !app->hp : app->hp && !c->hanya_berkas) {
+        reject(c, app->hp ? "Komputer ini sedang menampilkan layar HP atau iPad. Ganti modenya di panel Tsunagu-Pad."
+                          : "Komputer ini sedang membagikan layarnya. Pilih mode HP/iPad ke komputer di panel Tsunagu-Pad.",
+               4007, "mode");
+        return;
+    }
+    c->masuk = TRUE;
+    if (c->hp || c->hanya_berkas) {
+        send_simple(c, "welcome", "nama", g_get_host_name());
+        if (c->hp) {
+            soup_websocket_connection_set_max_incoming_payload_size(c->conn, MAX_MESSAGE_HP);
+            hp_jaringan_mulai(app->hp, c, c->nama);
+        } else {
+            g_ptr_array_add(penerima_berkas, c);
+        }
+        return;
+    }
+    if (!c->presentasi)
+        g_ptr_array_add(penerima_berkas, c);
 
     /* Hanya satu iPad sekaligus; yang baru menggantikan yang lama. */
     if (app->client) {
@@ -1428,17 +1576,25 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
         else
             soup_websocket_connection_close(conn, 4001, "auth");
     } else if (type == SOUP_WEBSOCKET_DATA_BINARY) {
-        char *text = channel_open(&c->channel, data, len);
-        if (!text) {
+        gsize n = 0;
+        guint8 *isi = channel_open(&c->channel, data, len, &n);
+        if (!isi) {
             /* Bingkai palsu, terulang, atau rusak: sambungan ini tidak lagi bisa dipercaya. */
             tsunagu_event("warning", "message", "Pesan dari iPad gagal diverifikasi; sambungan ditutup", NULL);
             soup_websocket_connection_close(conn, 4002, "integrity");
         } else {
-            JsonObject *o = parse_object(parser, text, strlen(text));
+            /* Pesan JSON selalu diawali '{'; selain itu pesan biner (src/hp.h). */
+            JsonObject *o = n && isi[0] == '{' ? parse_object(parser, (const char *) isi, n) : NULL;
             if (o)
                 handle_message(c, o);
-            memset(text, 0, strlen(text));
-            g_free(text);
+            else if (c->masuk && c->hp)
+                hp_jaringan_pesan(c->app->hp, c, isi, n);
+            else if (c->masuk && n > 1 && isi[0] == 'F')
+                berkas_pesan(berkas_klien(c), isi + 1, n - 1);
+            else if (c->masuk && n > 1 && isi[0] == 'C')
+                tsunagu_klip((const char *) isi + 1);
+            memset(isi, 0, MIN(n, 4096));
+            g_free(isi);
         }
     }
     /* Pesan teks setelah lolos diabaikan: semua pesan sah sudah terenkripsi. */
@@ -1450,6 +1606,8 @@ static void on_closed(SoupWebsocketConnection *conn, gpointer user_data)
     Client *c = user_data;
     if (c->app->client == c)
         drop_active(c->app);
+    if (c->hp && c->app->hp)
+        hp_jaringan_putus(c->app->hp, c);
     client_free(c);
 }
 
@@ -1498,6 +1656,22 @@ static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char
     g_signal_connect(conn, "message", G_CALLBACK(on_kabel_pesan), c);
     g_signal_connect(conn, "closed", G_CALLBACK(on_kabel_tutup), c);
     mulai_aliran(c);
+}
+
+/* Halaman penampil layar HP di jendela laptop ini sendiri. */
+static void lihat_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
+                          SoupWebsocketConnection *conn, gpointer user_data)
+{
+    App *app = user_data;
+    if (!app->hp || !dari_mesin_ini(msg) || !origin_ok(msg) || !host_alamat_ip(msg) ||
+        !hp_kode_penonton(app->hp, g_uri_get_query(soup_server_message_get_uri(msg)))) {
+        soup_websocket_connection_close(conn, 4003, "forbidden");
+        return;
+    }
+    GSocket *sock = soup_server_message_get_socket(msg);
+    if (sock)
+        g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
+    hp_penonton(app->hp, conn);
 }
 
 static gboolean auth_expired(gpointer user_data)
@@ -1555,14 +1729,25 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 
 gboolean server_start(App *app, GError **error)
 {
+    penerima_berkas = g_ptr_array_new();
     app->server = soup_server_new("server-header", "Tsunagu-Pad", NULL);
     /* Isi pesan sudah terenkripsi atau JPEG: memampatkannya hanya membuang tenaga. */
     soup_server_remove_websocket_extension(app->server, SOUP_TYPE_WEBSOCKET_EXTENSION_DEFLATE);
     soup_server_add_websocket_handler(app->server, "/ws", NULL, NULL, ws_handler, app, NULL);
     soup_server_add_websocket_handler(app->server, "/aliran", NULL, NULL, kabel_handler, app, NULL);
+    soup_server_add_websocket_handler(app->server, "/lihat", NULL, NULL, lihat_handler, app, NULL);
     soup_server_add_handler(app->server, NULL, http_handler, app, NULL);
     izin_mulai(app);
-    return soup_server_listen_all(app->server, app->port, 0, error);
+    if (soup_server_listen_all(app->server, app->port, 0, error))
+        return TRUE;
+    /* Mode terima boleh berdampingan dengan mode berbagi yang dinyalakan dari terminal. */
+    for (guint i = 0; app->hp && i < 4; i++)
+        if (soup_server_listen_all(app->server, app->port + 10 + i, 0, NULL)) {
+            app->port += 10 + i;
+            g_clear_error(error);
+            return TRUE;
+        }
+    return FALSE;
 }
 
 void server_stop(App *app)

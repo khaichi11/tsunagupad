@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export const tunggu = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
-function cariPeramban() {
+export function cariPeramban() {
   const calon = process.env.PERAMBAN ? [process.env.PERAMBAN] : process.platform === 'win32' ? [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -18,6 +18,55 @@ function cariPeramban() {
   const ada = calon.find((p) => fs.existsSync(p));
   if (!ada) throw new Error('Chrome, Chromium, atau Edge tidak ditemukan');
   return ada;
+}
+
+/* Kendali atas satu halaman yang sudah terbuka di peramban dengan port DevTools itu. */
+async function kendali(port, t) {
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((ok, gagal) => { ws.onopen = ok; ws.onerror = gagal; });
+  let id = 0;
+  const menunggu = new Map();
+  const catatan = [];
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.id) { menunggu.get(m.id)?.(m); menunggu.delete(m.id); return; }
+    if (m.method === 'Runtime.exceptionThrown') catatan.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') catatan.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') catatan.push(m.params.entry.text);
+  };
+  const kirim = (method, params = {}) => new Promise((ok) => {
+    menunggu.set(++id, ok);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  await kirim('Runtime.enable');
+  await kirim('Log.enable');
+  await kirim('Page.enable');
+  const nilai = async (expression) => {
+    const r = await kirim('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'evaluasi gagal');
+    return r.result?.result?.value;
+  };
+  const sampai = async (expression, ms = 15000) => {
+    const batas = Date.now() + ms;
+    let v;
+    do {
+      v = await nilai(expression).catch(() => undefined);
+      if (v) return v;
+      await tunggu(100);
+    } while (Date.now() < batas);
+    return v;
+  };
+  return { kirim, nilai, sampai, catatan, tutup: () => { ws.close(); return fetch(`http://127.0.0.1:${port}/json/close/${t.id}`).catch(() => {}); } };
+}
+
+/* Halaman di peramban yang dibuka program lain, begitu alamatnya memuat teks itu. */
+export async function halamanTerbuka(port, teks, ms = 20000) {
+  for (const batas = Date.now() + ms; Date.now() < batas; await tunggu(150)) {
+    const daftar = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => []);
+    const t = daftar.find((x) => x.type === 'page' && x.url.includes(teks));
+    if (t) return kendali(port, t);
+  }
+  return null;
 }
 
 export async function bukaPeramban(argumen = []) {
@@ -30,44 +79,13 @@ export async function bukaPeramban(argumen = []) {
   for (let i = 0; i < 150 && !(fs.existsSync(berkas) && fs.readFileSync(berkas, 'utf8').includes('\n')); i++) await tunggu(200);
   const port = fs.readFileSync(berkas, 'utf8').split('\n')[0];
 
-  async function halaman(alamat) {
+  /* awal: skrip yang dijalankan sebelum halamannya sendiri. */
+  async function halaman(alamat, awal) {
     const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-    const ws = new WebSocket(t.webSocketDebuggerUrl);
-    await new Promise((ok, gagal) => { ws.onopen = ok; ws.onerror = gagal; });
-    let id = 0;
-    const menunggu = new Map();
-    const catatan = [];
-    ws.onmessage = (ev) => {
-      const m = JSON.parse(ev.data);
-      if (m.id) { menunggu.get(m.id)?.(m); menunggu.delete(m.id); return; }
-      if (m.method === 'Runtime.exceptionThrown') catatan.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') catatan.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
-      if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') catatan.push(m.params.entry.text);
-    };
-    const kirim = (method, params = {}) => new Promise((ok) => {
-      menunggu.set(++id, ok);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-    await kirim('Runtime.enable');
-    await kirim('Log.enable');
-    await kirim('Page.enable');
-    await kirim('Page.navigate', { url: alamat });
-    const nilai = async (expression) => {
-      const r = await kirim('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
-      if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'evaluasi gagal');
-      return r.result?.result?.value;
-    };
-    const sampai = async (expression, ms = 15000) => {
-      const batas = Date.now() + ms;
-      let v;
-      do {
-        v = await nilai(expression).catch(() => undefined);
-        if (v) return v;
-        await tunggu(100);
-      } while (Date.now() < batas);
-      return v;
-    };
-    return { kirim, nilai, sampai, catatan, tutup: () => { ws.close(); return fetch(`http://127.0.0.1:${port}/json/close/${t.id}`).catch(() => {}); } };
+    const h = await kendali(port, t);
+    if (awal) await h.kirim('Page.addScriptToEvaluateOnNewDocument', { source: awal });
+    await h.kirim('Page.navigate', { url: alamat });
+    return h;
   }
 
   async function tutup() {
@@ -82,6 +100,7 @@ export async function bukaPeramban(argumen = []) {
 const hasil = [];
 export function harap(nama, ok, rincian) {
   hasil.push(Boolean(ok));
-  console.log(`${ok ? 'OK  ' : 'GAGAL'} ${nama}${rincian === undefined ? '' : `: ${typeof rincian === 'string' ? rincian : JSON.stringify(rincian)}`}`);
+const teks = rincian === undefined ? '' : typeof rincian === 'string' ? rincian : JSON.stringify(rincian);
+  console.log(`${ok ? 'OK  ' : 'GAGAL'} ${nama}${teks ? `: ${ok && teks.length > 160 ? `${teks.slice(0, 160)}…` : teks}` : ''}`);
 }
 export const lulus = () => hasil.length > 0 && hasil.every(Boolean);

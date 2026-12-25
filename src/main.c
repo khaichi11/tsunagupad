@@ -1,7 +1,8 @@
 /* Tsunagu-Pad, satukan layar komputer (Ubuntu atau Windows) dan iPad.
  *
  *   tsunagupad share    Layar komputer -> iPad (Safari, WebRTC) + kontrol sentuh/Pencil
- *   tsunagupad receive  Layar iPad -> komputer (AirPlay, lewat UxPlay)
+ *   tsunagupad receive  Layar iPad (AirPlay), HP Android, atau Jetson -> komputer
+ *   tsunagupad send     Berkas ke iPad atau HP yang sedang tersambung
  *   tsunagupad probe    Cek encoder video yang tersedia
  *
  * SPDX-License-Identifier: MIT
@@ -27,6 +28,10 @@
 #include <glib-unix.h>
 #endif
 
+#include "airplay.h"
+#include "hp.h"
+#include "jetson.h"
+#include "localsend.h"
 #include "tsunagupad.h"
 #ifdef _WIN32
 #include "win/win.h"
@@ -68,6 +73,15 @@ void tsunagu_event(const char *event, ...)
     g_free(line);
     json_node_unref(root);
     g_object_unref(b);
+}
+
+/* Papan klip Linux hanya bisa diisi dari dalam desktopnya: dikerjakan panel. */
+void tsunagu_klip(const char *teks)
+{
+#ifdef G_OS_WIN32
+    win_klip(teks);
+#endif
+    tsunagu_event("klip", "teks", teks, NULL);
 }
 
 /* Kode akses disimpan agar shortcut Tsunagu-Pad di layar utama iPad tetap berlaku. */
@@ -312,6 +326,96 @@ static char *find_web_dir(const char *given)
 
 #endif /* G_OS_WIN32 */
 
+GPtrArray *tsunagu_alamat(void)
+{
+    return local_addresses();
+}
+
+/* ---------- alamat dan QR untuk panel ---------- */
+
+typedef struct {
+    App *app;
+    char *urls, *pertama;
+} Siap;
+
+/* TRUE bila alamatnya berubah sejak terakhir dihitung. */
+static gboolean siap_hitung(Siap *s)
+{
+    GPtrArray *addrs = local_addresses();
+    if (s->app->hp) {
+        /* HP jarang memakai Tailscale, jadi alamatnya ditaruh paling belakang. */
+        GPtrArray *urut = g_ptr_array_new_with_free_func(g_free);
+        for (int putaran = 0; putaran < 2; putaran++)
+            for (guint i = 0; i < addrs->len; i++) {
+                const char *a = addrs->pdata[i];
+                int b = g_str_has_prefix(a, "100.") ? atoi(a + 4) : 0;
+                if ((b >= 64 && b < 128) == (putaran == 1))
+                    g_ptr_array_add(urut, g_strdup(a));
+            }
+        g_ptr_array_unref(addrs);
+        addrs = urut;
+    }
+    if (addrs->len == 0)
+        g_ptr_array_add(addrs, g_strdup("127.0.0.1"));
+    GString *urls = g_string_new(NULL);
+    char *pertama = NULL;
+    for (guint i = 0; i < addrs->len; i++) {
+        /* Kode akses ditaruh di fragmen (#k=…): browser tidak pernah mengirim
+         * bagian ini ke server, jadi kodenya tidak lewat jaringan. */
+        char *url = g_strdup_printf("http://%s:%u/#k=%s", (char *) addrs->pdata[i], s->app->port, s->app->token);
+        g_string_append_printf(urls, "%s%s", i ? " " : "", url);
+        if (!pertama)
+            pertama = g_strdup(url);
+        g_free(url);
+    }
+    g_ptr_array_unref(addrs);
+    gboolean baru = g_strcmp0(urls->str, s->urls) != 0;
+    g_free(s->urls);
+    g_free(s->pertama);
+    s->urls = g_string_free(urls, FALSE);
+    s->pertama = pertama;
+    return baru;
+}
+
+static void siap_kabari(Siap *s)
+{
+    App *app = s->app;
+    char *qr = qr_rows(s->pertama);
+    if (app->hp) {
+        tsunagu_event("ready", "mode", "terima", "urls", s->urls, "qr", qr, NULL);
+    } else {
+        char *size = g_strdup_printf("%dx%d", app->out_w, app->out_h);
+        char *fps = g_strdup_printf("%d", app->fps);
+        tsunagu_event("ready", "urls", s->urls, "qr", qr, "encoder", app->enc_name, "size", size,
+                      "fps", fps, "quality", app->quality, NULL);
+        g_free(size);
+        g_free(fps);
+    }
+    g_free(qr);
+}
+
+/* Pindah Wi-Fi atau menyalakan hotspot mengganti alamat laptop; QR lama jadi salah. */
+static gboolean siap_dicek(gpointer data)
+{
+    if (siap_hitung(data))
+        siap_kabari(data);
+    return G_SOURCE_CONTINUE;
+}
+
+static void mulai_localsend(App *app)
+{
+#ifdef G_OS_WIN32
+    if (!app->izin_stdin)       /* tanpa panel tidak ada yang bisa menyetujui kiriman */
+        return;
+#endif
+    GError *e = NULL;
+    app->localsend = localsend_new(app, &e);
+    if (!app->localsend) {
+        tsunagu_event("warning", "message", e->message, NULL);
+        g_error_free(e);
+    }
+}
+
 /* ---------- perintah ---------- */
 
 #ifndef G_OS_WIN32
@@ -396,7 +500,7 @@ static int cmd_share(int argc, char **argv)
     static ScreenWatch screen_watch;
 #endif
     char *region = NULL, *second = NULL, *cursor = NULL, *web_dir = NULL, *scale = NULL;
-    gboolean no_input = FALSE, reset_token = FALSE;
+    gboolean no_input = FALSE, reset_token = FALSE, no_files = FALSE;
     app.quality = "lancar";
     app.encoder = "auto";
     app.pen_mode = "auto";
@@ -433,6 +537,7 @@ static int cmd_share(int argc, char **argv)
           "Terima iPad dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
         { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable,
           "Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin", NULL },
+        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
         { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, "Pola uji, bukan layar asli", NULL },
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
@@ -671,28 +776,14 @@ static int cmd_share(int argc, char **argv)
     if (!server_start(&app, &err))
         return fail(err->message);
 
-    GPtrArray *addrs = local_addresses();
-    if (addrs->len == 0)
-        g_ptr_array_add(addrs, g_strdup("127.0.0.1"));
-    GString *urls = g_string_new(NULL);
-    char *first_url = NULL;
-    for (guint i = 0; i < addrs->len; i++) {
-        /* Kode akses ditaruh di fragmen (#k=…): browser tidak pernah mengirim
-         * bagian ini ke server, jadi kodenya tidak lewat jaringan. */
-        char *url = g_strdup_printf("http://%s:%u/#k=%s", (char *) addrs->pdata[i], app.port, app.token);
-        if (i)
-            g_string_append_c(urls, ' ');
-        g_string_append(urls, url);
-        if (!first_url)
-            first_url = g_strdup(url);
-        g_free(url);
-    }
-    char *qr = qr_rows(first_url);
-    char *size = g_strdup_printf("%dx%d", app.out_w, app.out_h);
-    char *fps = g_strdup_printf("%d", app.fps);
-    tsunagu_event("ready", "urls", urls->str, "qr", qr, "encoder", app.enc_name, "size", size,
-               "fps", fps, "quality", app.quality, NULL);
-    g_printerr("Tsunagu-Pad siap. Buka di Safari iPad: %s\n", first_url);
+    if (!no_files)
+        mulai_localsend(&app);
+
+    Siap siap = { .app = &app };
+    siap_hitung(&siap);
+    siap_kabari(&siap);
+    guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
+    g_printerr("Tsunagu-Pad siap. Buka di Safari iPad: %s\n", siap.pertama);
 
 #ifdef G_OS_WIN32
     win_quit_watch(app.loop);
@@ -704,6 +795,8 @@ static int cmd_share(int argc, char **argv)
         win_screen_watch(&app, app.loop, &screen_changed);
     g_main_loop_run(app.loop);
 
+    g_source_remove(siap_timer);
+    localsend_free(g_steal_pointer(&app.localsend));
     server_stop(&app);
     share_stop(&app);
     input_free(app.input);
@@ -718,6 +811,8 @@ static int cmd_share(int argc, char **argv)
     }
     g_main_loop_run(app.loop);
 
+    g_source_remove(siap_timer);
+    localsend_free(g_steal_pointer(&app.localsend));
     server_stop(&app);
     share_stop(&app);
     if (screen_watch.dpy)
@@ -727,12 +822,8 @@ static int cmd_share(int argc, char **argv)
     portal_free(app.portal);
 #endif
     g_main_loop_unref(app.loop);
-    g_ptr_array_unref(addrs);
-    g_string_free(urls, TRUE);
-    g_free(first_url);
-    g_free(qr);
-    g_free(size);
-    g_free(fps);
+    g_free(siap.urls);
+    g_free(siap.pertama);
     g_free(app.token);
     g_free(app.web_dir);
 #ifdef G_OS_WIN32
@@ -746,27 +837,43 @@ static int cmd_share(int argc, char **argv)
     return 0;
 }
 
-/* iPad -> komputer: jalankan UxPlay (penerima AirPlay open source, GPL) dengan
- * pengaturan latensi rendah. Port tetap (-p) supaya mudah dibuka di firewall. */
+/* Layar perangkat lain di komputer ini: iPad lewat AirPlay (src/airplay.c), HP
+ * Android lewat kabel USB atau Wi-Fi (src/hp.c), dan Jetson lewat kabel USB-C
+ * (src/jetson.c). Semuanya siap sekaligus; yang datang langsung ditampilkan. */
 static int cmd_receive(int argc, char **argv)
 {
+    App app = { 0 };
+    int port = 8765;
 #ifdef G_OS_WIN32
-    char *name = "Tsunagu-Pad Windows";
+    AirplayOpsi airplay = { .nama = "Tsunagu-Pad Windows", .fps = 60 };
 #else
-    char *name = "Tsunagu-Pad Ubuntu";
+    AirplayOpsi airplay = { .nama = "Tsunagu-Pad Ubuntu", .fps = 60 };
 #endif
-    int fps = 60;
-    gboolean fullscreen = FALSE, pin = FALSE, no_audio = FALSE;
+    gboolean no_airplay = FALSE, no_window = FALSE, no_files = FALSE, reset_token = FALSE;
+    char *web_dir = NULL;
 
     GOptionEntry entries[] = {
-        { "name", 'n', 0, G_OPTION_ARG_STRING, &name, "Nama yang muncul di iPad", "NAMA" },
-        { "fps", 0, 0, G_OPTION_ARG_INT, &fps, "Frame per detik maksimum (bawaan 60)", "N" },
-        { "fullscreen", 'f', 0, G_OPTION_ARG_NONE, &fullscreen, "Tampilkan layar penuh", NULL },
-        { "pin", 0, 0, G_OPTION_ARG_NONE, &pin, "Minta PIN 4 digit saat menyambung", NULL },
-        { "no-audio", 0, 0, G_OPTION_ARG_NONE, &no_audio, "Tanpa suara", NULL },
+        { "name", 'n', 0, G_OPTION_ARG_STRING, &airplay.nama, "Nama yang muncul di Screen Mirroring iPad", "NAMA" },
+        { "fps", 0, 0, G_OPTION_ARG_INT, &airplay.fps, "AirPlay: frame per detik maksimum (bawaan 60)", "N" },
+        { "fullscreen", 'f', 0, G_OPTION_ARG_NONE, &airplay.penuh, "AirPlay: tampilkan layar penuh", NULL },
+        { "pin", 0, 0, G_OPTION_ARG_NONE, &airplay.pin, "AirPlay: minta PIN 4 digit saat menyambung", NULL },
+        { "no-audio", 0, 0, G_OPTION_ARG_NONE, &airplay.tanpa_suara, "AirPlay: tanpa suara", NULL },
+        { "no-airplay", 0, 0, G_OPTION_ARG_NONE, &no_airplay, "Tanpa AirPlay: hanya HP Android dan Jetson", NULL },
+        { "port", 'p', 0, G_OPTION_ARG_INT, &port, "Port untuk HP dan pengiriman berkas (bawaan 8765)", "PORT" },
+        { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable, "Abaikan HP dan Jetson yang ditancapkan ke USB", NULL },
+        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
+        { "no-window", 0, 0, G_OPTION_ARG_NONE, &no_window, "Jangan membuka jendela (untuk uji)", NULL },
+        { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
+          "Terima HP dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
+#ifdef G_OS_WIN32
+        { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
+          "Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)", NULL },
+#endif
+        { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web", "DIR" },
+        { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
         { NULL },
     };
-    GOptionContext *ctx = g_option_context_new("- terima layar iPad lewat AirPlay");
+    GOptionContext *ctx = g_option_context_new("- tampilkan layar iPad, HP, atau Jetson di komputer ini");
     g_option_context_add_main_entries(ctx, entries, NULL);
     GError *err = NULL;
     if (!g_option_context_parse(ctx, &argc, &argv, &err))
@@ -774,59 +881,72 @@ static int cmd_receive(int argc, char **argv)
     g_option_context_free(ctx);
 
 #ifdef G_OS_WIN32
-    /* Windows tidak punya execv yang menggantikan proses; UxPlay dijalankan
-     * sebagai anak proses dan ikut berhenti bersama proses ini. */
-    return win_cmd_receive(name, fps, fullscreen, pin, no_audio);
+    win_stop_stale_receive();
 #else
-    char *uxplay = find_uxplay();
-    if (!uxplay)
-        return fail("UxPlay belum terpasang. Jalankan ./install.sh (atau: sudo apt install uxplay)");
-
-    stop_stale(match_receiver, name);
-
-    GPtrArray *args = g_ptr_array_new();
-    char *stdbuf = g_find_program_in_path("stdbuf");
-    if (stdbuf) {
-        /* UxPlay menahan log bila keluarannya pipe; stdbuf membuatnya per baris. */
-        g_ptr_array_add(args, stdbuf);
-        g_ptr_array_add(args, "-oL");
-        g_ptr_array_add(args, "-eL");
-    }
-    char *fps_str = g_strdup_printf("%d", CLAMP(fps, 10, 60));
-    g_ptr_array_add(args, uxplay);
-    g_ptr_array_add(args, "-n");
-    g_ptr_array_add(args, name);
-    g_ptr_array_add(args, "-nh");
-    g_ptr_array_add(args, "-p");
-    g_ptr_array_add(args, "-fps");
-    g_ptr_array_add(args, fps_str);
-    g_ptr_array_add(args, "-vsync");
-    g_ptr_array_add(args, "no");
-    g_ptr_array_add(args, "-nohold");
-    /* iPad kadang menghentikan paket sebentar saat layar dikunci atau pindah
-     * aplikasi. Jangan anggap jeda itu sebagai sesi mati. Jendela juga tetap
-     * ada agar sambungan berikutnya langsung terlihat. */
-    g_ptr_array_add(args, "-reset");
-    g_ptr_array_add(args, "0");
-    g_ptr_array_add(args, "-nc");
-    /* Di X11, XVideo memberi jendela terkelola GNOME yang lebih andal daripada
-     * overlay OpenGL/VAAPI. Decoder software juga menghindari driver Intel
-     * yang kadang berhasil menerima stream tetapi gagal mempresentasikan frame. */
-    g_ptr_array_add(args, "-avdec");
-    g_ptr_array_add(args, "-vs");
-    g_ptr_array_add(args, "xvimagesink");
-    if (fullscreen)
-        g_ptr_array_add(args, "-fs");
-    if (pin)
-        g_ptr_array_add(args, "-pin");
-    if (no_audio)
-        g_ptr_array_add(args, "-a");
-    g_ptr_array_add(args, NULL);
-
-    tsunagu_event("receiver", "state", "starting", "name", name, NULL);
-    execv(args->pdata[0], (char **) args->pdata);
-    return fail(g_strerror(errno));
+    stop_stale(match_receiver, (gpointer) airplay.nama);
 #endif
+
+    app.port = port;
+    app.web_dir = find_web_dir(web_dir);
+    if (!app.web_dir)
+        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
+    app.token = load_token(reset_token);
+    app.loop = g_main_loop_new(NULL, FALSE);
+    app.nama_airplay = airplay.nama;
+    app.hp = hp_new(&app, !app.no_cable, !no_window);
+    if (!server_start(&app, &err))
+        return fail(err->message);
+    if (!no_files)
+        mulai_localsend(&app);
+    Jetson *jetson = app.no_cable ? NULL : jetson_new(!no_window);
+
+#ifdef G_OS_WIN32
+    char *uxplay = no_airplay ? NULL : win_find_uxplay();
+    if (uxplay)
+        win_stop_stale_uxplay(uxplay);
+#else
+    char *uxplay = no_airplay ? NULL : find_uxplay();
+#endif
+    Airplay *penerima = uxplay ? airplay_new(uxplay, &airplay) : NULL;
+    g_free(uxplay);
+    if (penerima)
+        tsunagu_event("receiver", "state", "starting", "name", airplay.nama, NULL);
+    else if (!no_airplay)
+        tsunagu_event("warning", "message",
+#ifdef G_OS_WIN32
+                      "UxPlay tidak ditemukan, jadi AirPlay dari iPad tidak aktif. Pasang ulang Tsunagu-Pad.", NULL);
+#else
+                      "UxPlay belum terpasang, jadi AirPlay dari iPad tidak aktif. Jalankan ./install.sh "
+                      "(atau: sudo apt install uxplay).", NULL);
+#endif
+
+    Siap siap = { .app = &app };
+    siap_hitung(&siap);
+    siap_kabari(&siap);
+    guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
+    g_printerr("Tsunagu-Pad siap. Tancapkan HP atau Jetson, pilih %s di Screen Mirroring iPad, atau buka %s\n",
+               airplay.nama, siap.pertama);
+
+#ifdef G_OS_WIN32
+    win_quit_watch(app.loop);
+#else
+    g_unix_signal_add(SIGINT, on_quit_signal, app.loop);
+    g_unix_signal_add(SIGTERM, on_quit_signal, app.loop);
+#endif
+    g_main_loop_run(app.loop);
+
+    g_source_remove(siap_timer);
+    airplay_free(penerima);
+    jetson_free(jetson);
+    localsend_free(g_steal_pointer(&app.localsend));
+    hp_free(g_steal_pointer(&app.hp));
+    server_stop(&app);
+    g_main_loop_unref(app.loop);
+    g_free(siap.urls);
+    g_free(siap.pertama);
+    g_free(app.token);
+    g_free(app.web_dir);
+    return 0;
 }
 
 /* Cepat dan tanpa uji encoder: dipanggil panel setiap kali dimuat. */
@@ -1111,6 +1231,43 @@ static int cmd_hotspot(const char *what)
     return ok ? 0 : 1;
 }
 
+/* Dititipkan ke Tsunagu-Pad yang sedang jalan (mode apa pun) lewat D-Bus. */
+static int cmd_send(int argc, char **argv)
+{
+    if (argc < 2)
+        return fail("Pemakaian: tsunagupad send BERKAS...");
+    adopt_session_env();
+    GStrvBuilder *b = g_strv_builder_new();
+    for (int i = 1; i < argc; i++) {
+        GFile *f = g_file_new_for_commandline_arg(argv[i]);
+        char *path = g_file_get_path(f);
+        if (path)
+            g_strv_builder_add(b, path);
+        g_free(path);
+        g_object_unref(f);
+    }
+    char **daftar = g_strv_builder_end(b);
+    g_strv_builder_unref(b);
+    GError *e = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e);
+    GVariant *r = bus ? g_dbus_connection_call_sync(bus, "io.github.khaichi11.Tsunagupad", "/io/github/khaichi11/Tsunagupad",
+                                                    "io.github.khaichi11.Tsunagupad.Perangkat", "KirimBerkas",
+                                                    g_variant_new("(^as)", daftar), NULL,
+                                                    G_DBUS_CALL_FLAGS_NO_AUTO_START, 10000, NULL, &e) : NULL;
+    g_strfreev(daftar);
+    g_clear_object(&bus);
+    if (!r) {
+        gboolean mati = g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
+                        g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER);
+        g_dbus_error_strip_remote_error(e);
+        int kode = fail(mati ? "Tsunagu-Pad belum menyala. Nyalakan dari panel dulu." : e->message);
+        g_error_free(e);
+        return kode;
+    }
+    g_variant_unref(r);
+    return 0;
+}
+
 #endif /* !G_OS_WIN32 */
 
 static void usage(void)
@@ -1119,7 +1276,7 @@ static void usage(void)
     g_print("Tsunagu-Pad %s, satukan layar Windows dan iPad\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--monitor M] [--second WxH] [--quality Q] [--encoder E] ...\n"
-            "  tsunagupad receive [--name NAMA] [--fullscreen] ...\n"
+            "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
             "  tsunagupad on | off | status\n"
             "  tsunagupad hotspot on|off|status|config NAMA\n"
             "  tsunagupad monitors\n"
@@ -1133,8 +1290,9 @@ static void usage(void)
     g_print("Tsunagu-Pad %s, satukan layar Ubuntu dan iPad\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--region X,Y,W,H] [--quality Q] [--encoder E] ...\n"
-            "  tsunagupad receive [--name NAMA] [--fullscreen] ...\n"
+            "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
             "  tsunagupad on | off | status\n"
+            "  tsunagupad send BERKAS...\n"
             "  tsunagupad hotspot on|off\n"
             "  tsunagupad probe\n"
             "  tsunagupad capabilities\n"
@@ -1190,6 +1348,8 @@ int main(int argc, char **argv)
         return cmd_off();
     if (g_str_equal(cmd, "status"))
         return cmd_status();
+    if (g_str_equal(cmd, "send"))
+        return cmd_send(argc - 1, argv + 1);
     if (g_str_equal(cmd, "hotspot"))
         return cmd_hotspot(argc > 2 ? argv[2] : "");
 #endif

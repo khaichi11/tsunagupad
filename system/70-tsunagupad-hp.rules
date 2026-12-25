@@ -1,0 +1,10 @@
+# HP yang ditancapkan ke USB boleh dibuka oleh pengguna yang sedang login, supaya
+# Tsunagu-Pad bisa memintanya masuk mode aksesori (protokol resmi Android, tanpa USB
+# debugging). Daftar pabriknya sama dengan src/aoa.c.
+ACTION=="remove", GOTO="tsunagupad_hp_akhir"
+SUBSYSTEM!="usb", GOTO="tsunagupad_hp_akhir"
+ENV{DEVTYPE}!="usb_device", GOTO="tsunagupad_hp_akhir"
+ATTR{idVendor}=="18d1|2717|22d9|2d95|2a70|22b8|0fce|2ae5", TAG+="uaccess"
+ATTR{idVendor}=="04e8", ATTR{idProduct}=="68??", TAG+="uaccess"
+ENV{ID_USB_INTERFACES}=="*:060101:*|*:ff42??:*", TAG+="uaccess"
+LABEL="tsunagupad_hp_akhir"

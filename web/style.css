@@ -53,3 +53,23 @@ button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
 @media (max-width: 520px) { .tools button { min-width: 56px; min-height: 52px; } .tools button span { display: none; } .card { padding: 28px 22px 24px; } }
 @media (prefers-reduced-motion: reduce) { *:not(.spinner) { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .ke-presentasi { display: block; margin-top: 16px; padding: 12px; border-radius: 14px; background: var(--fill); color: var(--fg); font-size: 15px; font-weight: 600; text-decoration: none; }
+
+/* Kiriman foto dan berkas */
+.daftar-berkas { margin: 0; padding: 0; list-style: none; text-align: left; font-size: 14px; }
+.daftar-berkas li { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin-top: 8px; padding: 10px 14px; border-radius: 14px; background: var(--fill); }
+.daftar-berkas a { color: #64b5ff; font-weight: 600; text-decoration: none; }
+.daftar-berkas progress { grid-column: 1 / -1; width: 100%; height: 4px; accent-color: var(--accent); }
+.berkas-nama { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.berkas-ket { color: var(--muted); font-variant-numeric: tabular-nums; }
+[data-keadaan=gagal] .berkas-ket { grid-column: 1 / -1; color: #ff9f8f; }
+#kiriman { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(320px, calc(100vw - 24px)); max-height: 50vh; overflow-y: auto; z-index: 5; }
+#kiriman li { background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px); }
+
+/* Halaman pemasangan (pasang.html) */
+.halaman { display: grid; place-items: center; height: auto; min-height: 100%; padding: 24px; overflow: auto; background: radial-gradient(120% 80% at 50% -10%, #16233d 0%, #0a0f1c 45%, #000 100%) fixed; }
+.tombol { display: block; width: 100%; margin-top: 12px; padding: 14px 20px; border: 0; border-radius: 16px; background: var(--accent); color: var(--ink); font-size: 17px; font-weight: 600; text-align: center; text-decoration: none; }
+.tombol.kedua { background: var(--fill-strong); }
+.tombol:active { filter: brightness(.88); }
+.halaman .hint { margin-top: 16px; }
+.halaman .hint a { color: #64b5ff; text-decoration: none; }
+.halaman #btn-lang { margin-left: auto; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 13px; font-weight: 600; }

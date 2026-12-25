@@ -172,20 +172,20 @@ static void frame_mac(const guint8 key[32], const guint8 seq[8], const guint8 *d
     hmac_sha256(key, 32, parts, lens, 2, out);
 }
 
-GBytes *channel_seal(Channel *c, const char *text, gsize len)
+GBytes *channel_seal(Channel *c, const void *isi, gsize len)
 {
     guint8 *frame = g_malloc(FRAME_HEADER + len);
     c->tx_seq++;
     put_seq(frame, c->tx_seq);
     guint8 nonce[12] = { 0 };
     memcpy(nonce + 4, frame, 8);
-    memcpy(frame + FRAME_HEADER, text, len);
+    memcpy(frame + FRAME_HEADER, isi, len);
     chacha20_xor(c->tx_enc, nonce, 0, frame + FRAME_HEADER, len);
     frame_mac(c->tx_mac, frame, frame + FRAME_HEADER, len, frame + 8);
     return g_bytes_new_take(frame, FRAME_HEADER + len);
 }
 
-char *channel_open(Channel *c, const guint8 *frame, gsize len)
+guint8 *channel_open(Channel *c, const guint8 *frame, gsize len, gsize *n_out)
 {
     if (len < FRAME_HEADER)
         return NULL;
@@ -199,11 +199,12 @@ char *channel_open(Channel *c, const guint8 *frame, gsize len)
     c->rx_seq++;
 
     gsize n = len - FRAME_HEADER;
-    char *text = g_malloc(n + 1);
-    memcpy(text, frame + FRAME_HEADER, n);
+    guint8 *isi = g_malloc(n + 1);
+    memcpy(isi, frame + FRAME_HEADER, n);
     guint8 nonce[12] = { 0 };
     memcpy(nonce + 4, frame, 8);
-    chacha20_xor(c->rx_enc, nonce, 0, (guint8 *) text, n);
-    text[n] = '\0';
-    return text;
+    chacha20_xor(c->rx_enc, nonce, 0, isi, n);
+    isi[n] = '\0';
+    *n_out = n;
+    return isi;
 }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="hp.css">
+<title>Tsunagu-Pad</title>
+</head>
+<body>
+<main id="bidang" tabindex="0"><canvas id="layar"></canvas><p id="pesan" role="status"></p></main>
+<nav id="bilah">
+  <button id="kembali" class="kendali"><svg viewBox="0 0 24 24"><path d="M15 5 7 12l8 7z"/></svg></button>
+  <button id="beranda" class="kendali"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></svg></button>
+  <button id="terkini" class="kendali"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+  <span id="ket"></span>
+  <button id="kirim"><svg viewBox="0 0 24 24"><path d="M12 16V5M7 9.5 12 4.5l5 5M5 19h14"/></svg></button>
+  <button id="penuh"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</nav>
+<ul id="daftar"></ul>
+<input id="pilih" type="file" multiple hidden>
+<script src="berkas.js"></script>
+<script src="hp.js"></script>
+</body>
+</html>

@@ -514,6 +514,49 @@ void win_stop_stale_share(guint port)
         Sleep(100);
 }
 
+/* Mode terima yang tertinggal; nomor prosesnya dicatat setiap kali mulai. */
+void win_stop_stale_receive(void)
+{
+    char *dir = win_state_dir(), *path = g_build_filename(dir, "receive.pid", NULL), *isi = NULL;
+    if (g_file_get_contents(path, &isi, NULL, NULL)) {
+        guint32 pid = (guint32) g_ascii_strtoull(isi, NULL, 10);
+        if (pid && pid != GetCurrentProcessId() && win_process_is(pid, "tsunagupad.exe"))
+            win_signal_quit(pid, 5000);
+        g_free(isi);
+    }
+    isi = g_strdup_printf("%lu", (unsigned long) GetCurrentProcessId());
+    g_file_set_contents(path, isi, -1, NULL);
+    g_free(isi);
+    g_free(path);
+    g_free(dir);
+}
+
+void win_klip(const char *utf8)
+{
+    wchar_t *w = win_utf16(utf8);
+    gsize n = (wcslen(w) + 1) * sizeof *w;
+    HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, n);
+    void *d = m ? GlobalLock(m) : NULL;
+    if (d) {
+        memcpy(d, w, n);
+        GlobalUnlock(m);
+        /* Papan klip bisa sesaat dipegang program lain. */
+        for (int i = 0; i < 10 && m; i++) {
+            if (OpenClipboard(NULL)) {
+                EmptyClipboard();
+                if (SetClipboardData(CF_UNICODETEXT, m))
+                    m = NULL;           /* sekarang milik Windows */
+                CloseClipboard();
+                break;
+            }
+            Sleep(20);
+        }
+    }
+    if (m)
+        GlobalFree(m);
+    g_free(w);
+}
+
 gboolean win_console_session(void)
 {
     DWORD session = 0;

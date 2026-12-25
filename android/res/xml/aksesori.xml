@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Harus sama dengan yang dikirim src/aoa.c. -->
+<resources>
+    <usb-accessory manufacturer="Tsunagu-Pad" model="Laptop" />
+</resources>

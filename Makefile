@@ -3,7 +3,7 @@
 #   Windows:  make            di terminal MSYS2 UCRT64 (lihat windows/build.sh untuk pemasangnya)
 #   Silang:   make WINDOWS=1 CC=x86_64-w64-mingw32-gcc WINDRES=x86_64-w64-mingw32-windres PKG_CONFIG=...
 
-VERSION  := 0.2.0
+VERSION  := 0.3.0
 
 ifeq ($(OS),Windows_NT)
 WINDOWS := 1
@@ -18,7 +18,7 @@ PYTHON     ?= python3
 
 WIN_PKGS := gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-rtp-1.0 \
             gstreamer-webrtc-1.0 gstreamer-sdp-1.0 \
-            libsoup-3.0 json-glib-1.0 gio-2.0 libqrencode
+            libsoup-3.0 json-glib-1.0 gio-2.0 libqrencode libcrypto
 WIN_DEFS := -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DTSUNAGUPAD_VERSION='"$(VERSION)"'
 CFLAGS   ?= -O2 -g
 CFLAGS   += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers $(WIN_DEFS)
@@ -31,7 +31,7 @@ TRAY_LIBS     := $(shell $(PKG_CONFIG) --libs glib-2.0 json-glib-1.0) \
                  -liphlpapi -lshell32 -luser32 -lgdi32 -lws2_32 -ladvapi32
 
 WIN_SRC := src/main.c src/server.c src/share.c src/encoder.c src/playout.c src/qr.c src/crypto.c \
-           src/kabel.c \
+           src/kabel.c src/hp.c src/berkas.c src/jendela.c src/jetson.c src/localsend.c src/airplay.c \
            $(wildcard src/win/*.c)
 WIN_OBJ := $(WIN_SRC:src/%.c=build/win/%.o)
 comma := ,
@@ -77,11 +77,12 @@ BINDIR   ?= $(PREFIX)/bin
 DATADIR  ?= $(PREFIX)/share/tsunagupad
 EXT_UUID := tsunagu-pad@local
 EXT_DIR  ?= $(HOME)/.local/share/gnome-shell/extensions/$(EXT_UUID)
+NAUTILUS_DIR ?= $(HOME)/.local/share/nautilus/scripts
 USER_UNIT_DIR ?= $(HOME)/.config/systemd/user
 AUTOSTART_UNIT := tsunagupad-share.service
 
 PKGS     := gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-rtp-1.0 libpipewire-0.3 \
-            libsoup-3.0 json-glib-1.0 gio-unix-2.0 libqrencode x11 xtst xext xfixes
+            libsoup-3.0 json-glib-1.0 gio-unix-2.0 libqrencode libcrypto libusb-1.0 x11 xtst xext xfixes
 CFLAGS   ?= -O2 -g
 CFLAGS   += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
             $(shell pkg-config --cflags $(PKGS)) \
@@ -106,10 +107,17 @@ build/%.o: src/%.c Makefile | build
 build:
 	mkdir -p build
 
+# Aplikasi Android. Tanpa Android SDK dan JDK pemasangan tetap jalan, hanya tanpa APK.
+apk:
+	android/bangun.sh dist/android
+
 install: all
+	-@android/bangun.sh dist/android || echo "Aplikasi Android dilewati."
 	install -Dm755 build/tsunagupad "$(DESTDIR)$(BINDIR)/tsunagupad"
 	install -d "$(DESTDIR)$(DATADIR)/web"
 	install -m644 web/* "$(DESTDIR)$(DATADIR)/web/"
+	for a in dist/android/*.apk; do [ ! -f "$$a" ] || install -m644 "$$a" "$(DESTDIR)$(DATADIR)/web/"; done
+	install -Dm755 system/kirim-berkas "$(DESTDIR)$(NAUTILUS_DIR)/Tsunagu-Pad"
 	install -d "$(DESTDIR)$(EXT_DIR)"
 	cp -r extension/$(EXT_UUID)/. "$(DESTDIR)$(EXT_DIR)/"
 
@@ -135,11 +143,12 @@ login-undo:
 
 uninstall: no-autostart
 	rm -f "$(BINDIR)/tsunagupad"
+	rm -f "$(NAUTILUS_DIR)/Tsunagu-Pad"
 	rm -rf "$(DATADIR)" "$(EXT_DIR)"
 
 clean:
 	rm -rf build
 
-.PHONY: all install autostart no-autostart login-setup login-undo uninstall clean
+.PHONY: all apk install autostart no-autostart login-setup login-undo uninstall clean
 
 endif

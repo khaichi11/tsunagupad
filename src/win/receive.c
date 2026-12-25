@@ -1,27 +1,31 @@
 /* iPad -> Windows: menjalankan UxPlay (penerima AirPlay open source, GPL)
- * yang ikut terpasang bersama Tsunagu-Pad.
+ * yang ikut terpasang bersama Tsunagu-Pad. Yang menjaganya tetap jalan ada di
+ * src/airplay.c.
  *
  * UxPlay versi ini membawa penyiar mDNS sendiri, jadi Bonjour dari Apple
  * tidak perlu dipasang. Penyiar itu hanya mengumumkan di satu adaptor
  * jaringan; lewat tambalan kecil (windows/uxplay-mdns-interface.patch)
- * adaptornya dipilih di sini. Windows tidak punya execv yang menggantikan proses,
- * jadi UxPlay dijalankan sebagai anak proses di dalam job object: bila proses
- * ini dihentikan dengan cara apa pun, UxPlay ikut berhenti.
+ * adaptornya dipilih di sini. UxPlay dijalankan di dalam job object: bila
+ * proses ini dihentikan dengan cara apa pun, UxPlay ikut berhenti.
  * SPDX-License-Identifier: MIT
  */
 #include <windows.h>
+#include <gio/gio.h>
 #include <psapi.h>
 #include <string.h>
 #include <tlhelp32.h>
 
 #include "win.h"
 
-static HANDLE child;
+static HANDLE child, job;
+static WinSelesai child_selesai;
+static gpointer child_user;
+static guint child_gen;
 
 /* UxPlay yang tertinggal (mis. setelah panel ditutup paksa) masih memegang
  * port AirPlay dan nama penerimanya; dihentikan dulu sebelum mulai. Hanya
  * UxPlay milik Tsunagu-Pad sendiri yang disentuh. */
-static void stop_stale_uxplay(const char *uxplay)
+void win_stop_stale_uxplay(const char *uxplay)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE)
@@ -47,130 +51,121 @@ static void stop_stale_uxplay(const char *uxplay)
     CloseHandle(snap);
 }
 
-static BOOL WINAPI on_ctrl(DWORD type)
-{
-    /* Ctrl+C, jendela ditutup, atau logoff: UxPlay menerima sinyal yang sama
-     * dari konsol bersama dan berhenti sendiri. Proses ini menunggunya. */
-    return TRUE;
-}
+typedef struct {
+    HANDLE proses;
+    guint gen;
+    DWORD kode;
+} Tunggu;
 
-static DWORD WINAPI quit_thread(LPVOID event)
+static gboolean child_habis(gpointer data)
 {
-    WaitForSingleObject(event, INFINITE);
-    /* Berhenti dengan rapi: UxPlay mengirim kabar "pamit" mDNS supaya
-     * namanya langsung hilang dari daftar Screen Mirroring di iPad. */
-    if (GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) && WaitForSingleObject(child, 3000) == WAIT_OBJECT_0)
-        return 0;
-    TerminateProcess(child, 0);
-    return 0;
-}
-
-int win_cmd_receive(const char *name, int fps, gboolean fullscreen, gboolean pin, gboolean no_audio)
-{
-    char *uxplay = win_find_uxplay();
-    if (!uxplay) {
-        tsunagu_event("error", "message", "UxPlay tidak ditemukan. Pasang ulang Tsunagu-Pad.", NULL);
-        g_printerr("tsunagupad: UxPlay tidak ditemukan. Pasang ulang Tsunagu-Pad.\n");
-        return 1;
+    Tunggu *t = data;
+    /* Yang sudah dihentikan sendiri tidak dilaporkan. */
+    if (t->gen == child_gen && child) {
+        CloseHandle(child);
+        child = NULL;
+        child_selesai((int) t->kode, child_user);
     }
-    stop_stale_uxplay(uxplay);
+    CloseHandle(t->proses);
+    g_free(t);
+    return G_SOURCE_REMOVE;
+}
 
-    char *fps_str = g_strdup_printf("%d", CLAMP(fps, 10, 60));
-    GPtrArray *args = g_ptr_array_new();
-    g_ptr_array_add(args, uxplay);
-    g_ptr_array_add(args, "-n");
-    g_ptr_array_add(args, (char *) name);
-    g_ptr_array_add(args, "-nh");
-    g_ptr_array_add(args, "-p");
-    g_ptr_array_add(args, "-fps");
-    g_ptr_array_add(args, fps_str);
-    g_ptr_array_add(args, "-vsync");
-    g_ptr_array_add(args, "no");
-    g_ptr_array_add(args, "-nohold");
-    /* Sama seperti di Linux: jeda dari iPad (layar dikunci, pindah aplikasi)
-     * bukan tanda sesi mati, dan jendelanya tetap ada untuk sambungan berikutnya. */
-    g_ptr_array_add(args, "-reset");
-    g_ptr_array_add(args, "0");
-    g_ptr_array_add(args, "-nc");
-    /* Direct3D 11: dekoder perangkat keras dan jendela biasa yang bisa
-     * dijadikan layar penuh (juga dengan Alt+Enter). */
-    g_ptr_array_add(args, "-vs");
-    g_ptr_array_add(args, "d3d11videosink");
-    if (fullscreen)
-        g_ptr_array_add(args, "-fs");
-    if (pin)
-        g_ptr_array_add(args, "-pin");
-    if (no_audio)
-        g_ptr_array_add(args, "-a");
-    g_ptr_array_add(args, NULL);
-    char *cmdline = win_quote_args((const char *const *) args->pdata);
-    g_ptr_array_free(args, TRUE);
-    g_free(fps_str);
+static gpointer tunggu(gpointer data)
+{
+    Tunggu *t = data;
+    WaitForSingleObject(t->proses, INFINITE);
+    GetExitCodeProcess(t->proses, &t->kode);
+    g_idle_add(child_habis, t);
+    return NULL;
+}
 
+/* args[0] = uxplay.exe. selesai dipanggil di thread utama bila UxPlay berhenti sendiri. */
+gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer user, GError **error)
+{
     /* Bila Mobile Hotspot menyala, iPad hampir pasti tersambung lewat situ
      * (jaringan kampus seperti eduroam memblokir perangkat saling melihat),
      * jadi iPad hanya bisa menemukan penerima ini bila diumumkan di sana.
      * Tanpa tambalan, UxPlay selalu melewati adaptor hotspot. */
+    static char *sendiri;               /* nilai yang dipasang program ini, bukan pengguna */
     const char *network = "lan";
     const char *preset = g_getenv("UXPLAY_MDNS_IPV4");
-    if (preset && *preset) {
+    if (preset && *preset && g_strcmp0(preset, sendiri) != 0) {
         network = "custom";
     } else {
         char *hotspot = win_hotspot_address();
+        g_free(sendiri);
+        sendiri = hotspot;
         if (hotspot) {
             g_setenv("UXPLAY_MDNS_IPV4", hotspot, TRUE);
             network = "hotspot";
-            g_free(hotspot);
+        } else {
+            g_unsetenv("UXPLAY_MDNS_IPV4");
         }
     }
 
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    if (job) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit;
-        memset(&limit, 0, sizeof limit);
-        limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit);
+    if (!job) {
+        job = CreateJobObjectW(NULL, NULL);
+        if (job) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit;
+            memset(&limit, 0, sizeof limit);
+            limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit);
+        }
     }
 
+    /* stdin milik panel hanya untuk program ini; UxPlay diberi NUL. */
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     STARTUPINFOW si = { .cb = sizeof si };
     si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdInput = nul;
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi = { 0 };
+    char *cmdline = win_quote_args(args);
     wchar_t *wcmd = win_utf16(cmdline);
     BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    DWORD galat = GetLastError();
     g_free(wcmd);
     g_free(cmdline);
+    if (nul != INVALID_HANDLE_VALUE)
+        CloseHandle(nul);
     if (!ok) {
-        char *msg = g_win32_error_message(GetLastError());
-        tsunagu_event("error", "message", msg, NULL);
-        g_printerr("tsunagupad: UxPlay gagal dijalankan: %s\n", msg);
+        char *msg = g_win32_error_message(galat);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "UxPlay gagal dijalankan: %s", msg);
         g_free(msg);
-        g_free(uxplay);
-        return 1;
+        return FALSE;
     }
     if (job)
         AssignProcessToJobObject(job, pi.hProcess);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     child = pi.hProcess;
-    tsunagu_event("receiver", "state", "starting", "name", name, "network", network, NULL);
+    child_selesai = selesai;
+    child_user = user;
+    tsunagu_event("receiver", "state", "starting", "network", network, NULL);
 
-    SetConsoleCtrlHandler(on_ctrl, TRUE);
-    HANDLE quit = win_create_quit_event();
-    if (quit) {
-        HANDLE t = CreateThread(NULL, 0, quit_thread, quit, 0, NULL);
-        if (t)
-            CloseHandle(t);
+    Tunggu *t = g_new0(Tunggu, 1);
+    t->gen = ++child_gen;
+    if (!DuplicateHandle(GetCurrentProcess(), child, GetCurrentProcess(), &t->proses, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        g_free(t);
+        return TRUE;                    /* tetap jalan, hanya tidak dijaga */
     }
+    g_thread_unref(g_thread_new("uxplay", tunggu, t));
+    return TRUE;
+}
 
-    WaitForSingleObject(child, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(child, &code);
+/* Berhenti dengan rapi: UxPlay mengirim kabar "pamit" mDNS supaya namanya langsung
+ * hilang dari daftar Screen Mirroring di iPad. Ctrl+C sampai ke semua proses di
+ * konsol yang sama; program ini sendiri mengabaikannya (win_quit_watch). */
+void win_uxplay_henti(void)
+{
+    if (!child)
+        return;
+    child_gen++;
+    if (!GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) || WaitForSingleObject(child, 3000) != WAIT_OBJECT_0)
+        TerminateProcess(child, 0);
     CloseHandle(child);
-    if (job)
-        CloseHandle(job);
-    g_free(uxplay);
-    return (int) code;
+    child = NULL;
 }

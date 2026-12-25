@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kirim_ke_laptop">Kirim ke laptop</string>
+    <string name="kontrol_isi">Mengizinkan laptop mengetuk, menggeser, dan mengetik di HP ini selama layarnya ditampilkan di sana lewat Wi-Fi. Hanya dipakai saat tersambung ke laptop yang sudah dipasangkan. Isi layar tidak disimpan dan tidak dikirim ke tempat lain.</string>
+    <string name="kanal">Layar di laptop</string>
+    <string name="notif_layar">Layar ini tampil di %s</string>
+    <string name="notif_sambung">Tersambung ke %s</string>
+    <string name="berhenti">Berhenti</string>
+    <string name="mulai">Tampilkan layar ini di laptop</string>
+    <string name="sambung_lagi">Sambungkan ke %s</string>
+    <string name="belum">Nyalakan Tsunagu-Pad di laptop (mode HP/iPad ke laptop), lalu colokkan kabel USB atau pindai QR-nya dengan kamera.</string>
+    <string name="menyambung">Menyambung ke %s…</string>
+    <string name="tunggu_izin">Izinkan HP ini di jendela yang muncul di laptop.</string>
+    <string name="tersambung">Tersambung ke %s</string>
+    <string name="tampil">Layar ini tampil di %s</string>
+    <string name="kontrol_ket">Lewat kabel USB kontrol langsung jalan. Lewat Wi-Fi, nyalakan dulu Tsunagu-Pad di Aksesibilitas.</string>
+    <string name="kontrol_aktif">Kontrol lewat Wi-Fi sudah menyala</string>
+    <string name="buka_setelan">Buka setelan Aksesibilitas</string>
+    <string name="gagal_sambung">Tidak bisa menyambung ke laptop. Pastikan keduanya di Wi-Fi atau hotspot yang sama.</string>
+    <string name="ditolak">Laptop tidak menerima sambungan ini. Pindai ulang QR-nya.</string>
+    <string name="putus">Sambungan terputus.</string>
+    <string name="kirim_belum">Belum tersambung ke laptop. Colokkan kabel USB atau buka Tsunagu-Pad dulu.</string>
+    <string name="kirim_jalan">Mengirim %1$s (%2$d dari %3$d)…</string>
+    <string name="kirim_selesai">Terkirim. Berkasnya ada di folder Unduhan laptop.</string>
+    <string name="kirim_gagal">%s tidak bisa dikirim.</string>
+    <string name="klip_terkirim">Teks disalin ke papan klip laptop.</string>
+    <string name="tutup">Tutup</string>
+    <string name="diterima">Diterima dari laptop: %s</string>
+</resources>

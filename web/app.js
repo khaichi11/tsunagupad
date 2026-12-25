@@ -48,6 +48,10 @@ const STRINGS = {
     info: 'Info',
     reconnect: 'Reconnect',
     shortcuts: 'Shortcuts',
+    files: 'Send files',
+    file_save: 'Save',
+    file_wait: 'Waiting',
+    file_failed: 'Failed',
     tagline: 'REMOTE DISPLAY',
     touch_mouse: 'Touch: Mouse',
     touch_scroll: 'Touch: Scroll',
@@ -77,6 +81,10 @@ const STRINGS = {
     info: 'Info',
     reconnect: 'Sambung ulang',
     shortcuts: 'Pintasan',
+    files: 'Kirim berkas',
+    file_save: 'Simpan',
+    file_wait: 'Menunggu',
+    file_failed: 'Gagal',
     tagline: 'LAYAR JARAK JAUH',
     touch_mouse: 'Sentuh: Mouse',
     touch_scroll: 'Sentuh: Gulir',
@@ -182,6 +190,10 @@ function send(msg) {
   if (ws && ws.readyState === WebSocket.OPEN && channel && ready) ws.send(channel.seal(msg));
 }
 
+/* Foto dan berkas lewat sambungan yang sama; isinya di web/berkas.js. */
+const berkas = new TsunaguBerkas.Berkas((p) => { if (ready && ws?.readyState === WebSocket.OPEN) ws.send(channel.sealBytes(p)); },
+  TsunaguBerkas.daftar($('kiriman'), () => ({ simpan: t('file_save'), antre: t('file_wait'), gagal: t('file_failed') })));
+
 /* Lewat kabel USB-C, komputernya sendiri yang memberi kode akses: tidak perlu QR. */
 async function kodeDariKabel() {
   try {
@@ -205,6 +217,7 @@ function connect() {
   if (ws) {
     ws.onclose = null;
     ws.close();
+    berkas.putus();
   }
   closePeer();
   showKey('connecting', { spinner: true });
@@ -235,19 +248,25 @@ function connect() {
       }
       return;
     }
-    const msg = channel ? channel.open(ev.data) : null;
-    if (!msg) {
+    const isi = channel ? channel.openBytes(ev.data) : null;
+    if (!isi) {
       // Pesan yang tidak lolos verifikasi: sambungan ini tidak bisa dipercaya lagi.
       sock.close(4002, 'integrity');
       return;
     }
+    if (isi[0] === 70) berkas.pesan(isi.subarray(1));   // "F": bagian berkas
+    if (isi[0] !== 123) return;                         // selain "{" bukan pesan JSON
+    const msg = JSON.parse(new TextDecoder().decode(isi));
     if (msg.type === 'menunggu_izin') {
       /* Perangkat baru: kirim kuncinya, lalu tunggu izin di layar komputer. */
       sock.send(channel.seal(TsunaguSecure.pesanDaftar()));
       showKey('waiting_approval', { spinner: true });
       return;
     }
-    if (msg.type === 'welcome') ready = true;
+    if (msg.type === 'welcome') {
+      ready = true;
+      berkas.tersambung();
+    }
     chain = chain.then(() => onSignal(msg)).catch((err) => console.error(err));
   };
   sock.onclose = (ev) => {
@@ -255,6 +274,7 @@ function connect() {
     ws = null;
     channel = null;
     ready = false;
+    berkas.putus();
     closePeer();
     if (ev.code === 4001) {
       if (lastError && !/kode akses|access key/i.test(lastError)) showText(lastError, { button: 'retry' });
@@ -830,6 +850,12 @@ $('btn-info').addEventListener('click', () => {
   store.set('tsunagupad.hud', hud.hidden ? '0' : '1');
   keepToolbarOpen();
 });
+
+$('btn-berkas').addEventListener('click', () => {
+  collapseToolbar();
+  $('pilih-berkas').click();
+});
+$('pilih-berkas').addEventListener('change', (e) => { berkas.tambah(e.target.files); e.target.value = ''; });
 
 $('btn-reconnect').addEventListener('click', () => {
   collapseToolbar();

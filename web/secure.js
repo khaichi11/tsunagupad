@@ -83,36 +83,57 @@ const TsunaguSecure = (() => {
     return sha256(concat([opad, sha256(concat([ipad, ...parts]))]));
   }
 
-  function rotl(v, n) { return (v << n) | (v >>> (32 - n)); }
-
-  /* ChaCha20 RFC 8439; data diubah di tempat. */
+  /* ChaCha20 RFC 8439; data diubah di tempat. Dibuka tanpa fungsi kecil dan bekerja per
+   * kata 32 bit supaya berkas besar tidak menunggu enkripsi. */
   function chacha20(key, nonce, counter, data) {
     const kv = new DataView(key.buffer, key.byteOffset, 32);
     const nv = new DataView(nonce.buffer, nonce.byteOffset, 12);
-    const s = new Uint32Array(16);
-    s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
-    for (let i = 0; i < 8; i++) s[4 + i] = kv.getUint32(i * 4, true);
-    s[12] = counter;
-    for (let i = 0; i < 3; i++) s[13 + i] = nv.getUint32(i * 4, true);
-    const x = new Uint32Array(16);
-    const block = new Uint8Array(64);
-    const bv = new DataView(block.buffer);
-    const qr = (a, b, c, d) => {
-      x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 16);
-      x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 12);
-      x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 8);
-      x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 7);
-    };
-    for (let off = 0; off < data.length; off += 64) {
-      x.set(s);
+    const k0 = kv.getInt32(0, true), k1 = kv.getInt32(4, true), k2 = kv.getInt32(8, true), k3 = kv.getInt32(12, true);
+    const k4 = kv.getInt32(16, true), k5 = kv.getInt32(20, true), k6 = kv.getInt32(24, true), k7 = kv.getInt32(28, true);
+    const n0 = nv.getInt32(0, true), n1 = nv.getInt32(4, true), n2 = nv.getInt32(8, true);
+    /* Semua perangkat yang didukung little-endian, sama dengan urutan byte ChaCha20. */
+    const kata = data.byteOffset % 4 === 0 ? new Int32Array(data.buffer, data.byteOffset, data.length >> 2) : null;
+    const block = new Int32Array(16);
+    const byte = new Uint8Array(block.buffer);
+    let c = counter | 0;
+    for (let off = 0; off < data.length; off += 64, c = (c + 1) | 0) {
+      let x0 = 0x61707865, x1 = 0x3320646e, x2 = 0x79622d32, x3 = 0x6b206574;
+      let x4 = k0, x5 = k1, x6 = k2, x7 = k3, x8 = k4, x9 = k5, x10 = k6, x11 = k7;
+      let x12 = c, x13 = n0, x14 = n1, x15 = n2;
       for (let i = 0; i < 10; i++) {
-        qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15);
-        qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14);
+        x0 = (x0 + x4) | 0; x12 ^= x0; x12 = (x12 << 16) | (x12 >>> 16); x8 = (x8 + x12) | 0; x4 ^= x8; x4 = (x4 << 12) | (x4 >>> 20);
+        x0 = (x0 + x4) | 0; x12 ^= x0; x12 = (x12 << 8) | (x12 >>> 24); x8 = (x8 + x12) | 0; x4 ^= x8; x4 = (x4 << 7) | (x4 >>> 25);
+        x1 = (x1 + x5) | 0; x13 ^= x1; x13 = (x13 << 16) | (x13 >>> 16); x9 = (x9 + x13) | 0; x5 ^= x9; x5 = (x5 << 12) | (x5 >>> 20);
+        x1 = (x1 + x5) | 0; x13 ^= x1; x13 = (x13 << 8) | (x13 >>> 24); x9 = (x9 + x13) | 0; x5 ^= x9; x5 = (x5 << 7) | (x5 >>> 25);
+        x2 = (x2 + x6) | 0; x14 ^= x2; x14 = (x14 << 16) | (x14 >>> 16); x10 = (x10 + x14) | 0; x6 ^= x10; x6 = (x6 << 12) | (x6 >>> 20);
+        x2 = (x2 + x6) | 0; x14 ^= x2; x14 = (x14 << 8) | (x14 >>> 24); x10 = (x10 + x14) | 0; x6 ^= x10; x6 = (x6 << 7) | (x6 >>> 25);
+        x3 = (x3 + x7) | 0; x15 ^= x3; x15 = (x15 << 16) | (x15 >>> 16); x11 = (x11 + x15) | 0; x7 ^= x11; x7 = (x7 << 12) | (x7 >>> 20);
+        x3 = (x3 + x7) | 0; x15 ^= x3; x15 = (x15 << 8) | (x15 >>> 24); x11 = (x11 + x15) | 0; x7 ^= x11; x7 = (x7 << 7) | (x7 >>> 25);
+        x0 = (x0 + x5) | 0; x15 ^= x0; x15 = (x15 << 16) | (x15 >>> 16); x10 = (x10 + x15) | 0; x5 ^= x10; x5 = (x5 << 12) | (x5 >>> 20);
+        x0 = (x0 + x5) | 0; x15 ^= x0; x15 = (x15 << 8) | (x15 >>> 24); x10 = (x10 + x15) | 0; x5 ^= x10; x5 = (x5 << 7) | (x5 >>> 25);
+        x1 = (x1 + x6) | 0; x12 ^= x1; x12 = (x12 << 16) | (x12 >>> 16); x11 = (x11 + x12) | 0; x6 ^= x11; x6 = (x6 << 12) | (x6 >>> 20);
+        x1 = (x1 + x6) | 0; x12 ^= x1; x12 = (x12 << 8) | (x12 >>> 24); x11 = (x11 + x12) | 0; x6 ^= x11; x6 = (x6 << 7) | (x6 >>> 25);
+        x2 = (x2 + x7) | 0; x13 ^= x2; x13 = (x13 << 16) | (x13 >>> 16); x8 = (x8 + x13) | 0; x7 ^= x8; x7 = (x7 << 12) | (x7 >>> 20);
+        x2 = (x2 + x7) | 0; x13 ^= x2; x13 = (x13 << 8) | (x13 >>> 24); x8 = (x8 + x13) | 0; x7 ^= x8; x7 = (x7 << 7) | (x7 >>> 25);
+        x3 = (x3 + x4) | 0; x14 ^= x3; x14 = (x14 << 16) | (x14 >>> 16); x9 = (x9 + x14) | 0; x4 ^= x9; x4 = (x4 << 12) | (x4 >>> 20);
+        x3 = (x3 + x4) | 0; x14 ^= x3; x14 = (x14 << 8) | (x14 >>> 24); x9 = (x9 + x14) | 0; x4 ^= x9; x4 = (x4 << 7) | (x4 >>> 25);
       }
-      for (let i = 0; i < 16; i++) bv.setUint32(i * 4, (x[i] + s[i]) >>> 0, true);
-      s[12]++;
-      const n = Math.min(64, data.length - off);
-      for (let i = 0; i < n; i++) data[off + i] ^= block[i];
+      x0 = (x0 + 0x61707865) | 0; x1 = (x1 + 0x3320646e) | 0; x2 = (x2 + 0x79622d32) | 0; x3 = (x3 + 0x6b206574) | 0;
+      x4 = (x4 + k0) | 0; x5 = (x5 + k1) | 0; x6 = (x6 + k2) | 0; x7 = (x7 + k3) | 0;
+      x8 = (x8 + k4) | 0; x9 = (x9 + k5) | 0; x10 = (x10 + k6) | 0; x11 = (x11 + k7) | 0;
+      x12 = (x12 + c) | 0; x13 = (x13 + n0) | 0; x14 = (x14 + n1) | 0; x15 = (x15 + n2) | 0;
+      if (kata && data.length - off >= 64) {
+        const o = off >> 2;
+        kata[o] ^= x0; kata[o + 1] ^= x1; kata[o + 2] ^= x2; kata[o + 3] ^= x3;
+        kata[o + 4] ^= x4; kata[o + 5] ^= x5; kata[o + 6] ^= x6; kata[o + 7] ^= x7;
+        kata[o + 8] ^= x8; kata[o + 9] ^= x9; kata[o + 10] ^= x10; kata[o + 11] ^= x11;
+        kata[o + 12] ^= x12; kata[o + 13] ^= x13; kata[o + 14] ^= x14; kata[o + 15] ^= x15;
+      } else {
+        block[0] = x0; block[1] = x1; block[2] = x2; block[3] = x3; block[4] = x4; block[5] = x5; block[6] = x6; block[7] = x7;
+        block[8] = x8; block[9] = x9; block[10] = x10; block[11] = x11; block[12] = x12; block[13] = x13; block[14] = x14; block[15] = x15;
+        const n = Math.min(64, data.length - off);
+        for (let i = 0; i < n; i++) data[off + i] ^= byte[i];
+      }
     }
     return data;
   }
@@ -179,7 +200,11 @@ const TsunaguSecure = (() => {
     }
 
     seal(msg) {
-      const body = enc.encode(JSON.stringify(msg));
+      return this.sealBytes(enc.encode(JSON.stringify(msg)));
+    }
+
+    /* Pesan biner (berkas, teks untuk papan klip); isi body ditimpa. */
+    sealBytes(body) {
       const seq = seqBytes(++this.txSeq);
       const nonce = new Uint8Array(12);
       nonce.set(seq, 4);
@@ -193,6 +218,13 @@ const TsunaguSecure = (() => {
 
     /* Mengembalikan pesan, atau null bila bingkainya palsu atau tidak berurutan. */
     open(buffer) {
+      const body = this.openBytes(buffer);
+      if (!body) return null;
+      try { return JSON.parse(dec.decode(body)); } catch { return null; }
+    }
+
+    /* Isi mentahnya. Pesan JSON selalu diawali '{'; selain itu pesan biner. */
+    openBytes(buffer) {
       const frame = new Uint8Array(buffer);
       if (frame.length < 40) return null;
       const seq = frame.subarray(0, 8);
@@ -202,8 +234,7 @@ const TsunaguSecure = (() => {
       this.rxSeq++;
       const nonce = new Uint8Array(12);
       nonce.set(seq, 4);
-      chacha20(this.rxEnc, nonce, 0, body);
-      try { return JSON.parse(dec.decode(body)); } catch { return null; }
+      return chacha20(this.rxEnc, nonce, 0, body);
     }
   }
 
