@@ -266,9 +266,10 @@ dengan HP sungguhan.
 - **Dari laptop:** **Kirim berkas…** di panel, atau `tsunagupad send BERKAS…`.
 
 Kiriman pertama dari sebuah perangkat selalu ditanyakan dulu. Berkasnya disimpan
-di `Unduhan/Tsunagu-Pad`. AirDrop dan Quick Share sendiri tidak bisa dipakai:
-Apple dan Google tidak menyediakan cara resmi untuk Linux maupun, bagi AirDrop,
-Windows.
+di `Unduhan/Tsunagu-Pad`. Bila Wi-Fi hilang sebentar di tengah kiriman, aplikasi
+dan halaman Tsunagu-Pad mengirim lagi berkas yang belum selesai. AirDrop dan
+Quick Share sendiri tidak bisa dipakai: Apple dan Google tidak menyediakan cara
+resmi untuk Linux maupun, bagi AirDrop, Windows.
 
 ### Jetson lewat kabel USB-C
 

@@ -264,8 +264,10 @@ emulator, not yet with a real phone.
   `tsunagupad send FILE…`.
 
 The first transfer from a device is always asked about. Files are saved in
-`Downloads/Tsunagu-Pad`. AirDrop and Quick Share themselves cannot be used:
-Apple and Google offer no official way on Linux or, for AirDrop, on Windows.
+`Downloads/Tsunagu-Pad`. If Wi-Fi drops briefly during a transfer, the
+Tsunagu-Pad app and pages send the unfinished file again. AirDrop and Quick
+Share themselves cannot be used: Apple and Google offer no official way on Linux
+or, for AirDrop, on Windows.
 
 ### A Jetson over USB-C
 
