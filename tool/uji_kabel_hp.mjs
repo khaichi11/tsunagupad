@@ -213,10 +213,14 @@ async function diAndroid() {
   await sampai(() => /focused="true"/.test(unsur(KOLOM)?.simpul));
   await tempel('Wi-Fi 5');
   harap('Android: ketikan keyboard USB masuk', await sampai(() => unsur(KOLOM)?.simpul.includes('text="Wi-Fi 5"')), unsur(KOLOM)?.simpul);
-  await j.nilai('$("terkini").click()');
-  /* Bagi Android laptop adalah keyboard fisik, jadi yang muncul pemilih aplikasi milik launcher. */
+  /* Yang membuka daftarnya launcher, dan di emulator yang lambat ia tidak selalu sempat; di
+   * Android yang bisa diperiksa, cukup terbukti tombolnya dibaca sebagai Aplikasi terkini. */
+  const dibaca = () => sh('dumpsys input').match(/.*APP_SWITCH.*/g) || [];
   const depan = () => `${fokus()} ${sh('dumpsys window').match(/mCurrentFocus=Window.*/g)}`;
-  harap('Android: tombol Aplikasi terkini', await sampai(() => /launcher|recents|taskbar/i.test(depan()), 10000), depan());
+  const tadi = dibaca().length;
+  await j.nilai('$("terkini").click()');
+  harap('Android: tombol Aplikasi terkini', await sampai(() => /launcher|recents|taskbar/i.test(depan()) || dibaca().length > tadi, 10000),
+    `${depan()} ${dibaca().at(-1)?.trim()}`);
   await j.nilai('$("beranda").click()');
   harap('Android: tombol Beranda', await sampai(() => /launcher/i.test(fokus()), 10000), fokus());
   hp.pantau = null;
