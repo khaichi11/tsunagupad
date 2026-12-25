@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(rumah, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${rumah}
 
 export const lingkungan = {
   ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), LOCALAPPDATA: rumah,
-  TSUNAGUPAD_BROWSER: cariPeramban(),
+  TSUNAGUPAD_BROWSER: cariPeramban(false) ?? 'tanpa-peramban',   // tidak semua uji membuka jendela
   TSUNAGUPAD_BROWSER_ARGS: `--headless=new --remote-debugging-port=${portJendela}${process.env.CI && !windows ? ' --no-sandbox' : ''}`,
 };
 delete lingkungan.DISPLAY;

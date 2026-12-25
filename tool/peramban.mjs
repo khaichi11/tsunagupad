@@ -15,14 +15,14 @@ export const portBebas = () => new Promise((ok) => {
   const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => ok(p)); });
 });
 
-export function cariPeramban() {
+export function cariPeramban(wajib = true) {
   const calon = process.env.PERAMBAN ? [process.env.PERAMBAN] : process.platform === 'win32' ? [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
   ] : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
   const ada = calon.find((p) => fs.existsSync(p));
-  if (!ada) throw new Error('Chrome, Chromium, atau Edge tidak ditemukan');
+  if (!ada && wajib) throw new Error('Chrome, Chromium, atau Edge tidak ditemukan');
   return ada;
 }
 
