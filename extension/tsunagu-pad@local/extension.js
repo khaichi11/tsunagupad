@@ -852,7 +852,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 T('Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan diingat.', 'Allow it only if it is your own device. Allowed devices are remembered.'),
                 T('Izinkan', 'Allow'), ya => {
                     izinPanggil('Jawab', new GLib.Variant('(sb)', [sidik, ya]));
-                    const saran = ya ? this._saranLogin('menerima perangkat ini', 'accepts this device') : '';
+                    const saran = ya ? this._saranLogin(T('menerima perangkat ini', 'accepts this device')) : '';
                     if (saran)
                         this._notify(saran);
                 })),
@@ -1189,7 +1189,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 /* belum ada perangkat yang diingat */
             }
             this._notify([T('Semua perangkat dilupakan. Perangkat berikutnya harus diizinkan lagi.', 'All devices were forgotten. The next device has to be allowed again.'),
-                this._saranLogin('melupakannya', 'forgets them')].filter(Boolean).join(' '));
+                this._saranLogin(T('melupakannya', 'forgets them'))].filter(Boolean).join(' '));
         });
     }
 
@@ -1306,16 +1306,16 @@ class TsunaguPadToggle extends QuickMenuToggle {
         }
         this._terapkan();
         this._notify([T('Kode akses lama tidak berlaku lagi. Pindai QR yang baru dari iPad atau HP.', 'The old access code no longer works. Scan the new QR code with the iPad or phone.'),
-            this._saranLogin('memakai kode baru', 'uses the new code')].filter(Boolean).join(' '));
+            this._saranLogin(T('memakai kode baru', 'uses the new code'))].filter(Boolean).join(' '));
     }
 
     /* Layar login memakai salinan kode akses dan daftar perangkatnya sendiri, yang hanya
      * bisa diganti lewat sudo. */
-    _saranLogin(id, en) {
+    _saranLogin(kerja) {
         if (!GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS))
             return '';
         const perintah = findBinary()?.startsWith('/usr/') ? 'sudo tsunagupad-login-setup enable' : 'make login-setup';
-        return T(`Jalankan ${perintah} lagi agar layar login juga ${id}.`, `Run ${perintah} again so the sign-in screen ${en} too.`);
+        return T(`Jalankan ${perintah} lagi agar layar login juga ${kerja}.`, `Run ${perintah} again so the sign-in screen ${kerja} too.`);
     }
 
     _outputName(o) {
