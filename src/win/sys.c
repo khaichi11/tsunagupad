@@ -369,8 +369,17 @@ static gboolean quit_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static volatile LONG konsol_minta;
+
+/* Ctrl+C dari pengguna sampai juga ke UxPlay, yang lalu berhenti sendiri. */
+gboolean win_dihentikan_konsol(void)
+{
+    return konsol_minta != 0;
+}
+
 static BOOL WINAPI on_console_ctrl(DWORD type)
 {
+    InterlockedExchange(&konsol_minta, 1);
     g_idle_add(quit_idle, NULL);
     /* Saat jendela ditutup atau Windows logoff, proses hanya diberi beberapa
      * detik; ditunggu sebentar supaya monitor virtual sempat dilepas. */

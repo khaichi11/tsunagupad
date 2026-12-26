@@ -172,8 +172,9 @@ void win_uxplay_henti(gboolean pamit)
     if (!child)
         return;
     child_gen++;
-    if (!pamit || !konsol_sendiri() || !GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) ||
-        WaitForSingleObject(child, 3000) != WAIT_OBJECT_0) {
+    BOOL tahu = pamit && (win_dihentikan_konsol() ||
+                          (konsol_sendiri() && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)));
+    if (!tahu || WaitForSingleObject(child, 3000) != WAIT_OBJECT_0) {
         TerminateProcess(child, 0);
         WaitForSingleObject(child, 2000);
     }

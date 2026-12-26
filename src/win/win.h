@@ -47,6 +47,7 @@ char *win_exe_path(void);
 char *win_state_dir(void);              /* %LOCALAPPDATA%\tsunagupad, dibuat bila belum ada */
 char *win_program_data_dir(void);       /* %ProgramData%\TsunaguPad */
 void win_quit_watch(GMainLoop *loop);
+gboolean win_dihentikan_konsol(void);       /* pengguna menekan Ctrl+C atau menutup terminalnya */
 void win_stop_stale_share(guint port);
 guint32 win_port_owner(guint port);     /* PID yang mendengarkan port TCP, 0 bila tidak ada */
 gboolean win_process_is(guint32 pid, const char *exe_name);
