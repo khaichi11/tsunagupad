@@ -232,6 +232,12 @@ static gboolean auth_locked(const char *addr)
     return r && r->locked_until > g_get_monotonic_time();
 }
 
+static gboolean auth_basi(gpointer addr, gpointer record, gpointer now)
+{
+    AuthRecord *r = record;
+    return *(gint64 *) now - r->first > AUTH_WINDOW * G_USEC_PER_SEC && r->locked_until < *(gint64 *) now;
+}
+
 static void auth_failed(const char *addr)
 {
     if (!auth_records)
@@ -239,6 +245,7 @@ static void auth_failed(const char *addr)
     gint64 now = g_get_monotonic_time();
     AuthRecord *r = g_hash_table_lookup(auth_records, addr);
     if (!r) {
+        g_hash_table_foreach_remove(auth_records, auth_basi, &now);
         r = g_new0(AuthRecord, 1);
         g_hash_table_insert(auth_records, g_strdup(addr), r);
     }
@@ -1635,6 +1642,10 @@ static void handle_message(Client *c, JsonObject *o)
 static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gpointer user_data)
 {
     Client *c = user_data;
+    /* Sambungan yang sudah ditutup dari sini masih bisa mengirim sampai ia menjawab penutupnya:
+     * menebak kode akses berkali-kali, misalnya. */
+    if (soup_websocket_connection_get_state(conn) != SOUP_WEBSOCKET_STATE_OPEN)
+        return;
     gsize len;
     const guint8 *data = g_bytes_get_data(bytes, &len);
     JsonParser *parser = json_parser_new_immutable();

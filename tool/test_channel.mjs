@@ -6,8 +6,9 @@
  *
  * Memakai web/secure.js yang sama persis dengan halaman iPad, lalu memeriksa:
  * kode benar diterima dan offer WebRTC datang terenkripsi, kode salah dan
- * login gaya lama ditolak, pesan yang diputar ulang atau diubah ditolak, dan
- * alamat dikunci setelah terlalu banyak percobaan.
+ * login gaya lama ditolak, pesan yang diputar ulang atau diubah ditolak, pesan
+ * yang dirancang untuk mematikan program tidak berpengaruh, dan alamat dikunci
+ * setelah terlalu banyak percobaan.
  * SPDX-License-Identifier: MIT
  */
 import fs from 'node:fs';
@@ -55,6 +56,8 @@ function session(mode, putus = 0) {
         seen.push(`text:${m.type}`);
         if (m.type === 'challenge') {
           ch = new T.Channel(mode === 'bad' ? `${token}x` : token, m.nonce);
+          if (mode === 'tebak')
+            for (let i = 0; i < 20; i++) ws.send(JSON.stringify(helloPerangkat(new T.Channel(token + i, m.nonce))));
           ws.send(JSON.stringify(mode === 'legacy' ? { type: 'hello', token } : helloPerangkat(ch, mode === 'asing')));
         }
         return;
@@ -107,6 +110,9 @@ const lagi = await session('good');
 expect('diputus berkali-kali saat video disiapkan: tetap melayani', lagi.includes('bin:welcome') && lagi.includes('bin:offer'), lagi);
 const bad = await session('bad');
 expect('kode salah ditolak', bad.includes('close:4001') && !bad.some((s) => s.startsWith('bin:')), bad);
+/* Sambungan yang sudah ditolak masih bisa mengirim: penguncian alamat tidak boleh bisa dilewati. */
+const tebak = await session('tebak');
+expect('tebakan beruntun di satu sambungan berhenti di yang pertama', tebak.includes('close:4001') && !tebak.some((s) => s.startsWith('bin:')), tebak);
 const legacy = await session('legacy');
 expect('login lama (kode terkirim apa adanya) ditolak', legacy.includes('close:4001'), legacy);
 if (process.platform !== 'win32') {
