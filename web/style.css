@@ -44,7 +44,7 @@ button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
 @keyframes pop { from { opacity: 0; transform: scale(.92) translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* Layar sambutan dan status */
-#overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: radial-gradient(120% 80% at 50% -10%, #16233d 0%, #0a0f1c 45%, #000 100%); z-index: 4; }
+#overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; overflow: auto; background: radial-gradient(120% 80% at 50% -10%, #16233d 0%, #0a0f1c 45%, #000 100%); z-index: 4; }
 .card { width: min(420px, 100%); padding: 34px 28px 28px; border: .5px solid var(--glass-border); border-radius: 32px; background: rgba(44, 44, 46, .55); -webkit-backdrop-filter: saturate(180%) blur(40px); backdrop-filter: saturate(180%) blur(40px); box-shadow: var(--shadow); text-align: center; }
 .brand { display: flex; align-items: center; justify-content: flex-start; gap: 12px; text-align: left; }
 .brand strong { display: block; font-size: 28px; font-weight: 700; letter-spacing: -.025em; }
@@ -71,7 +71,7 @@ button { font-family: inherit; letter-spacing: inherit; cursor: pointer; }
 #kiriman li { background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px); }
 
 /* Halaman pemasangan (pasang.html) */
-.halaman { display: grid; place-items: center; height: auto; min-height: 100%; padding: 24px; overflow: auto; background: radial-gradient(120% 80% at 50% -10%, #16233d 0%, #0a0f1c 45%, #000 100%) fixed; }
+.halaman { display: grid; place-items: center; padding: 24px; overflow: auto; background: radial-gradient(120% 80% at 50% -10%, #16233d 0%, #0a0f1c 45%, #000 100%) fixed; }
 .tombol { display: block; width: 100%; margin-top: 12px; padding: 14px 20px; border: 0; border-radius: 16px; background: var(--accent); color: var(--ink); font-size: 17px; font-weight: 600; text-align: center; text-decoration: none; }
 .tombol.kedua { background: var(--fill-strong); }
 .tombol:active { filter: brightness(.88); }
