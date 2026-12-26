@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 #include <wtsapi32.h>
 
+#include "../bahasa.h"
 #include "lahirkan.h"
 #include "win.h"
 
@@ -628,7 +629,7 @@ gboolean win_run(const char *const *argv, const char *input, char **output, int 
 {
     HANDLE out_r = NULL, out_w = NULL, in_r = NULL, in_w = NULL;
     if (!CreatePipe(&out_r, &out_w, NULL, 0) || !CreatePipe(&in_r, &in_w, NULL, 0)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Pipa proses gagal dibuat");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Pipa proses gagal dibuat"));
         return FALSE;
     }
     PROCESS_INFORMATION pi = { 0 };
@@ -642,7 +643,7 @@ gboolean win_run(const char *const *argv, const char *input, char **output, int 
     CloseHandle(in_r);
     if (!ok) {
         char *msg = g_win32_error_message(sebab);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s tidak bisa dijalankan: %s", argv[0], msg);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("%s tidak bisa dijalankan: %s"), argv[0], msg);
         g_free(msg);
         CloseHandle(out_r);
         CloseHandle(in_w);
@@ -757,12 +758,12 @@ static guint32 running_share(void)
 
 static int wait_for_ready(const char *log, gboolean (*alive)(void))
 {
-    g_print("Menunggu Tsunagu-Pad siap…\n");
+    g_print(_("Menunggu Tsunagu-Pad siap…\n"));
     for (int i = 0; i < 120; i++) {
         g_usleep(500 * 1000);
         char *urls = last_ready_urls(log);
         if (urls && running_share()) {
-            g_print("Aktif. Buka di iPad:\n");
+            g_print(_("Aktif. Buka di iPad:\n"));
             print_urls("  ", urls);
             g_free(urls);
             return 0;
@@ -771,7 +772,7 @@ static int wait_for_ready(const char *log, gboolean (*alive)(void))
         if (i > 10 && alive && !alive())
             break;
     }
-    g_printerr("Gagal. Lihat %s\n", log);
+    g_printerr(_("Gagal. Lihat %s\n"), log);
     return 1;
 }
 
@@ -823,7 +824,7 @@ void win_lepas(const char *const *args)
 int win_cmd_on(int argc, char **argv)
 {
     if (running_share()) {
-        g_print("Tsunagu-Pad sudah berjalan.\n");
+        g_print(_("Tsunagu-Pad sudah berjalan.\n"));
         return win_cmd_status();
     }
 
@@ -831,8 +832,8 @@ int win_cmd_on(int argc, char **argv)
      * Tsunagu-Pad bisa menjalankannya di sesi konsol, termasuk layar login. */
     if (!win_console_session()) {
         if (!win_service_installed()) {
-            g_printerr("Sesi ini tidak punya layar (mis. SSH) dan layanan Tsunagu-Pad belum "
-                       "terpasang. Jalankan dari desktop, atau pasang ulang Tsunagu-Pad.\n");
+            g_printerr(_("Sesi ini tidak punya layar (mis. SSH) dan layanan Tsunagu-Pad belum "
+                       "terpasang. Jalankan dari desktop, atau pasang ulang Tsunagu-Pad.\n"));
             return 1;
         }
         GString *cmd = g_string_new("share-on");
@@ -845,7 +846,7 @@ int win_cmd_on(int argc, char **argv)
         gboolean ok = win_service_request(cmd->str, &reply, &err);
         g_string_free(cmd, TRUE);
         if (!ok) {
-            g_printerr("Layanan Tsunagu-Pad tidak menjawab: %s\n", err ? err->message : "?");
+            g_printerr(_("Layanan Tsunagu-Pad tidak menjawab: %s\n"), err ? err->message : "?");
             g_clear_error(&err);
             return 1;
         }
@@ -855,17 +856,17 @@ int win_cmd_on(int argc, char **argv)
         for (int i = 0; i < 120 && !running_share(); i++)
             g_usleep(500 * 1000);
         if (!running_share()) {
-            g_printerr("Layanan belum berhasil menyalakan Tsunagu-Pad. Lihat %s (butuh administrator).\n",
+            g_printerr(_("Layanan belum berhasil menyalakan Tsunagu-Pad. Lihat %s (butuh administrator).\n"),
                        "%ProgramData%\\TsunaguPad\\session\\tsunagupad\\session.log");
             return 1;
         }
         char *urls = running_urls(running_share());
         if (urls) {
-            g_print("Aktif. Buka di iPad:\n");
+            g_print(_("Aktif. Buka di iPad:\n"));
             print_urls("  ", urls);
             g_free(urls);
         } else {
-            g_print("Aktif. Buka alamat yang tersimpan di Layar Utama iPad.\n");
+            g_print(_("Aktif. Buka alamat yang tersimpan di Layar Utama iPad.\n"));
         }
         return 0;
     }
@@ -878,7 +879,7 @@ int win_cmd_on(int argc, char **argv)
     g_free(wlog);
     if (fh == INVALID_HANDLE_VALUE) {
         g_free(log);
-        g_printerr("Tidak bisa menulis log sesi\n");
+        g_printerr(_("Tidak bisa menulis log sesi\n"));
         return 1;
     }
 
@@ -896,7 +897,7 @@ int win_cmd_on(int argc, char **argv)
     CloseHandle(fh);
     if (!detached) {
         g_free(log);
-        g_printerr("Gagal menjalankan proses berbagi layar\n");
+        g_printerr(_("Gagal menjalankan proses berbagi layar\n"));
         return 1;
     }
     int rc = wait_for_ready(log, detached_alive);
@@ -920,7 +921,7 @@ int win_cmd_off(void)
 {
     guint32 pid = running_share();
     if (!pid && (!layanan_bersiap() || !win_service_request("share-off", NULL, NULL))) {
-        g_print("Tsunagu-Pad tidak sedang berjalan.\n");
+        g_print(_("Tsunagu-Pad tidak sedang berjalan.\n"));
         return 0;
     }
     if (!pid) {
@@ -934,8 +935,8 @@ int win_cmd_off(void)
             Sleep(100);
     }
     if (running_share() == pid) {
-        g_printerr("Tsunagu-Pad belum bisa dihentikan; prosesnya milik pengguna lain. "
-                   "Hentikan dari akun itu, atau jalankan perintah ini sebagai administrator.\n");
+        g_printerr(_("Tsunagu-Pad belum bisa dihentikan; prosesnya milik pengguna lain. "
+                   "Hentikan dari akun itu, atau jalankan perintah ini sebagai administrator.\n"));
         return 1;
     }
     g_print("Tsunagu-Pad dihentikan.\n");
@@ -945,7 +946,7 @@ int win_cmd_off(void)
 int win_cmd_status(void)
 {
     guint32 pid = running_share();
-    g_print("Berbagi layar : %s\n", pid ? "aktif" : "mati");
+    g_print(_("Berbagi layar : %s\n"), pid ? "aktif" : "mati");
     if (pid) {
         char *urls = running_urls(pid);
         if (urls)
@@ -954,7 +955,7 @@ int win_cmd_status(void)
     }
     const char *cap = win_hotspot_capability();
     if (g_str_equal(cap, "no"))
-        g_print("Hotspot       : tidak didukung\n");
+        g_print(_("Hotspot       : tidak didukung\n"));
     else
         g_print("Hotspot       : %s\n", win_hotspot_active() ? "active" : "inactive");
     return pid ? 0 : 1;

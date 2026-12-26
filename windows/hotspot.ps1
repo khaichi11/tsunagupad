@@ -94,7 +94,7 @@ if ($Action -eq 'capability') {
 }
 if (-not $supported) {
     if ($Action -eq 'status') { Out-Result @{ state = 'unsupported'; capability = 'no'; reason = "$cap" }; exit 0 }
-    Fail "Mobile Hotspot tidak bisa dipakai di sini ($cap)."
+    Fail "Mobile Hotspot cannot be used here ($cap)."
 }
 
 $manager = $tm::CreateFromConnectionProfile($conn)
@@ -122,13 +122,13 @@ switch ($Action) {
         $r = Await ($manager.StartTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
         if ("$($r.Status)" -ne 'Success') {
             $detail = if ($r.AdditionalErrorMessage) { $r.AdditionalErrorMessage } else { "$($r.Status)" }
-            Fail "Hotspot gagal dinyalakan: $detail"
+            Fail "The hotspot could not be turned on: $detail"
         }
         Status
     }
     'off' {
         $r = Await ($manager.StopTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
-        if ("$($r.Status)" -ne 'Success') { Fail "Hotspot gagal dimatikan: $($r.Status)" }
+        if ("$($r.Status)" -ne 'Success') { Fail "The hotspot could not be turned off: $($r.Status)" }
         Status
     }
     'config' {
@@ -146,5 +146,5 @@ switch ($Action) {
         Await-Action ($manager.ConfigureAccessPointAsync($config))
         Status
     }
-    default { Fail "Perintah tidak dikenal: $Action" }
+    default { Fail "Unknown command: $Action" }
 }

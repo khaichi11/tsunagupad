@@ -25,6 +25,7 @@
 
 #include <glib/gstdio.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 #define DISPLAY_HWID     L"Root\\TsunaguPadDisplay"
@@ -122,7 +123,7 @@ static gboolean write_modes(int extra_w, int extra_h, GError **error)
     g_string_free(list, TRUE);
     if (r != ERROR_SUCCESS) {
         char *msg = g_win32_error_message(r);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Daftar ukuran layar kedua tidak bisa ditulis: %s", msg);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Daftar ukuran layar kedua tidak bisa ditulis: %s"), msg);
         g_free(msg);
         return FALSE;
     }
@@ -203,7 +204,7 @@ gboolean display_add_mode(int width, int height, GError **error)
     gboolean ok = FALSE;
     for_each_device(DISPLAY_HWID, restart_one, &ok);
     if (!ok)
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Driver layar kedua tidak bisa dimuat ulang");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Driver layar kedua tidak bisa dimuat ulang"));
     return ok;
 }
 
@@ -213,7 +214,7 @@ static int display_install(const char *driver_dir)
 {
     char *inf = g_build_filename(driver_dir, DISPLAY_INF, NULL);
     if (!g_file_test(inf, G_FILE_TEST_IS_REGULAR)) {
-        g_printerr("%s tidak ditemukan di %s\n", DISPLAY_INF, driver_dir);
+        g_printerr(_("%s tidak ditemukan di %s\n"), DISPLAY_INF, driver_dir);
         g_free(inf);
         return 1;
     }
@@ -238,7 +239,7 @@ static int display_install(const char *driver_dir)
             SetupDiDestroyDeviceInfoList(set);
         if (!created) {
             char *msg = g_win32_error_message(create_error);
-            g_printerr("Perangkat layar kedua tidak bisa dibuat: %s\n", msg);
+            g_printerr(_("Perangkat layar kedua tidak bisa dibuat: %s\n"), msg);
             g_free(msg);
             g_free(inf);
             return 1;
@@ -252,7 +253,7 @@ static int display_install(const char *driver_dir)
     g_free(inf);
     if (!ok) {
         char *msg = g_win32_error_message(e);
-        g_printerr("Driver layar kedua tidak terpasang (0x%08lx): %s\n", (unsigned long) e, msg);
+        g_printerr(_("Driver layar kedua tidak terpasang (0x%08lx): %s\n"), (unsigned long) e, msg);
         g_free(msg);
         return 1;
     }
@@ -265,7 +266,7 @@ static int display_install(const char *driver_dir)
         Sleep(200);
     Sleep(1500);
     vdisp_detach_all();
-    g_print("Driver layar kedua terpasang%s%s.\n", seen ? "" : " (monitornya belum muncul)",
+    g_print(_("Driver layar kedua terpasang%s%s.\n"), seen ? "" : _(" (monitornya belum muncul)"),
             reboot ? ", perlu restart" : "");
     return reboot ? 3010 : 0;
 }
@@ -324,7 +325,7 @@ static void remove_certificates(void)
             if (!CertDeleteCertificateFromStore(cert))
                 break;
             char *store_name = win_utf8(stores[i]);
-            g_print("Sertifikat driver layar kedua dihapus dari %s.\n", store_name);
+            g_print(_("Sertifikat driver layar kedua dihapus dari %s.\n"), store_name);
             g_free(store_name);
         }
         CertCloseStore(store, 0);
@@ -343,7 +344,7 @@ static int display_remove(void)
     remove_certificates();
     RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, OUR_REG_KEY, L"DisplayInstalled");
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, DISPLAY_REG_KEY);
-    g_print("Driver layar kedua dilepas.\n");
+    g_print(_("Driver layar kedua dilepas.\n"));
     return 0;
 }
 
@@ -353,7 +354,7 @@ static int vdd_remove(void)
 {
     /* Driver yang dipasang sendiri oleh pengguna sebelum Tsunagu-Pad dibiarkan. */
     if (!reg_get_dword(OUR_REG_KEY, L"VddInstalledByTsunaguPad")) {
-        g_print("Virtual Display Driver tidak dipasang oleh Tsunagu-Pad; dibiarkan.\n");
+        g_print(_("Virtual Display Driver tidak dipasang oleh Tsunagu-Pad; dibiarkan.\n"));
         return 0;
     }
     vdisp_detach_all();
@@ -372,7 +373,7 @@ static int vdd_remove(void)
     RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, VDD_REG_KEY, L"VDDPATH");
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, VDD_REG_KEY);
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\MikeTheTech");   /* hanya bila sudah kosong */
-    g_print("Virtual Display Driver dilepas.\n");
+    g_print(_("Virtual Display Driver dilepas.\n"));
     return 0;
 }
 
@@ -384,7 +385,7 @@ static int path_edit(const char *dir, gboolean add)
 {
     HKEY key;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ENV_KEY, 0, KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS) {
-        g_printerr("PATH sistem tidak bisa dibuka (butuh administrator).\n");
+        g_printerr(_("PATH sistem tidak bisa dibuka (butuh administrator).\n"));
         return 1;
     }
     DWORD type = REG_EXPAND_SZ, size = 0;
@@ -399,7 +400,7 @@ static int path_edit(const char *dir, gboolean add)
     g_free(lagi);
     g_free(value);
     if ((baca != ERROR_SUCCESS && baca != ERROR_FILE_NOT_FOUND) || !utuh) {
-        g_printerr("PATH sistem tidak terbaca; tidak diubah.\n");
+        g_printerr(_("PATH sistem tidak terbaca; tidak diubah.\n"));
         RegCloseKey(key);
         g_free(current);
         return 1;
@@ -511,7 +512,7 @@ int win_cmd_setup(int argc, char **argv)
 {
     const char *what = argc > 1 ? argv[1] : "";
     if (!win_is_elevated()) {
-        g_printerr("Perintah setup dijalankan oleh pemasang dengan hak administrator.\n");
+        g_printerr(_("Perintah setup dijalankan oleh pemasang dengan hak administrator.\n"));
         return 1;
     }
     if (g_str_equal(what, "display-install") && argc > 2)
@@ -528,7 +529,7 @@ int win_cmd_setup(int argc, char **argv)
         return firewall(TRUE);
     if (g_str_equal(what, "firewall-remove"))
         return firewall(FALSE);
-    g_printerr("Pemakaian: tsunagupad setup display-install FOLDER | display-remove | vdd-remove | "
-               "path-add FOLDER | path-remove FOLDER | firewall-add | firewall-remove\n");
+    g_printerr(_("Pemakaian: tsunagupad setup display-install FOLDER | display-remove | vdd-remove | "
+               "path-add FOLDER | path-remove FOLDER | firewall-add | firewall-remove\n"));
     return 1;
 }

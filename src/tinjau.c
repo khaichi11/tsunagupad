@@ -10,6 +10,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
+#include "bahasa.h"
 #include "berkas.h"
 #include "crypto.h"
 #include "jendela.h"
@@ -99,7 +100,7 @@ char *tinjau_tahan(const char *sementara, const char *nama, const char *dari, gu
     json_node_unref(n);
     gboolean ok = g_file_set_contents_full(catatan, t, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, error);
     if (ok && g_rename(sementara, isi) != 0) {
-        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Berkas tidak bisa ditahan untuk ditinjau");
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Berkas tidak bisa ditahan untuk ditinjau"));
         g_unlink(catatan);
         ok = FALSE;
     }
@@ -374,7 +375,7 @@ static void tugas_jalan(GTask *task, gpointer sumber, gpointer data, GCancellabl
     if (t->simpan)
         path = berkas_simpan(isi, t->nama, &e);
     else if (g_unlink(isi) != 0 && g_file_test(isi, G_FILE_TEST_EXISTS))
-        g_set_error_literal(&e, G_IO_ERROR, G_IO_ERROR_FAILED, "Berkas tidak bisa dihapus");
+        g_set_error_literal(&e, G_IO_ERROR, G_IO_ERROR_FAILED, _("Berkas tidak bisa dihapus"));
     if (!e || !g_file_test(isi, G_FILE_TEST_EXISTS))
         g_unlink(catatan);
     g_free(catatan);

@@ -18,6 +18,7 @@
 #include <sys/prctl.h>
 #endif
 
+#include "bahasa.h"
 #include "jendela.h"
 #include "tsunagupad.h"
 
@@ -221,7 +222,7 @@ static gboolean luncurkan(Jendela *j, GError **error)
     g_free(baris);
     if (!ok) {
         char *m = g_win32_error_message(galat);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Browser tidak bisa dibuka: %s", m);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Browser tidak bisa dibuka: %s"), m);
         g_free(m);
         return FALSE;
     }
@@ -286,7 +287,7 @@ Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi
     char *browser = cari_browser(&chromium);
     if (!browser) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                            "Pasang Google Chrome, Chromium, atau Edge untuk membuka jendelanya.");
+                            _("Pasang Google Chrome, Chromium, atau Edge untuk membuka jendelanya."));
         return NULL;
     }
     char *folder = folder_profil(browser, profil);

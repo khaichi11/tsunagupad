@@ -19,6 +19,7 @@
 #include <json-glib/json-glib.h>
 #include <string.h>
 
+#include "bahasa.h"
 #include "berkas.h"
 #include "tinjau.h"
 #include "tsunagupad.h"
@@ -208,7 +209,7 @@ static char *cari_tempat(const char *sementara, const char *folder, const char *
         }
         g_error_free(e);
     }
-    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_EXISTS, "Nama berkas sudah terpakai");
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_EXISTS, _("Nama berkas sudah terpakai"));
     return NULL;
 }
 
@@ -396,7 +397,7 @@ static void penulis_jalan(gpointer data, gpointer tidak_dipakai)
         if (out)
             g_unlink(sementara);
         if (rusak)
-            kabari(p, TULIS_RUSAK, n, "Isi berkas rusak di jalan");
+            kabari(p, TULIS_RUSAK, n, _("Isi berkas rusak di jalan"));
         else if (e)
             kabari(p, TULIS_GAGAL, n, e->message);
     }
@@ -524,8 +525,8 @@ static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
     }
     /* Ruang disk dicek di depan supaya kiriman besar tidak gagal di ujung. */
     if (ukuran > 0 && !berkas_muat((guint64) ukuran)) {
-        static const char sesak[] = "Ruang penyimpanan laptop tidak cukup";
-        kirim(b, GAGAL, id, sesak, sizeof sesak - 1);
+        const char *sesak = _("Ruang penyimpanan laptop tidak cukup");
+        kirim(b, GAGAL, id, sesak, strlen(sesak));
     } else {
         Masuk *m = g_new0(Masuk, 1);
         m->b = berkas_ref(b);
@@ -607,9 +608,9 @@ gboolean berkas_ada(const char *path, GError **error)
         return TRUE;
     char *nama = g_filename_display_basename(path);
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_REGULAR_FILE,
-                g_file_test(path, G_FILE_TEST_IS_DIR) ? "“%s” adalah folder. Pilih berkas di dalamnya."
-                : g_file_test(path, G_FILE_TEST_EXISTS) ? "“%s” bukan berkas biasa."
-                : "“%s” tidak ditemukan di komputer ini.", nama);
+                g_file_test(path, G_FILE_TEST_IS_DIR) ? _("“%s” adalah folder. Pilih berkas di dalamnya.")
+                : g_file_test(path, G_FILE_TEST_EXISTS) ? _("“%s” bukan berkas biasa.")
+                : _("“%s” tidak ditemukan di komputer ini."), nama);
     g_free(nama);
     return FALSE;
 }
@@ -682,7 +683,7 @@ void berkas_pesan(Berkas *b, const guint8 *d, gsize n)
             keluar_akhir(k, NULL);
         } else if (op == GAGAL) {
             char *t = g_utf8_make_valid((const char *) d, (gssize) MIN(n, 300));
-            keluar_akhir(k, *t ? t : "Ditolak");
+            keluar_akhir(k, *t ? t : _("Ditolak"));
             g_free(t);
         }
     }

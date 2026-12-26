@@ -32,7 +32,7 @@ TRAY_LIBS     := $(shell $(PKG_CONFIG) --libs glib-2.0 json-glib-1.0) \
 
 WIN_SRC := src/main.c src/server.c src/share.c src/encoder.c src/playout.c src/qr.c src/crypto.c src/json.c \
            src/kabel.c src/hp.c src/berkas.c src/tinjau.c src/jendela.c src/jetson.c src/localsend.c src/airplay.c src/cari.c \
-           src/ipad.c src/rtp.c src/bthid_laporan.c $(wildcard src/win/*.c)
+           src/ipad.c src/rtp.c src/bthid_laporan.c src/bahasa.c $(wildcard src/win/*.c)
 WIN_OBJ := $(WIN_SRC:src/%.c=build/win/%.o)
 comma := ,
 
@@ -41,7 +41,7 @@ all: build/tsunagupad.exe build/tsunagupad-tray.exe
 build/tsunagupad.exe: $(WIN_OBJ) build/win/tsunagupad.res.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(DAEMON_LIBS)
 
-build/tsunagupad-tray.exe: tray/tray.c src/win/lahirkan.c src/win/teks.c build/win/tray.res.o | src/win/lahirkan.h src/win/teks.h
+build/tsunagupad-tray.exe: tray/tray.c src/bahasa.c src/win/lahirkan.c src/win/teks.c build/win/tray.res.o | src/win/lahirkan.h src/win/teks.h src/bahasa.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(TRAY_CFLAGS) $(LDFLAGS) -mwindows -o $@ $^ $(TRAY_LIBS)
 
 # Ketergantungan header dicatat kompiler sendiri (-MMD).
@@ -116,7 +116,7 @@ apk:
 	android/bangun.sh dist/android
 
 install: all
-	-@android/bangun.sh dist/android || echo "Aplikasi Android dilewati."
+	-@android/bangun.sh dist/android || echo "The Android app was skipped."
 	install -Dm755 build/tsunagupad "$(DESTDIR)$(BINDIR)/tsunagupad"
 	install -d "$(DESTDIR)$(DATADIR)/web"
 	install -m644 web/* "$(DESTDIR)$(DATADIR)/web/"

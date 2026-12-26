@@ -296,6 +296,8 @@ try {
   harap('tanpa Blueman tidak ada yang ditanyakan', await j.nilai('!diusik'));
   blueman('set', "[('IPADPERTAMA', '0'), ('AA:BB', '1')]");
   await j.kirim('Page.reload');
+  await tunggu(500);
+  await sampai(async () => { try { return await j.nilai("keadaan === 'tersambung'"); } catch { return false; } });
   harap('dipanggil Blueman: ditawarkan dihentikan', await sampai(async () => /Blueman keeps calling/.test(await tulisan())), await tulisan());
   await klik('ya');
   harap('dihentikan, dan hanya untuk iPad ini', await sampai(async () => !/Blueman/.test(await tulisan())) && blueman('get') === "[('AA:BB', '1')]", blueman('get'));

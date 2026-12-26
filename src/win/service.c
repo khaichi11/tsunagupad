@@ -30,6 +30,7 @@
 
 #include <glib/gstdio.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 #define PIPE_NAME L"\\\\.\\pipe\\tsunagupad-service"
@@ -187,7 +188,7 @@ static GPtrArray *filter_args(const char *line, char **why)
     g_free(wline);
     g_free(baris);
     if (!wargv) {
-        *why = g_strdup("argumen tidak bisa dibaca");
+        *why = g_strdup(_("argumen tidak bisa dibaca"));
         g_ptr_array_unref(out);
         return NULL;
     }
@@ -204,12 +205,12 @@ static GPtrArray *filter_args(const char *line, char **why)
             if (g_str_equal(arg, allowed[k].name) || g_strcmp0(arg, allowed[k].alias) == 0)
                 match = (int) k;
         if (match < 0) {
-            *why = g_strdup_printf("opsi %s tidak diizinkan lewat layanan", arg);
+            *why = g_strdup_printf(_("opsi %s tidak diizinkan lewat layanan"), arg);
         } else if (allowed[match].value) {
             if (!value && i + 1 < n)
                 value = win_utf8(wargv[++i]);
             if (!value_ok(allowed[match].name, value))
-                *why = g_strdup_printf("nilai untuk %s tidak diizinkan", allowed[match].name);
+                *why = g_strdup_printf(_("nilai untuk %s tidak diizinkan"), allowed[match].name);
             else {
                 g_ptr_array_add(out, g_strdup(allowed[match].name));
                 g_ptr_array_add(out, g_strdup(value));
@@ -443,8 +444,8 @@ static char *handle_command(const char *line)
         gboolean have_token = g_file_test(token_path, G_FILE_TEST_EXISTS);
         g_free(token_path);
         if (!have_token || !folder_aman)
-            return g_strdup("error Nyalakan dulu \"iPad aktif di sesi berikutnya\" dari panel "
-                            "Tsunagu-Pad (butuh administrator), supaya layanan punya kode aksesnya.");
+            return g_strdup(_("error Nyalakan dulu \"iPad aktif di sesi berikutnya\" dari panel "
+                            "Tsunagu-Pad (butuh administrator), supaya layanan punya kode aksesnya."));
         char *why = NULL;
         GPtrArray *args = filter_args(line + 8, &why);
         if (!args) {
@@ -468,7 +469,7 @@ static char *handle_command(const char *line)
         int w = 0, h = 0;
         char tail;
         if (sscanf(line + 13, "%d %d%c", &w, &h, &tail) != 2 || w < 320 || h < 240 || w > 7680 || h > 4320)
-            return g_strdup("error ukuran tidak valid");
+            return g_strdup(_("error ukuran tidak valid"));
         GError *err = NULL;
         if (!display_add_mode(w & ~1, h & ~1, &err)) {
             char *reply = g_strdup_printf("error %s", err ? err->message : "gagal");
@@ -477,7 +478,7 @@ static char *handle_command(const char *line)
         }
         return g_strdup("ok");
     }
-    return g_strdup("error perintah tidak dikenal");
+    return g_strdup(_("error perintah tidak dikenal"));
 }
 
 /* Kapan mulai menunggu klien di pipa (GetTickCount64), 0 bila tidak sedang menunggu. */
@@ -623,7 +624,7 @@ gboolean win_service_request(const char *command, char **reply, GError **error)
         }
     }
     if (pipe == INVALID_HANDLE_VALUE) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, "layanan Tsunagu-Pad tidak berjalan");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, _("layanan Tsunagu-Pad tidak berjalan"));
         return FALSE;
     }
     DWORD mode = PIPE_READMODE_MESSAGE;
@@ -635,7 +636,7 @@ gboolean win_service_request(const char *command, char **reply, GError **error)
     ok = ok && ReadFile(pipe, buf, sizeof buf - 1, &got, NULL);
     CloseHandle(pipe);
     if (!ok) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "layanan Tsunagu-Pad tidak menjawab");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("layanan Tsunagu-Pad tidak menjawab"));
         return FALSE;
     }
     buf[got] = '\0';
@@ -665,7 +666,7 @@ gboolean win_service_installed(void)
 
 static int need_admin(void)
 {
-    g_printerr("Perintah ini butuh hak administrator. Jalankan dari terminal \"Run as administrator\".\n");
+    g_printerr(_("Perintah ini butuh hak administrator. Jalankan dari terminal \"Run as administrator\".\n"));
     return 1;
 }
 
@@ -712,14 +713,17 @@ static int service_install(void)
     g_free(wcmd);
     if (!svc) {
         char *msg = g_win32_error_message(GetLastError());
-        g_printerr("Layanan tidak bisa dibuat: %s\n", msg);
+        g_printerr(_("Layanan tidak bisa dibuat: %s\n"), msg);
         g_free(msg);
         CloseServiceHandle(scm);
         return 1;
     }
     SERVICE_DESCRIPTIONW desc = {
-        L"Menampilkan layar login dan sesi berikutnya di iPad bila sakelar \"iPad aktif di sesi "
-        L"berikutnya\" dinyalakan di panel Tsunagu-Pad. Tidak melakukan apa pun bila sakelarnya mati."
+        bahasa_indonesia()
+            ? L"Menampilkan layar login dan sesi berikutnya di iPad bila sakelar \"iPad aktif di sesi "
+              L"berikutnya\" dinyalakan di panel Tsunagu-Pad. Tidak melakukan apa pun bila sakelarnya mati."
+            : L"Shows the sign-in screen and the next session on the iPad while \"iPad works in the next "
+              L"session\" is on in the Tsunagu-Pad panel. Does nothing while that switch is off."
     };
     ChangeServiceConfig2W(svc, SERVICE_CONFIG_DESCRIPTION, &desc);
     SC_ACTION actions[] = { { SC_ACTION_RESTART, 5000 }, { SC_ACTION_RESTART, 5000 }, { SC_ACTION_NONE, 0 } };
@@ -728,7 +732,7 @@ static int service_install(void)
     StartServiceW(svc, 0, NULL);
     CloseServiceHandle(svc);
     CloseServiceHandle(scm);
-    g_print("Layanan Tsunagu-Pad terpasang.\n");
+    g_print(_("Layanan Tsunagu-Pad terpasang.\n"));
     return 0;
 }
 
@@ -797,14 +801,14 @@ static int service_enable(int argc, char **argv)
         source = g_build_filename(g_get_user_config_dir(), "tsunagupad", "token", NULL);
     char *token = NULL;
     if (!g_file_get_contents(source, &token, NULL, NULL) || !token_valid(g_strstrip(token))) {
-        g_printerr("Kode akses belum ada di %s; nyalakan Tsunagu-Pad sekali dulu.\n", source);
+        g_printerr(_("Kode akses belum ada di %s; nyalakan Tsunagu-Pad sekali dulu.\n"), source);
         g_free(source);
         g_free(token);
         return 1;
     }
     g_free(source);
     if (!secure_dirs()) {
-        g_printerr("Folder data layanan tidak bisa disiapkan.\n");
+        g_printerr(_("Folder data layanan tidak bisa disiapkan.\n"));
         g_free(token);
         return 1;
     }
@@ -818,13 +822,13 @@ static int service_enable(int argc, char **argv)
     g_free(dest);
     g_free(flag);
     if (!ok) {
-        g_printerr("Sakelar layanan tidak bisa disimpan.\n");
+        g_printerr(_("Sakelar layanan tidak bisa disimpan.\n"));
         return 1;
     }
     if (!win_service_installed())
         service_install();
     win_service_request("reload", NULL, NULL);
-    g_print("iPad aktif di layar login dan sesi berikutnya.\n");
+    g_print(_("iPad aktif di layar login dan sesi berikutnya.\n"));
     return 0;
 }
 
@@ -839,7 +843,7 @@ static int service_disable(void)
     g_free(flag);
     g_free(token);
     win_service_request("share-off", NULL, NULL);
-    g_print("iPad tidak lagi aktif di sesi berikutnya.\n");
+    g_print(_("iPad tidak lagi aktif di sesi berikutnya.\n"));
     return 0;
 }
 
@@ -864,7 +868,7 @@ int win_cmd_service(int argc, char **argv)
     if (g_str_equal(what, "run")) {
         SERVICE_TABLE_ENTRYW table[] = { { (LPWSTR) TSUNAGUPAD_SERVICE_NAME, service_main }, { NULL, NULL } };
         if (!StartServiceCtrlDispatcherW(table)) {
-            g_printerr("Perintah ini dijalankan oleh Windows sebagai layanan, bukan dari terminal.\n");
+            g_printerr(_("Perintah ini dijalankan oleh Windows sebagai layanan, bukan dari terminal.\n"));
             return 1;
         }
         return 0;
@@ -883,6 +887,6 @@ int win_cmd_service(int argc, char **argv)
         return service_disable();
     if (g_str_equal(what, "status"))
         return service_status();
-    g_printerr("Pemakaian: tsunagupad service install|uninstall|start|stop|enable [--token-file F]|disable|status\n");
+    g_printerr(_("Pemakaian: tsunagupad service install|uninstall|start|stop|enable [--token-file F]|disable|status\n"));
     return 1;
 }

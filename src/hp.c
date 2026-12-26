@@ -7,6 +7,7 @@
  */
 #include <string.h>
 
+#include "bahasa.h"
 #include "berkas.h"
 #include "crypto.h"
 #include "hp.h"
@@ -655,11 +656,11 @@ static void ke_kabel(Hp *hp)
 void hp_jaringan_mulai(Hp *hp, Client *c, const char *nama)
 {
     if (hp->jalur == JALUR_USB && hp->kenal) {
-        server_client_tolak(c, "HP lain sedang tersambung lewat kabel.");
+        server_client_tolak(c, _("HP lain sedang tersambung lewat kabel."));
         return;
     }
     if (hp->jaringan)
-        jaringan_ganti(hp, "Diganti perangkat lain.");
+        jaringan_ganti(hp, _("Diganti perangkat lain."));
     hp->jalur = JALUR_JARINGAN;
     hp->jaringan = c;
     g_free(hp->nama);
@@ -710,7 +711,7 @@ static void usb_pesan(guint8 jenis, GBytes *isi, gpointer data)
     if (!hp->tancap)
         return;
     if (hp->jaringan)               /* aplikasinya dibuka lewat kabel, yang lebih baik daripada Wi-Fi */
-        jaringan_ganti(hp, "Pindah ke kabel USB.");
+        jaringan_ganti(hp, _("Pindah ke kabel USB."));
     if (hp->jalur != JALUR_USB)
         ke_kabel(hp);
     pasang_berkas(hp);

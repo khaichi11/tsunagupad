@@ -9,8 +9,8 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 say()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 
-[[ $EUID -eq 0 ]] || { echo "Jalankan lewat sudo: sudo $0 NAMA_PENGGUNA" >&2; exit 1; }
-user=${1:?Pemakaian: install-system.sh NAMA_PENGGUNA}
+[[ $EUID -eq 0 ]] || { echo "Run it through sudo: sudo $0 USERNAME" >&2; exit 1; }
+user=${1:?Usage: install-system.sh USERNAME}
 uid=$(id -u "$user")
 group=$(id -gn "$user")
 
@@ -31,14 +31,14 @@ for p in "${packages[@]}"; do
     dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || missing+=("$p")
 done
 if ((${#missing[@]})); then
-    say "Memasang paket: ${missing[*]}"
+    say "Installing packages: ${missing[*]}"
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
 else
-    say "Semua paket yang dibutuhkan sudah terpasang"
+    say "All required packages are already installed"
 fi
 
-say "Mengizinkan tablet virtual untuk tekanan Apple Pencil (/dev/uinput)"
+say "Allowing the virtual tablet for Apple Pencil pressure (/dev/uinput)"
 install -Dm644 system/60-tsunagupad-uinput.rules /etc/udev/rules.d/60-tsunagupad-uinput.rules
 echo uinput >/etc/modules-load.d/tsunagupad-uinput.conf
 modprobe uinput || true
@@ -46,16 +46,16 @@ udevadm control --reload-rules || true
 udevadm trigger --subsystem-match=misc --sysname-match=uinput --action=change || true
 # Versi lama memasukkan pengguna ke grup ini. Tidak dikeluarkan sendiri: bisa dipakai program lain.
 if id -nG "$user" | tr ' ' '\n' | grep -qx input; then
-    warn "$user anggota grup 'input', yang bisa membaca semua ketikan. Tsunagu-Pad tidak memerlukannya lagi;"
-    warn "bila program lain juga tidak: sudo gpasswd -d $user input"
+    warn "$user is in the 'input' group, which can read everything typed. Tsunagu-Pad no longer needs it;"
+    warn "if no other program does either: sudo gpasswd -d $user input"
 fi
 
-say "Mengizinkan HP lewat kabel USB (tanpa USB debugging)"
+say "Allowing phones over the USB cable (without USB debugging)"
 install -Dm644 system/70-tsunagupad-hp.rules /etc/udev/rules.d/70-tsunagupad-hp.rules
 udevadm control --reload-rules || true
 udevadm trigger --subsystem-match=usb --action=change || true
 
-say "Mempercepat Bluetooth untuk mengendalikan iPad"
+say "Speeding up Bluetooth for controlling the iPad"
 install -d /usr/local/lib/tsunagupad
 cc -O2 -Wall -o /usr/local/lib/tsunagupad/bluetooth-cepat system/bluetooth-cepat.c
 install -Dm644 system/tsunagupad-bluetooth@.service /etc/systemd/system/tsunagupad-bluetooth@.service
@@ -65,10 +65,10 @@ udevadm control --reload-rules || true
 for a in /sys/class/bluetooth/hci*; do
     a=${a##*/}
     [[ $a =~ ^hci[0-9]+$ ]] || continue         # hci0:1 = perangkat yang tersambung
-    systemctl start "tsunagupad-bluetooth@$a.service" || warn "Kecepatan Bluetooth $a tidak bisa diatur."
+    systemctl start "tsunagupad-bluetooth@$a.service" || warn "The Bluetooth speed of $a could not be set."
 done
 
-say "Menyiapkan hotspot Tsunagu-Pad"
+say "Setting up the Tsunagu-Pad hotspot"
 hotspot_was_active=0
 if systemctl is-active --quiet tsunagupad-hotspot.service || systemctl is-active --quiet ichipad-hotspot.service; then
     hotspot_was_active=1
@@ -84,7 +84,7 @@ rm -f /etc/systemd/system/tsunagupad-ap0.service /usr/local/lib/tsunagupad/ap0-i
     /usr/local/lib/tsunagupad/virtual-monitor /etc/tsunagupad/virtual-monitor.edid
 if [[ -e /etc/X11/xorg.conf.d/20-tsunagupad-virtual-monitor.conf ]]; then
     rm -f /etc/X11/xorg.conf.d/20-tsunagupad-virtual-monitor.conf
-    warn "Konfigurasi monitor virtual lama dicabut. Logout lalu login agar tampilan kembali normal."
+    warn "An old virtual monitor configuration was removed. Log out and in again to restore the display."
 fi
 
 # Hentikan dulu unit dari versi IchiPad sebelum sisa-sisanya dibersihkan.
@@ -95,7 +95,7 @@ systemctl disable --now ichipad-hotspot.service ichipad-ap0.service ichipad-vkms
 if [[ -f /etc/ichipad/hotspot.conf && ! -f /etc/tsunagupad/hotspot.conf ]]; then
     install -d -m 755 /etc/tsunagupad
     install -m 640 -o root -g "$group" /etc/ichipad/hotspot.conf /etc/tsunagupad/hotspot.conf
-    say "Konfigurasi hotspot dipindahkan dari versi lama"
+    say "The hotspot configuration was taken over from the old version"
 fi
 
 # Sisa-sisa versi lama (IchiPad) yang sudah diganti nama menjadi Tsunagu-Pad.
@@ -131,19 +131,19 @@ if [[ ! -f $conf ]] || grep -qx 'PASSWORD=IchiPad12345' "$conf"; then
     password=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
     # Hotspot sedang mati di titik ini, jadi helper tidak ikut me-restart-nya.
     printf '%s\n' "$password" | PKEXEC_UID=$uid /usr/local/lib/tsunagupad/hotspot-config "$ssid"
-    say "Hotspot: $ssid, kata sandi baru: $password (bisa diubah dari panel)"
+    say "Hotspot: $ssid, new password: $password (can be changed in the panel)"
 else
     # Berkas versi lama bisa dibaca semua pengguna; batasi ke pemilik.
     chown "root:$group" "$conf"
     chmod 640 "$conf"
 fi
 if [[ $hotspot_was_active -eq 1 ]]; then
-    systemctl start tsunagupad-hotspot.service || warn "Hotspot gagal menyala ulang: journalctl -u tsunagupad-hotspot"
+    systemctl start tsunagupad-hotspot.service || warn "The hotspot did not start again: journalctl -u tsunagupad-hotspot"
 fi
 
 # Tanpa pipa: grep -q yang berhenti lebih dulu membuat ufw gagal, dan pipefail melewati semua ini.
 if command -v ufw >/dev/null && [[ $(ufw status) == *"Status: active"* ]]; then
-    say "Membuka port di firewall (UFW), hanya untuk jaringan lokal dan Tailscale"
+    say "Opening firewall ports (UFW), only for local networks and Tailscale"
     # Versi lama membuka port untuk alamat mana pun; aturan itu diganti dengan
     # aturan yang hanya menerima jaringan privat, link-local, dan Tailscale
     # (100.64.0.0/10). Daemon sendiri juga menolak alamat publik.
@@ -164,4 +164,4 @@ if command -v ufw >/dev/null && [[ $(ufw status) == *"Status: active"* ]]; then
     done
 fi
 
-say "Komponen sistem Tsunagu-Pad terpasang"
+say "Tsunagu-Pad's system components are installed"

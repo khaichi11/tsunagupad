@@ -28,6 +28,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
+#include "bahasa.h"
 #include "berkas.h"
 #include "cari.h"
 #include "crypto.h"
@@ -1191,7 +1192,7 @@ static gboolean izin_habis(gpointer data)
     c->izin_timeout = 0;
     if (izin_lepas(c))
         server_tanya_selesai(c->pid);
-    reject(c, "Tidak ada jawaban izin dari komputer.", 4005, "izin");
+    reject(c, _("Tidak ada jawaban izin dari komputer."), 4005, "izin");
     return G_SOURCE_REMOVE;
 }
 
@@ -1231,7 +1232,7 @@ static void izin_jawab(const char *pid, gboolean izinkan)
         return;
     izin_lepas(c);
     if (!izinkan) {
-        reject(c, "Ditolak di komputer.", 4005, "ditolak");
+        reject(c, _("Ditolak di komputer."), 4005, "ditolak");
         tsunagu_event("client", "state", "denied", "addr", c->addr, NULL);
         return;
     }
@@ -1484,7 +1485,7 @@ static void handle_hello(Client *c, JsonObject *o)
     if (!ok) {
         auth_failed(c->addr);
         tsunagu_event("client", "state", "rejected", "addr", c->addr, NULL);
-        reject(c, "Kode akses salah. Scan ulang QR dari panel Tsunagu-Pad.", 4001, "token");
+        reject(c, _("Kode akses salah. Scan ulang QR dari panel Tsunagu-Pad."), 4001, "token");
         return;
     }
 
@@ -1538,8 +1539,8 @@ static void lanjut_masuk(Client *c)
     App *app = c->app;
 
     if (c->hp ? !app->hp : app->hp && !c->hanya_berkas) {
-        reject(c, app->hp ? "Komputer ini sedang menampilkan layar HP atau iPad. Ganti modenya di panel Tsunagu-Pad."
-                          : "Komputer ini sedang membagikan layarnya. Pilih mode HP/iPad ke komputer di panel Tsunagu-Pad.",
+        reject(c, app->hp ? _("Komputer ini sedang menampilkan layar HP atau iPad. Ganti modenya di panel Tsunagu-Pad.")
+                          : _("Komputer ini sedang membagikan layarnya. Pilih mode HP/iPad ke komputer di panel Tsunagu-Pad."),
                4007, "mode");
         return;
     }
@@ -1571,7 +1572,7 @@ static void lanjut_masuk(Client *c)
     if (app->client) {
         Client *old = app->client;
         drop_active(app);
-        send_simple(old, "error", "message", "Diambil alih perangkat lain.");
+        send_simple(old, "error", "message", _("Diambil alih perangkat lain."));
         soup_websocket_connection_close(old->conn, 4000, "replaced");
     }
     app->client = c;
@@ -1625,7 +1626,7 @@ static void lanjut_masuk(Client *c)
          * alirannya dimulai begitu sambungan itu terbuka. */
         guint8 acak[16];
         if (!secure_random(acak, sizeof acak)) {
-            reject(c, "Angka acak tidak tersedia.", 1011, "random");
+            reject(c, _("Angka acak tidak tersedia."), 1011, "random");
             return;
         }
         byte_ke_hex(acak, sizeof acak, c->tiket);
@@ -1731,7 +1732,7 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
         guint8 *isi = channel_open(&c->channel, data, len, &n);
         if (!isi) {
             /* Bingkai palsu, terulang, atau rusak: sambungan ini tidak lagi bisa dipercaya. */
-            tsunagu_event("warning", "message", "Pesan dari iPad gagal diverifikasi; sambungan ditutup", NULL);
+            tsunagu_event("warning", "message", _("Pesan dari iPad gagal diverifikasi; sambungan ditutup"), NULL);
             soup_websocket_connection_close(conn, 4002, "integrity");
         } else {
             /* Pesan JSON selalu diawali '{'; selain itu pesan biner (src/hp.h). */
@@ -1907,7 +1908,7 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
         return;
     }
     if (auth_locked(c->addr)) {
-        reject(c, "Terlalu banyak percobaan kode akses. Tunggu satu menit.", 4004, "locked");
+        reject(c, _("Terlalu banyak percobaan kode akses. Tunggu satu menit."), 4004, "locked");
         return;
     }
     if (!secure_random(c->server_nonce, sizeof c->server_nonce)) {
@@ -1965,15 +1966,15 @@ gboolean server_start(App *app, GError **error)
     } else if (g_error_matches(*error, G_IO_ERROR, G_IO_ERROR_ADDRESS_IN_USE)) {
         g_clear_error(error);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_ADDRESS_IN_USE,
-                    "Port %u sedang dipakai program lain. Tutup program itu, lalu nyalakan lagi.", app->port);
+                    _("Port %u sedang dipakai program lain. Tutup program itu, lalu nyalakan lagi."), app->port);
     } else if (g_error_matches(*error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED)) {
         g_clear_error(error);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
 #ifdef G_OS_WIN32
                     /* Kelompok port yang dipesan Hyper-V, WSL, atau Docker; dipilih lagi setiap komputer menyala. */
-                    "Port %u sedang dipesan Windows. Nyalakan ulang komputer, lalu coba lagi.", app->port);
+                    _("Port %u sedang dipesan Windows. Nyalakan ulang komputer, lalu coba lagi."), app->port);
 #else
-                    "Port %u hanya boleh dipakai administrator. Pilih port 1024 ke atas.", app->port);
+                    _("Port %u hanya boleh dipakai administrator. Pilih port 1024 ke atas."), app->port);
 #endif
     }
     return ok;

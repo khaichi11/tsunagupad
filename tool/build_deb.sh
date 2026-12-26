@@ -22,14 +22,14 @@ deb=dist/${pkg}_${version}_${arch}.deb
 
 say() { printf '\033[1;36m==\033[0m %s\n' "$*"; }
 
-say "Membangun program versi $version untuk $arch"
+say "Building version $version for $arch"
 make clean >/dev/null
 make PREFIX=/usr
 
 rm -rf "$root"
 install -d "$root/DEBIAN"
 
-say "Menyusun isi paket"
+say "Assembling the package"
 install -Dm755 build/tsunagupad "$root/usr/bin/tsunagupad"
 install -d "$root/usr/share/tsunagupad/web"
 install -m644 web/* "$root/usr/share/tsunagupad/web/"
@@ -37,7 +37,7 @@ install -m644 web/* "$root/usr/share/tsunagupad/web/"
 if compgen -G 'dist/android/*.apk' >/dev/null; then
     install -m644 dist/android/*.apk "$root/usr/share/tsunagupad/web/"
 else
-    say "dist/android kosong: paket dibuat tanpa aplikasi Android"
+    say "dist/android is empty: the package has no Android app"
 fi
 install -d "$root/usr/share/gnome-shell/extensions/tsunagu-pad@local"
 cp -r extension/tsunagu-pad@local/. "$root/usr/share/gnome-shell/extensions/tsunagu-pad@local/"
@@ -145,18 +145,18 @@ if [ "$1" = configure ]; then
         pass=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
         (umask 077; printf 'SSID=%s\nPASSWORD=%s\n' "$ssid" "$pass" > "$conf")
         chmod 640 "$conf"
-        echo "Tsunagu-Pad hotspot: $ssid, kata sandi $pass (bisa diubah dari panel)"
+        echo "Tsunagu-Pad hotspot: $ssid, password $pass (can be changed in the panel)"
     fi
     # Dibaca panel; yang boleh mengubahnya juga grup ini (60-tsunagupad.rules).
     case $(stat -c %G "$conf") in root|input) chgrp sudo "$conf" 2>/dev/null || true ;; esac
 
     cat <<'MSG'
 
-Tsunagu-Pad terpasang.
+Tsunagu-Pad is installed.
 
-  1. Keluar lalu masuk lagi (logout) sekali, supaya panel GNOME ikut termuat.
-  2. Nyalakan ekstensinya:  gnome-extensions enable tsunagu-pad@local
-  3. Atau jalankan langsung:  tsunagupad share --second 1280x800
+  1. Log out and log in again once, so that GNOME loads the panel.
+  2. Turn the extension on:  gnome-extensions enable tsunagu-pad@local
+  3. Or run it directly:  tsunagupad share --second 1280x800
 
 MSG
 fi
@@ -191,7 +191,7 @@ exit 0
 POSTRM
 chmod 755 "$root/DEBIAN/postrm"
 
-say "Mengemas"
+say "Packing"
 dpkg-deb --build --root-owner-group "$root" "$deb" >/dev/null
 rm -rf "$root"
 ls -lh "$deb" | awk '{print $9, $5}'

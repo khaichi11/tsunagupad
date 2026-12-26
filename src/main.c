@@ -29,6 +29,7 @@
 #include <glib-unix.h>
 #endif
 
+#include "bahasa.h"
 #include "airplay.h"
 #include "berkas.h"
 #include "hp.h"
@@ -110,10 +111,10 @@ static char *load_token(gboolean reset)
     guint8 raw[12];
 #ifdef G_OS_WIN32
     if (!win_random(raw, sizeof raw))
-        g_error("Bilangan acak dari Windows gagal dibuat");
+        g_error(_("Bilangan acak dari Windows gagal dibuat"));
 #else
     if (getrandom(raw, sizeof raw, 0) != sizeof raw)
-        g_error("getrandom gagal: %s", g_strerror(errno));
+        g_error(_("getrandom gagal: %s"), g_strerror(errno));
 #endif
     token = g_malloc(sizeof raw + 1);
     for (guint i = 0; i < sizeof raw; i++)
@@ -488,7 +489,7 @@ static void mulai_localsend(App *app)
     }
 }
 
-#define REVIEW_KET "Tahan berkas yang datang sampai ditinjau lewat panel"
+#define REVIEW_KET _("Tahan berkas yang datang sampai ditinjau lewat panel")
 
 /* ---------- perintah ---------- */
 
@@ -622,18 +623,18 @@ static int cmd_share(char **argv)
     app.backend = "auto";
 
     GOptionEntry entries[] = {
-        { "port", 'p', 0, G_OPTION_ARG_INT, &port, "Port HTTP (bawaan 8765)", "PORT" },
-        { "region", 'r', 0, G_OPTION_ARG_STRING, &region, "Area layar yang dibagikan", "X,Y,W,H" },
-        { "cursor", 0, 0, G_OPTION_ARG_STRING, &cursor, "Kursor layar kedua: sistem (bawaan) | lokal", "MODE" },
-        { "scale", 0, 0, G_OPTION_ARG_STRING, &scale, "Skala layar kedua: 1 (bawaan), 1.25, 1.5, 2, atau ikut", "S" },
+        { "port", 'p', 0, G_OPTION_ARG_INT, &port, _("Port HTTP (bawaan 8765)"), "PORT" },
+        { "region", 'r', 0, G_OPTION_ARG_STRING, &region, _("Area layar yang dibagikan"), "X,Y,W,H" },
+        { "cursor", 0, 0, G_OPTION_ARG_STRING, &cursor, _("Kursor layar kedua: sistem (bawaan) | lokal"), "MODE" },
+        { "scale", 0, 0, G_OPTION_ARG_STRING, &scale, _("Skala layar kedua: 1 (bawaan), 1.25, 1.5, 2, atau ikut"), "S" },
 #ifdef G_OS_WIN32
-        { "second", 0, 0, G_OPTION_ARG_STRING, &second, "iPad jadi layar kedua, mis. 1280x800", "WxH" },
+        { "second", 0, 0, G_OPTION_ARG_STRING, &second, _("iPad jadi layar kedua, mis. 1280x800"), "WxH" },
         { "monitor", 'm', 0, G_OPTION_ARG_STRING, &monitor,
-          "Monitor yang dibagikan: primary (bawaan), nomor urut, atau nama seperti \\\\.\\DISPLAY2", "MON" },
+          _("Monitor yang dibagikan: primary (bawaan), nomor urut, atau nama seperti \\\\.\\DISPLAY2"), "MON" },
 #else
-        { "second", 0, 0, G_OPTION_ARG_STRING, &second, "iPad jadi layar kedua, mis. 1280x800 (Wayland)", "WxH" },
+        { "second", 0, 0, G_OPTION_ARG_STRING, &second, _("iPad jadi layar kedua, mis. 1280x800 (Wayland)"), "WxH" },
         { "monitor", 'm', 0, G_OPTION_ARG_STRING, &monitor,
-          "Monitor yang dibagikan di Wayland: primary (bawaan) atau nama dari `tsunagupad monitors`", "MON" },
+          _("Monitor yang dibagikan di Wayland: primary (bawaan) atau nama dari `tsunagupad monitors`"), "MON" },
 #endif
         { "quality", 'q', 0, G_OPTION_ARG_STRING, &app.quality, "hemat | lancar | seimbang | tajam | monitor", "Q" },
 #ifdef G_OS_WIN32
@@ -643,27 +644,27 @@ static int cmd_share(char **argv)
 #endif
         { "pen", 0, 0, G_OPTION_ARG_STRING, &app.pen_mode, "Apple Pencil: auto | tablet | mouse", "MODE" },
 #ifdef G_OS_WIN32
-        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | dxgi", "B" },
+        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, _("Tangkap layar: auto | dxgi"), "B" },
         { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
-          "Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)", NULL },
+          _("Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)"), NULL },
 #else
-        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, "Tangkap layar: auto | x11 | gnome | portal", "B" },
+        { "backend", 0, 0, G_OPTION_ARG_STRING, &app.backend, _("Tangkap layar: auto | x11 | gnome | portal"), "B" },
 #endif
-        { "no-input", 0, 0, G_OPTION_ARG_NONE, &no_input, "iPad hanya menonton, tanpa kontrol", NULL },
+        { "no-input", 0, 0, G_OPTION_ARG_NONE, &no_input, _("iPad hanya menonton, tanpa kontrol"), NULL },
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
-          "Terima iPad dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
+          _("Terima iPad dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)"), NULL },
         { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable,
           "Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin", NULL },
-        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
+        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, _("Jangan terima berkas dari aplikasi LocalSend"), NULL },
         { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
-        { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, "Pola uji, bukan layar asli", NULL },
+        { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, _("Pola uji, bukan layar asli"), NULL },
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
-        { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
+        { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, _("Buat kode akses baru"), NULL },
         { "pick-screen", 0, 0, G_OPTION_ARG_NONE, &app.pick_screen,
-          "Tanya lagi layar mana yang dibagikan (--backend portal)", NULL },
+          _("Tanya lagi layar mana yang dibagikan (--backend portal)"), NULL },
         { NULL },
     };
-    GOptionContext *ctx = g_option_context_new("- bagikan layar komputer ke iPad");
+    GOptionContext *ctx = g_option_context_new(_("- bagikan layar komputer ke iPad"));
     g_option_context_add_main_entries(ctx, entries, NULL);
     GError *err = NULL;
     if (!baca_opsi(ctx, argv, &err))
@@ -679,14 +680,14 @@ static int cmd_share(char **argv)
         if (g_str_equal(presets[i].name, app.quality))
             preset = i;
     if (preset < 0)
-        return fail("Kualitas tidak dikenal (pilih hemat, lancar, seimbang, tajam, atau monitor)");
+        return fail(_("Kualitas tidak dikenal (pilih hemat, lancar, seimbang, tajam, atau monitor)"));
     app.web_dir = find_web_dir(web_dir);
     if (!app.web_dir)
-        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
+        return fail(_("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)"));
 
 #ifdef G_OS_WIN32
     if (!g_str_equal(app.backend, "auto") && !g_str_equal(app.backend, "dxgi"))
-        return fail("Backend tidak dikenal (di Windows pilih auto atau dxgi)");
+        return fail(_("Backend tidak dikenal (di Windows pilih auto atau dxgi)"));
 
     app.loop = g_main_loop_new(NULL, FALSE);
     win_quit_watch(app.loop);
@@ -697,11 +698,11 @@ static int cmd_share(char **argv)
     win_stop_stale_share(app.port);
     app.enc_name = encoder_pick(app.encoder);
     if (!app.enc_name)
-        return fail("Tidak ada encoder H.264 yang jalan. Pasang ulang Tsunagu-Pad untuk memulihkan plugin GStreamer.");
+        return fail(_("Tidak ada encoder H.264 yang jalan. Pasang ulang Tsunagu-Pad untuk memulihkan plugin GStreamer."));
     if (!app.test_source) {
         GstElementFactory *dxgi = gst_element_factory_find("d3d11screencapturesrc");
         if (!dxgi)
-            return fail("Plugin GStreamer untuk menangkap layar (d3d11screencapturesrc) tidak ditemukan. Pasang ulang Tsunagu-Pad.");
+            return fail(_("Plugin GStreamer untuk menangkap layar (d3d11screencapturesrc) tidak ditemukan. Pasang ulang Tsunagu-Pad."));
         gst_object_unref(dxgi);
     }
 
@@ -719,18 +720,18 @@ static int cmd_share(char **argv)
             char *endp = NULL;
             vscale = g_ascii_strtod(scale, &endp);
             if (endp == scale || vscale < 0.5 || vscale > 4)
-                return fail("Nilai --scale harus antara 0.5 dan 4, atau kata ikut");
+                return fail(_("Nilai --scale harus antara 0.5 dan 4, atau kata ikut"));
         }
         if (win_diminta_berhenti())
             return 0;
         GError *verr = NULL;
         app.vdisp = vdisp_open(vw & ~1, vh & ~1, vscale, &verr);
         if (!app.vdisp)
-            return fail(verr ? verr->message : "Monitor virtual gagal dibuat");
+            return fail(verr ? verr->message : _("Monitor virtual gagal dibuat"));
         WinMonitor vm;
         if (!win_monitor_by_device(vdisp_device(app.vdisp), &vm)) {
             vdisp_close(app.vdisp);
-            return fail("Monitor virtual tidak muncul di Windows");
+            return fail(_("Monitor virtual tidak muncul di Windows"));
         }
         app.monitor = g_strdup(vm.device);
         app.rx = vm.x;
@@ -748,16 +749,16 @@ static int cmd_share(char **argv)
         int qx = 0, qy = 0, qw = 0, qh = 0;
         if (region) {
             if (sscanf(region, "%d,%d,%d,%d", &qx, &qy, &qw, &qh) != 4 || qw < 16 || qh < 16)
-                return fail("Format --region harus X,Y,LEBAR,TINGGI");
+                return fail(_("Format --region harus X,Y,LEBAR,TINGGI"));
             /* Area dipotong dari monitor yang memuat sudut kiri atasnya. */
             char *spec = g_strdup_printf("@%d,%d", qx, qy);
             gboolean found = win_monitor_find(spec, &mon);
             g_free(spec);
             if (!found)
-                return fail("Tidak ada monitor di titik --region itu");
+                return fail(_("Tidak ada monitor di titik --region itu"));
         } else if (!win_monitor_find(monitor, &mon)) {
-            return fail(monitor ? "Monitor yang diminta tidak ditemukan. Lihat daftarnya dengan: tsunagupad monitors"
-                                : "Tidak ada monitor aktif untuk dibagikan");
+            return fail(monitor ? _("Monitor yang diminta tidak ditemukan. Lihat daftarnya dengan: tsunagupad monitors")
+                                : _("Tidak ada monitor aktif untuk dibagikan"));
         }
         app.monitor = g_strdup(mon.device);
         if (region) {
@@ -792,7 +793,7 @@ static int cmd_share(char **argv)
     }
 #else
     if (!g_strv_contains((const char *const[]) { "auto", "x11", "gnome", "portal", NULL }, app.backend))
-        return fail("Backend tidak dikenal (pilih auto, x11, gnome, atau portal)");
+        return fail(_("Backend tidak dikenal (pilih auto, x11, gnome, atau portal)"));
     XSetErrorHandler(x11_galat);
     gboolean use_portal = g_str_equal(app.backend, "portal") || g_str_equal(app.backend, "gnome") ||
         (g_str_equal(app.backend, "auto") && !app.test_source && !region &&
@@ -802,27 +803,27 @@ static int cmd_share(char **argv)
      * tidak ada; dulu opsinya diam-diam diabaikan dan pengguna mengira layar
      * keduanya gagal, jadi sekarang ditolak dengan jelas. */
     if (second && !use_portal)
-        return fail("Layar kedua hanya ada di sesi Wayland. Sesi ini Xorg: keluar dan "
+        return fail(_("Layar kedua hanya ada di sesi Wayland. Sesi ini Xorg: keluar dan "
                     "masuk lagi memilih Ubuntu on Wayland, atau jalankan tanpa --second "
-                    "untuk membagikan layar yang ada.");
+                    "untuk membagikan layar yang ada."));
 
     /* Encoder dicek dulu supaya jendela izin GNOME tidak muncul bila ternyata tidak bisa jalan. */
     stop_stale(match_lama, &(Lama) { .port = app.port });
     app.enc_name = encoder_pick(app.encoder);
     if (!app.enc_name)
-        return fail("Tidak ada encoder H.264 yang jalan. Jalankan install.sh untuk memasang plugin GStreamer.");
+        return fail(_("Tidak ada encoder H.264 yang jalan. Jalankan install.sh untuk memasang plugin GStreamer."));
 
     if (use_portal) {
         GstElementFactory *pw = gst_element_factory_find("pipewiresrc");
         if (!pw)
-            return fail("Plugin GStreamer untuk PipeWire belum terpasang. Jalankan install.sh (atau: sudo apt install gstreamer1.0-pipewire)");
+            return fail(_("Plugin GStreamer untuk PipeWire belum terpasang. Jalankan install.sh (atau: sudo apt install gstreamer1.0-pipewire)"));
         gst_object_unref(pw);
         GError *perr = NULL;
         if (second) {
             if (!virtmon_available())
-                return fail("Layar kedua hanya tersedia di sesi Wayland GNOME. "
+                return fail(_("Layar kedua hanya tersedia di sesi Wayland GNOME. "
                             "Di mesin tanpa layar (misalnya Jetson), jalankan dulu sesi "
-                            "GNOME-nya, lalu jalankan perintah ini di dalam sesi itu.");
+                            "GNOME-nya, lalu jalankan perintah ini di dalam sesi itu."));
             int vw = 0, vh = 0;
             if (sscanf(second, "%dx%d", &vw, &vh) != 2 || vw < 320 || vh < 240)
                 return fail("Format --second harus LEBARxTINGGI, mis. 1280x800");
@@ -841,12 +842,12 @@ static int cmd_share(char **argv)
                 char *endp = NULL;
                 vscale = g_ascii_strtod(scale, &endp);
                 if (endp == scale || vscale < 0.5 || vscale > 4)
-                    return fail("Nilai --scale harus antara 0.5 dan 4, atau kata ikut");
+                    return fail(_("Nilai --scale harus antara 0.5 dan 4, atau kata ikut"));
             }
             app.virtmon = virtmon_open(&app, vw & ~1, vh & ~1,
                                        g_strcmp0(cursor, "lokal") == 0, vscale, &verr);
             if (!app.virtmon)
-                return fail(verr ? verr->message : "Monitor virtual gagal dibuat");
+                return fail(verr ? verr->message : _("Monitor virtual gagal dibuat"));
             virtmon_size(app.virtmon, &app.rw, &app.rh);
             app.rx = app.ry = 0;
         } else {
@@ -857,29 +858,29 @@ static int cmd_share(char **argv)
                 return fail(perr ? perr->message : "Sesi ini bukan GNOME di Wayland");
             if (!app.portal) {
                 if (perr)
-                    g_printerr("tsunagupad: lewat GNOME langsung gagal (%s), memakai portal\n", perr->message);
+                    g_printerr(_("tsunagupad: lewat GNOME langsung gagal (%s), memakai portal\n"), perr->message);
                 g_clear_error(&perr);
                 app.portal = portal_open(&app, &perr);
             }
             if (!app.portal)
-                return fail(perr ? perr->message : "Sesi layar Wayland gagal dibuka");
+                return fail(perr ? perr->message : _("Sesi layar Wayland gagal dibuka"));
             int px, py;
             portal_geometry(app.portal, &px, &py, &app.rw, &app.rh);
             portal_pixels(app.portal, &app.pw, &app.ph);
             app.rx = app.ry = 0;
             if (app.rw < 16 || app.rh < 16)
-                return fail("Ukuran layar dari portal tidak valid");
+                return fail(_("Ukuran layar dari portal tidak valid"));
         }
     } else if (region) {
         if (sscanf(region, "%d,%d,%d,%d", &app.rx, &app.ry, &app.rw, &app.rh) != 4 || app.rw < 16 || app.rh < 16)
-            return fail("Format --region harus X,Y,LEBAR,TINGGI");
+            return fail(_("Format --region harus X,Y,LEBAR,TINGGI"));
     } else if (app.test_source) {
         app.rw = 1920;
         app.rh = 1080;
     } else {
         Display *dpy = XOpenDisplay(NULL);
         if (!dpy)
-            return fail("Tidak bisa membuka display X11. Tsunagu-Pad saat ini butuh sesi \"Ubuntu on Xorg\".");
+            return fail(_("Tidak bisa membuka display X11. Tsunagu-Pad saat ini butuh sesi \"Ubuntu on Xorg\"."));
         app.rw = DisplayWidth(dpy, DefaultScreen(dpy));
         app.rh = DisplayHeight(dpy, DefaultScreen(dpy));
         screen_watch.dpy = dpy;
@@ -916,7 +917,7 @@ static int cmd_share(char **argv)
     siap_kabari(&siap);
     tinjau_kabari();
     guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
-    g_printerr("Tsunagu-Pad siap. Buka di Safari iPad: %s\n", siap.pertama);
+    g_printerr(_("Tsunagu-Pad siap. Buka di Safari iPad: %s\n"), siap.pertama);
 
 #ifdef G_OS_WIN32
     /* Monitor yang dibagikan bisa dicabut atau diubah resolusinya. Area lama
@@ -969,7 +970,7 @@ static int cmd_share(char **argv)
 #else
     if (screen_watch.changed || app.layar_berubah) {
 #endif
-        g_printerr("tsunagupad: ukuran layar berubah, perlu dinyalakan ulang\n");
+        g_printerr(_("tsunagupad: ukuran layar berubah, perlu dinyalakan ulang\n"));
         return 3;
     }
     return 0;
@@ -999,28 +1000,28 @@ static int cmd_receive(char **argv)
     char *web_dir = NULL;
 
     GOptionEntry entries[] = {
-        { "name", 'n', 0, G_OPTION_ARG_STRING, &airplay.nama, "Nama yang muncul di Screen Mirroring iPad", "NAMA" },
-        { "fps", 0, 0, G_OPTION_ARG_INT, &airplay.fps, "AirPlay: frame per detik maksimum (bawaan 60)", "N" },
-        { "fullscreen", 'f', 0, G_OPTION_ARG_NONE, &airplay.penuh, "AirPlay: tampilkan layar penuh", NULL },
+        { "name", 'n', 0, G_OPTION_ARG_STRING, &airplay.nama, _("Nama yang muncul di Screen Mirroring iPad"), "NAMA" },
+        { "fps", 0, 0, G_OPTION_ARG_INT, &airplay.fps, _("AirPlay: frame per detik maksimum (bawaan 60)"), "N" },
+        { "fullscreen", 'f', 0, G_OPTION_ARG_NONE, &airplay.penuh, _("AirPlay: tampilkan layar penuh"), NULL },
         { "pin", 0, 0, G_OPTION_ARG_NONE, &airplay.pin, "AirPlay: minta PIN 4 digit saat menyambung", NULL },
         { "no-audio", 0, 0, G_OPTION_ARG_NONE, &airplay.tanpa_suara, "AirPlay: tanpa suara", NULL },
-        { "no-airplay", 0, 0, G_OPTION_ARG_NONE, &no_airplay, "Tanpa AirPlay: hanya HP Android dan Jetson", NULL },
-        { "port", 'p', 0, G_OPTION_ARG_INT, &port, "Port untuk HP dan pengiriman berkas (bawaan 8765)", "PORT" },
-        { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable, "Abaikan HP dan Jetson yang ditancapkan ke USB", NULL },
-        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, "Jangan terima berkas dari aplikasi LocalSend", NULL },
+        { "no-airplay", 0, 0, G_OPTION_ARG_NONE, &no_airplay, _("Tanpa AirPlay: hanya HP Android dan Jetson"), NULL },
+        { "port", 'p', 0, G_OPTION_ARG_INT, &port, _("Port untuk HP dan pengiriman berkas (bawaan 8765)"), "PORT" },
+        { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable, _("Abaikan HP dan Jetson yang ditancapkan ke USB"), NULL },
+        { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, _("Jangan terima berkas dari aplikasi LocalSend"), NULL },
         { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
-        { "no-window", 0, 0, G_OPTION_ARG_NONE, &no_window, "Jangan membuka jendela (untuk uji)", NULL },
+        { "no-window", 0, 0, G_OPTION_ARG_NONE, &no_window, _("Jangan membuka jendela (untuk uji)"), NULL },
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
-          "Terima HP dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)", NULL },
+          _("Terima HP dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)"), NULL },
 #ifdef G_OS_WIN32
         { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
-          "Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)", NULL },
+          _("Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)"), NULL },
 #endif
         { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web", "DIR" },
-        { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, "Buat kode akses baru", NULL },
+        { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, _("Buat kode akses baru"), NULL },
         { NULL },
     };
-    GOptionContext *ctx = g_option_context_new("- tampilkan layar iPad, HP, atau Jetson di komputer ini");
+    GOptionContext *ctx = g_option_context_new(_("- tampilkan layar iPad, HP, atau Jetson di komputer ini"));
     g_option_context_add_main_entries(ctx, entries, NULL);
     GError *err = NULL;
     if (!baca_opsi(ctx, argv, &err))
@@ -1030,7 +1031,7 @@ static int cmd_receive(char **argv)
     app.port = port;
     app.web_dir = find_web_dir(web_dir);
     if (!app.web_dir)
-        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
+        return fail(_("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)"));
     app.loop = g_main_loop_new(NULL, FALSE);
 
 #ifdef G_OS_WIN32
@@ -1069,10 +1070,10 @@ static int cmd_receive(char **argv)
     else if (!no_airplay)
         tsunagu_event("warning", "message",
 #ifdef G_OS_WIN32
-                      "UxPlay tidak ditemukan, jadi AirPlay dari iPad tidak aktif. Pasang ulang Tsunagu-Pad.", NULL);
+                      _("UxPlay tidak ditemukan, jadi AirPlay dari iPad tidak aktif. Pasang ulang Tsunagu-Pad."), NULL);
 #else
-                      "UxPlay belum terpasang, jadi AirPlay dari iPad tidak aktif. Jalankan ./install.sh "
-                      "(atau: sudo apt install uxplay).", NULL);
+                      _("UxPlay belum terpasang, jadi AirPlay dari iPad tidak aktif. Jalankan ./install.sh "
+                      "(atau: sudo apt install uxplay)."), NULL);
 #endif
 
     Siap siap = { .app = &app };
@@ -1080,7 +1081,7 @@ static int cmd_receive(char **argv)
     siap_kabari(&siap);
     tinjau_kabari();
     guint siap_timer = g_timeout_add_seconds(5, siap_dicek, &siap);
-    g_printerr("Tsunagu-Pad siap. Tancapkan HP atau Jetson, pilih %s di Screen Mirroring iPad, atau buka %s\n",
+    g_printerr(_("Tsunagu-Pad siap. Tancapkan HP atau Jetson, pilih %s di Screen Mirroring iPad, atau buka %s\n"),
                airplay.nama, siap.pertama);
 
 #ifdef G_OS_WIN32
@@ -1157,10 +1158,10 @@ static int cmd_probe(void)
 static int cmd_qr(int argc, char **argv)
 {
     if (argc < 2)
-        return fail("Pemakaian: tsunagupad qr TEKS");
+        return fail(_("Pemakaian: tsunagupad qr TEKS"));
     char *rows = qr_rows(argv[1]);
     if (!rows)
-        return fail("Teks terlalu panjang untuk QR");
+        return fail(_("Teks terlalu panjang untuk QR"));
     tsunagu_event("qr", "rows", rows, NULL);
     g_free(rows);
     return 0;
@@ -1268,7 +1269,7 @@ static int cmd_on(int argc, char **argv)
 {
     adopt_session_env();
     if (running_share()) {
-        g_print("Tsunagu-Pad sudah berjalan.\n");
+        g_print(_("Tsunagu-Pad sudah berjalan.\n"));
         return cmd_status();
     }
 
@@ -1284,7 +1285,7 @@ static int cmd_on(int argc, char **argv)
     int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) {
         g_free(log);
-        return fail("Tidak bisa menulis log sesi");
+        return fail(_("Tidak bisa menulis log sesi"));
     }
 
     pid_t pid = fork();
@@ -1302,7 +1303,7 @@ static int cmd_on(int argc, char **argv)
     g_ptr_array_free(args, TRUE);
     if (pid < 0) {
         g_free(log);
-        return fail("Gagal menjalankan proses berbagi layar");
+        return fail(_("Gagal menjalankan proses berbagi layar"));
     }
 
     char *pidfile = runtime_path("tsunagupad.pid");
@@ -1311,12 +1312,12 @@ static int cmd_on(int argc, char **argv)
     g_free(text);
     g_free(pidfile);
 
-    g_print("Menunggu izin berbagi layar di layar laptop…\n");
+    g_print(_("Menunggu izin berbagi layar di layar laptop…\n"));
     for (int i = 0; i < 120; i++) {
         g_usleep(500 * 1000);
         char *urls = last_ready_urls();
         if (urls) {
-            g_print("Aktif. Buka di iPad:\n");
+            g_print(_("Aktif. Buka di iPad:\n"));
             char **list = g_strsplit(urls, " ", -1);
             for (int u = 0; list[u]; u++)
                 g_print("  %s\n", list[u]);
@@ -1326,12 +1327,12 @@ static int cmd_on(int argc, char **argv)
             return 0;
         }
         if (!running_share()) {
-            g_printerr("Gagal. Lihat %s\n", log);
+            g_printerr(_("Gagal. Lihat %s\n"), log);
             g_free(log);
             return 1;
         }
     }
-    g_print("Belum ada jawaban. Dialog izin menunggu di layar laptop; lihat %s\n", log);
+    g_print(_("Belum ada jawaban. Dialog izin menunggu di layar laptop; lihat %s\n"), log);
     g_free(log);
     return 0;
 }
@@ -1340,7 +1341,7 @@ static int cmd_off(void)
 {
     pid_t pid = running_share();
     if (!pid) {
-        g_print("Tsunagu-Pad tidak sedang berjalan.\n");
+        g_print(_("Tsunagu-Pad tidak sedang berjalan.\n"));
         return 0;
     }
     stop_stale(match_share, NULL);
@@ -1353,7 +1354,7 @@ static int cmd_status(void)
     pid_t pid = running_share();
     int argc = 0;
     char **argv = pid ? process_argv(pid, &argc) : NULL;
-    g_print("Berbagi layar : %s\n", argv ? "aktif" : "mati");
+    g_print(_("Berbagi layar : %s\n"), argv ? "aktif" : "mati");
     if (argv) {
         char *urls = tsunagu_urls(port_dari(argv, argc));
         char **list = g_strsplit(urls, " ", -1);
@@ -1376,7 +1377,7 @@ static int cmd_status(void)
 static int cmd_hotspot(const char *what)
 {
     if (g_strcmp0(what, "on") != 0 && g_strcmp0(what, "off") != 0)
-        return fail("Pemakaian: tsunagupad hotspot on|off");
+        return fail(_("Pemakaian: tsunagupad hotspot on|off"));
     char *cmd = g_strdup_printf("systemctl %s tsunagupad-hotspot.service",
                                 g_str_equal(what, "on") ? "start" : "stop");
     int status = 0;
@@ -1384,8 +1385,8 @@ static int cmd_hotspot(const char *what)
     gboolean ok = g_spawn_command_line_sync(cmd, NULL, &err, &status, NULL) && status == 0;
     g_free(cmd);
     if (!ok) {
-        g_printerr("%s", err && *err ? err : "Gagal mengubah hotspot.\n");
-        g_printerr("Lewat SSH, polkit meminta hak administrator. Coba dengan sudo.\n");
+        g_printerr("%s", err && *err ? err : _("Gagal mengubah hotspot.\n"));
+        g_printerr(_("Lewat SSH, polkit meminta hak administrator. Coba dengan sudo.\n"));
     } else {
         g_print("Hotspot %s.\n", g_str_equal(what, "on") ? "dinyalakan" : "dimatikan");
     }
@@ -1429,7 +1430,7 @@ static char **pilih_berkas(GDBusConnection *bus, GError **error)
     g_variant_builder_add(&o, "{sv}", "accept_label", g_variant_new_string("Kirim"));
     GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
                                               "org.freedesktop.portal.FileChooser", "OpenFile",
-                                              g_variant_new("(ssa{sv})", "", "Kirim berkas ke iPad atau HP", &o),
+                                              g_variant_new("(ssa{sv})", "", _("Kirim berkas ke iPad atau HP"), &o),
                                               G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, error);
     if (r) {
         g_variant_unref(r);
@@ -1448,7 +1449,7 @@ static char **pilih_berkas(GDBusConnection *bus, GError **error)
 static int cmd_send(int argc, char **argv)
 {
     if (argc > 1 && (g_str_equal(argv[1], "-h") || g_str_equal(argv[1], "--help"))) {
-        g_print("Pemakaian: tsunagupad send [BERKAS...]\n");
+        g_print(_("Pemakaian: tsunagupad send [BERKAS...]\n"));
         return 0;
     }
     adopt_session_env();
@@ -1465,7 +1466,7 @@ static int cmd_send(int argc, char **argv)
         g_variant_get(r, "(b)", &jalan);
     g_clear_pointer(&r, g_variant_unref);
     if (!e && !jalan)
-        g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Tsunagu-Pad belum menyala. Nyalakan dari panel dulu.");
+        g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _("Tsunagu-Pad belum menyala. Nyalakan dari panel dulu."));
     if (!e && argc < 2)
         pilihan = pilih_berkas(bus, &e);
 
@@ -1474,7 +1475,7 @@ static int cmd_send(int argc, char **argv)
         GFile *f = g_file_new_for_commandline_arg(*p);
         char *path = g_file_get_path(f), *uri = g_file_get_uri(f);
         if (!path)
-            g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%s tidak ada di komputer ini. Simpan dulu di sini, lalu kirim.", uri);
+            g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _("%s tidak ada di komputer ini. Simpan dulu di sini, lalu kirim."), uri);
         else    /* D-Bus hanya membawa teks UTF-8, sedangkan nama berkas boleh byte apa pun */
             g_strv_builder_add(b, g_utf8_validate(path, -1, NULL) ? path : uri);
         g_free(uri);
@@ -1505,7 +1506,7 @@ static int cmd_send(int argc, char **argv)
 static void usage(void)
 {
 #ifdef G_OS_WIN32
-    g_print("Tsunagu-Pad %s, satukan layar Windows, iPad, dan HP\n\n"
+    g_print(_("Tsunagu-Pad %s, satukan layar Windows, iPad, dan HP\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--monitor M] [--second WxH] [--quality Q] [--encoder E] ...\n"
             "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
@@ -1517,9 +1518,9 @@ static void usage(void)
             "  tsunagupad probe\n"
             "  tsunagupad capabilities\n"
             "  tsunagupad qr TEKS\n\n"
-            "Tambahkan --help setelah perintah untuk semua opsi.\n", TSUNAGUPAD_VERSION);
+            "Tambahkan --help setelah perintah untuk semua opsi.\n"), TSUNAGUPAD_VERSION);
 #else
-    g_print("Tsunagu-Pad %s, satukan layar Ubuntu, iPad, dan HP\n\n"
+    g_print(_("Tsunagu-Pad %s, satukan layar Ubuntu, iPad, dan HP\n\n"
             "Pemakaian:\n"
             "  tsunagupad share   [--monitor M] [--second WxH] [--quality Q] [--encoder E] ...\n"
             "  tsunagupad receive [--name NAMA] [--no-airplay] ...\n"
@@ -1530,7 +1531,7 @@ static void usage(void)
             "  tsunagupad probe\n"
             "  tsunagupad capabilities\n"
             "  tsunagupad qr TEKS\n\n"
-            "Tambahkan --help setelah perintah untuk semua opsi.\n", TSUNAGUPAD_VERSION);
+            "Tambahkan --help setelah perintah untuk semua opsi.\n"), TSUNAGUPAD_VERSION);
 #endif
 }
 

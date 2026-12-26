@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 /* EDID monitor Tsunagu-Pad Display: pabrikan "TSU", produk 0x0001, nama "Tsunagu-Pad". */
@@ -215,9 +216,9 @@ GArray *win_monitors(void)
         WinMonitor *mon = &g_array_index(list, WinMonitor, m);
         mon->index = (int) m + 1;
         if (mon->internal)
-            g_strlcpy(mon->name, "Layar laptop", sizeof mon->name);
+            g_strlcpy(mon->name, _("Layar laptop"), sizeof mon->name);
         else if (mon->is_virtual)
-            g_strlcpy(mon->name, "Layar kedua iPad", sizeof mon->name);
+            g_strlcpy(mon->name, _("Layar kedua iPad"), sizeof mon->name);
         else if (!mon->name[0]) {
             const char *base = strrchr(mon->device, '\\');
             g_strlcpy(mon->name, base ? base + 1 : mon->device, sizeof mon->name);
@@ -453,12 +454,12 @@ static gboolean vdd_attach(GError **error)
 {
     Config all, active;
     if (!config_query(QDC_ALL_PATHS, &all)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Konfigurasi tampilan Windows tidak bisa dibaca");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Konfigurasi tampilan Windows tidak bisa dibaca"));
         return FALSE;
     }
     if (!config_query(QDC_ONLY_ACTIVE_PATHS, &active)) {
         config_clear(&all);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Konfigurasi tampilan Windows tidak bisa dibaca");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Konfigurasi tampilan Windows tidak bisa dibaca"));
         return FALSE;
     }
     DISPLAYCONFIG_PATH_INFO p;
@@ -466,8 +467,8 @@ static gboolean vdd_attach(GError **error)
     gboolean ok = vdd_path(&all, &active, &p, &on);
     if (!ok) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                    "Driver layar kedua belum terpasang. Pasang ulang Tsunagu-Pad dan centang "
-                    "komponen \"Layar kedua\".");
+                    _("Driver layar kedua belum terpasang. Pasang ulang Tsunagu-Pad dan centang "
+                    "komponen \"Layar kedua\"."));
     } else if (!on) {
         DISPLAYCONFIG_PATH_INFO *paths = g_new0(DISPLAYCONFIG_PATH_INFO, active.npaths + 1);
         memcpy(paths, active.paths, active.npaths * sizeof *paths);
@@ -483,7 +484,7 @@ static gboolean vdd_attach(GError **error)
         }
         if (r != ERROR_SUCCESS) {
             char *msg = g_win32_error_message(r);
-            g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Monitor virtual tidak bisa dinyalakan: %s", msg);
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Monitor virtual tidak bisa dinyalakan: %s"), msg);
             g_free(msg);
             ok = FALSE;
         }
@@ -794,7 +795,7 @@ static gboolean siapkan(int width, int height, double scale, char gdi[64], GErro
             g_usleep(100 * 1000);
     }
     if (!vdd_active_device(gdi, &adapter, &source, NULL)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Monitor virtual tidak muncul setelah dinyalakan");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Monitor virtual tidak muncul setelah dinyalakan"));
         return FALSE;
     }
 
@@ -809,7 +810,7 @@ static gboolean siapkan(int width, int height, double scale, char gdi[64], GErro
     if (!find_mode(wdev, width, height, &freq)) {
         char *modes = list_modes(wdev);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
-                    "Ukuran %dx%d belum tersedia di driver layar virtual. Ukuran yang tersedia: %s",
+                    _("Ukuran %dx%d belum tersedia di driver layar virtual. Ukuran yang tersedia: %s"),
                     width, height, modes);
         g_free(modes);
         g_free(wdev);
@@ -839,7 +840,7 @@ static gboolean siapkan(int width, int height, double scale, char gdi[64], GErro
     g_free(wdev);
     if (r != DISP_CHANGE_SUCCESSFUL) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                    "Ukuran monitor virtual tidak bisa diatur (kode %ld)", (long) r);
+                    _("Ukuran monitor virtual tidak bisa diatur (kode %ld)"), (long) r);
         return FALSE;
     }
 
@@ -848,7 +849,7 @@ static gboolean siapkan(int width, int height, double scale, char gdi[64], GErro
     int percent = scale > 0 ? (int) (scale * 100 + 0.5) : primary_scale_percent();
     vdd_active_device(gdi, &adapter, &source, NULL);
     if (!dpi_set_percent(adapter, source, percent))
-        tsunagu_event("warning", "message", "Skala layar kedua tidak bisa diatur; dipakai skala bawaan Windows", NULL);
+        tsunagu_event("warning", "message", _("Skala layar kedua tidak bisa diatur; dipakai skala bawaan Windows"), NULL);
 
     /* Tunggu sampai ukurannya benar-benar berlaku sebelum tangkapan dimulai. */
     for (int i = 0; i < 30; i++) {
@@ -909,7 +910,7 @@ int win_cmd_second_off(void)
         return 0;
     }
     if (count <= 1) {
-        tsunagu_event("second", "state", "kept", "message", "Monitor virtual adalah satu-satunya layar", NULL);
+        tsunagu_event("second", "state", "kept", "message", _("Monitor virtual adalah satu-satunya layar"), NULL);
         return 0;
     }
     gboolean ok = vdd_detach();

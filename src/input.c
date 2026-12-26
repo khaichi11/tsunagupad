@@ -17,6 +17,7 @@
 #include <X11/extensions/XTest.h>
 #include <X11/keysym.h>
 
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #define ABS_POS_MAX  32767
@@ -566,18 +567,18 @@ Input *input_new(App *app)
     if (app->portal) {
         if (!portal_can_control(app->portal)) {
             tsunagu_event("warning", "message",
-                          "GNOME belum mengizinkan kendali dari iPad (iPad hanya menonton). Nyalakan lagi dan aktifkan \"Allow Remote Interaction\" di jendela izin.", NULL);
+                          _("GNOME belum mengizinkan kendali dari iPad (iPad hanya menonton). Nyalakan lagi dan aktifkan \"Allow Remote Interaction\" di jendela izin."), NULL);
             return NULL;
         }
     } else {
         dpy = XOpenDisplay(NULL);
         if (!dpy) {
-            tsunagu_event("warning", "message", "Display X11 tidak ditemukan, kontrol dari iPad dimatikan", NULL);
+            tsunagu_event("warning", "message", _("Display X11 tidak ditemukan, kontrol dari iPad dimatikan"), NULL);
             return NULL;
         }
         int ev, err, major, minor;
         if (!XTestQueryExtension(dpy, &ev, &err, &major, &minor)) {
-            tsunagu_event("warning", "message", "Ekstensi XTest tidak tersedia, kontrol dari iPad dimatikan", NULL);
+            tsunagu_event("warning", "message", _("Ekstensi XTest tidak tersedia, kontrol dari iPad dimatikan"), NULL);
             XCloseDisplay(dpy);
             return NULL;
         }
@@ -604,7 +605,7 @@ Input *input_new(App *app)
         }
         if (in->tablet < 0 && g_strcmp0(app->pen_mode, "tablet") == 0)
             tsunagu_event("warning", "message",
-                       "/dev/uinput tidak bisa dibuka, tekanan Pencil tidak aktif (jalankan install.sh)", NULL);
+                       _("/dev/uinput tidak bisa dibuka, tekanan Pencil tidak aktif (jalankan install.sh)"), NULL);
     }
     tsunagu_event("input", "pen", in->tablet >= 0 ? "tablet" : "mouse", NULL);
     return in;

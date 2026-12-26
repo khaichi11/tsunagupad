@@ -8,6 +8,7 @@
 
 #include <gst/base/gstbasesrc.h>
 
+#include "bahasa.h"
 #include "kabel.h"
 #include "tsunagupad.h"
 #include "webrtc-lite.h"
@@ -328,7 +329,7 @@ static void on_offer_created(GstPromise *promise, gpointer data)
     gst_promise_unref(promise);
 
     if (!offer) {
-        post(s, "error", g_strdup("Gagal membuat offer WebRTC"), 0);
+        post(s, "error", g_strdup(_("Gagal membuat offer WebRTC")), 0);
         return;
     }
     g_signal_emit_by_name(s->webrtc, "set-local-description", offer, NULL);
@@ -494,7 +495,7 @@ void share_pesan(App *app, const char *pesan, gboolean lanjut)
 
 void share_terkunci(App *app)
 {
-    share_pesan(app, "Layar komputer terkunci. Buka kuncinya, gambarnya lanjut sendiri.", TRUE);
+    share_pesan(app, _("Layar komputer terkunci. Buka kuncinya, gambarnya lanjut sendiri."), TRUE);
 }
 
 void share_lanjut(App *app)
@@ -619,7 +620,7 @@ static gboolean place_virtual_monitor(gpointer data)
     GError *err = NULL;
     if (!virtmon_place(s->app->virtmon, &err)) {
         tsunagu_event("warning", "message",
-                      err ? err->message : "Monitor virtual gagal ditempatkan", NULL);
+                      err ? err->message : _("Monitor virtual gagal ditempatkan"), NULL);
         g_clear_error(&err);
     } else {
         tsunagu_event("second", "state", "placed", NULL);
@@ -1277,7 +1278,7 @@ gboolean share_start(App *app, GError **error)
         WinMonitor mon;
         if (!win_monitor_by_device(app->monitor, &mon)) {
             g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                        "Monitor %s tidak ditemukan", app->monitor ? app->monitor : "?");
+                        _("Monitor %s tidak ditemukan"), app->monitor ? app->monitor : "?");
             return FALSE;
         }
         char *crop;
@@ -1534,7 +1535,7 @@ jalankan:
         share_stop(app);
         if (lain)
             return share_start(app, error);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Pipeline tidak bisa dijalankan");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Pipeline tidak bisa dijalankan"));
         return FALSE;
     }
     if (kabel && !kabel_mulai(app, pipeline, error)) {
@@ -1656,7 +1657,7 @@ void share_on_answer(App *app, gint64 nomor, const char *sdp)
         return;
     GstSDPMessage *msg = NULL;
     if (gst_sdp_message_new_from_text(sdp, &msg) != GST_SDP_OK || !jawaban_cocok(app->tawaran, msg)) {
-        tsunagu_event("error", "message", "Jawaban SDP dari iPad tidak valid", NULL);
+        tsunagu_event("error", "message", _("Jawaban SDP dari iPad tidak valid"), NULL);
         if (msg)
             gst_sdp_message_free(msg);
         return;

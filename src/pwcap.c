@@ -17,6 +17,7 @@
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
 
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 /* Ruang metadata kursor: struktur + gambar kursor sebesar w x h piksel. */
@@ -278,7 +279,7 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
 
     p->loop = pw_thread_loop_new("tsunagupad-pw", NULL);
     if (!p->loop) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "PipeWire tidak bisa dijalankan");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("PipeWire tidak bisa dijalankan"));
         pwcap_close(p);
         return NULL;
     }
@@ -289,7 +290,7 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
         p->core = pw_context_connect(p->ctx, NULL, 0);
     if (!p->core) {
         pw_thread_loop_unlock(p->loop);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Tidak bisa menyambung ke PipeWire");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Tidak bisa menyambung ke PipeWire"));
         pwcap_close(p);
         return NULL;
     }
@@ -328,7 +329,7 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
     pw_thread_loop_unlock(p->loop);
     if (ret < 0) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                    "Aliran monitor virtual tidak bisa dibuka (%s)", g_strerror(-ret));
+                    _("Aliran monitor virtual tidak bisa dibuka (%s)"), g_strerror(-ret));
         pwcap_close(p);
         return NULL;
     }

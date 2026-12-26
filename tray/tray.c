@@ -23,6 +23,7 @@
 #include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
 
+#include "../src/bahasa.h"
 #include "../src/win/lahirkan.h"
 #include "../src/win/teks.h"
 
@@ -54,17 +55,17 @@ enum { TIMER_POLL = 1, TIMER_ULANG, TIMER_COPY, TIMER_DISPLAY, TIMER_PROMOTE, TI
 
 /* Setiap pilihan ditulis dengan akibatnya, bukan hanya namanya; sama dengan panel GNOME. */
 static const struct { const char *id, *label, *caption; } second_sizes[] = {
-    { "1280x800", "Besar", "1280 × 800, paling ringan" },
-    { "1640x1024", "Sedang", "1640 × 1024" },
-    { "2360x1640", "Kecil", "2360 × 1640, ruang kerja paling luas" },
+    { "1280x800", N_("Besar"), N_("1280 × 800, paling ringan") },
+    { "1640x1024", N_("Sedang"), "1640 × 1024" },
+    { "2360x1640", N_("Kecil"), N_("2360 × 1640, ruang kerja paling luas") },
 };
 static const struct { const char *id, *label; } second_scales[] = {
-    { "1", "100%" }, { "1.25", "125%" }, { "1.5", "150%" }, { "2", "200%" }, { "ikut", "Ikut" },
+    { "1", "100%" }, { "1.25", "125%" }, { "1.5", "150%" }, { "2", "200%" }, { "ikut", N_("Ikut") },
 };
 static const struct { const char *id, *label, *caption; } qualities[] = {
-    { "hemat", "Hemat", "Gambar lebih kecil, 30 fps. Untuk Wi-Fi yang lemah." },
-    { "lancar", "Lancar", "Paling cepat merespons, 60 fps. Tulisan kecil agak buram." },
-    { "tajam", "Tajam", "Sejernih layar aslinya. Perlu Wi-Fi yang bagus." },
+    { "hemat", N_("Hemat"), N_("Gambar lebih kecil, 30 fps. Untuk Wi-Fi yang lemah.") },
+    { "lancar", N_("Lancar"), N_("Paling cepat merespons, 60 fps. Tulisan kecil agak buram.") },
+    { "tajam", N_("Tajam"), N_("Sejernih layar aslinya. Perlu Wi-Fi yang bagus.") },
 };
 
 /* ---------- keadaan ---------- */
@@ -506,19 +507,19 @@ static void berkas_catat(Kumpulan *k, const char *nama, const char *path, const 
 static void berkas_kabari(void)
 {
     if (keluar.jumlah) {
-        char *judul = keluar.jumlah == 1 ? g_strdup("Berkas terkirim") : g_strdup_printf("%u berkas terkirim", keluar.jumlah);
+        char *judul = keluar.jumlah == 1 ? g_strdup(_("Berkas terkirim")) : g_strdup_printf(_("%u berkas terkirim"), keluar.jumlah);
         char *isi = keluar.jumlah == 1 ? g_strdup(keluar.nama)
-                                       : g_strdup_printf("%s dan %u lainnya", keluar.nama, keluar.jumlah - 1);
+                                       : g_strdup_printf(_("%s dan %u lainnya"), keluar.nama, keluar.jumlah - 1);
         kabari(judul, isi, NULL);
         g_free(judul);
         g_free(isi);
         keluar.jumlah = 0;
     }
     if (masuk.jumlah) {
-        char *berapa = masuk.jumlah == 1 ? g_strdup("Berkas") : g_strdup_printf("%u berkas", masuk.jumlah);
-        char *judul = g_strdup_printf("%s diterima%s%s", berapa, *masuk.dari ? " dari " : "", masuk.dari);
-        char *isi = masuk.jumlah == 1 ? g_strdup_printf("%s\nKlik untuk membuka foldernya.", masuk.nama)
-                                      : g_strdup_printf("%s dan %u lainnya\nKlik untuk membuka foldernya.", masuk.nama,
+        char *berapa = masuk.jumlah == 1 ? g_strdup(_("Berkas")) : g_strdup_printf(_("%u berkas"), masuk.jumlah);
+        char *judul = g_strdup_printf(_("%s diterima%s%s"), berapa, *masuk.dari ? _(" dari ") : "", masuk.dari);
+        char *isi = masuk.jumlah == 1 ? g_strdup_printf(_("%s\nKlik untuk membuka foldernya."), masuk.nama)
+                                      : g_strdup_printf(_("%s dan %u lainnya\nKlik untuk membuka foldernya."), masuk.nama,
                                                         masuk.jumlah - 1);
         kabari(judul, isi, masuk.path);
         g_free(berapa);
@@ -527,11 +528,11 @@ static void berkas_kabari(void)
         masuk.jumlah = 0;
     }
     if (ditahan.jumlah) {
-        char *judul = ditahan.jumlah == 1 ? g_strdup("Berkas menunggu ditinjau")
-                                          : g_strdup_printf("%u berkas menunggu ditinjau", ditahan.jumlah);
-        char *asal = *ditahan.dari ? g_strdup_printf("Dari %s: ", ditahan.dari) : g_strdup("");
-        char *lain = ditahan.jumlah == 1 ? g_strdup("") : g_strdup_printf(" dan %u lainnya", ditahan.jumlah - 1);
-        char *isi = g_strdup_printf("%s%s%s\nKlik untuk meninjaunya.", asal, ditahan.nama, lain);
+        char *judul = ditahan.jumlah == 1 ? g_strdup(_("Berkas menunggu ditinjau"))
+                                          : g_strdup_printf(_("%u berkas menunggu ditinjau"), ditahan.jumlah);
+        char *asal = *ditahan.dari ? g_strdup_printf(_("Dari %s: "), ditahan.dari) : g_strdup("");
+        char *lain = ditahan.jumlah == 1 ? g_strdup("") : g_strdup_printf(_(" dan %u lainnya"), ditahan.jumlah - 1);
+        char *isi = g_strdup_printf(_("%s%s%s\nKlik untuk meninjaunya."), asal, ditahan.nama, lain);
         kabari(judul, isi, NULL);
         kabar_tinjau = TRUE;
         g_free(judul);
@@ -1034,21 +1035,21 @@ static void izin_tanya(const char *sidik, const char *nama, const char *addr)
 {
     if (!sidik || strlen(sidik) != 64 || strspn(sidik, "0123456789abcdef") != 64)
         return;
-    tanya("izin", sidik, g_strdup("Tsunagu-Pad: izinkan perangkat?"),
-          g_strdup_printf("Perangkat baru ingin tersambung ke komputer ini:\n\n%s\nAlamat %s\n\n"
+    tanya("izin", sidik, g_strdup(_("Tsunagu-Pad: izinkan perangkat?")),
+          g_strdup_printf(_("Perangkat baru ingin tersambung ke komputer ini:\n\n%s\nAlamat %s\n\n"
                           "Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan "
-                          "diingat dan tidak ditanyakan lagi.",
-                          nama && *nama ? nama : "Perangkat tanpa nama", addr ? addr : "-"));
+                          "diingat dan tidak ditanyakan lagi."),
+                          nama && *nama ? nama : _("Perangkat tanpa nama"), addr ? addr : "-"));
 }
 
 static void kiriman_tanya(const char *id, const char *dari, const char *isi)
 {
     if (!id || !*id || strpbrk(id, " \r\n"))
         return;
-    tanya("kiriman", id, g_strdup("Tsunagu-Pad: terima berkas?"),
-          g_strdup_printf("%s ingin mengirim:\n\n%s\n\nDisimpan di folder Unduhan. "
-                          "Perangkat yang diterima diingat dan tidak ditanyakan lagi.",
-                          dari && *dari ? dari : "Perangkat tanpa nama", isi ? isi : ""));
+    tanya("kiriman", id, g_strdup(_("Tsunagu-Pad: terima berkas?")),
+          g_strdup_printf(_("%s ingin mengirim:\n\n%s\n\nDisimpan di folder Unduhan. "
+                          "Perangkat yang diterima diingat dan tidak ditanyakan lagi."),
+                          dari && *dari ? dari : _("Perangkat tanpa nama"), isi ? isi : ""));
 }
 
 static void tujuan_tanya(const char *id, const char *ke, const char *isi)
@@ -1056,11 +1057,11 @@ static void tujuan_tanya(const char *id, const char *ke, const char *isi)
     if (!id || !*id || strpbrk(id, " \r\n"))
         return;
     if (!ke || !*ke)
-        ke = "Perangkat tanpa nama";
-    tanya("kiriman", id, g_strdup("Tsunagu-Pad: kirim berkas?"),
-          g_strdup_printf("Kirim ke %s?\n\n%s\n\nKirim hanya bila itu perangkat Anda sendiri: siapa pun di "
+        ke = _("Perangkat tanpa nama");
+    tanya("kiriman", id, g_strdup(_("Tsunagu-Pad: kirim berkas?")),
+          g_strdup_printf(_("Kirim ke %s?\n\n%s\n\nKirim hanya bila itu perangkat Anda sendiri: siapa pun di "
                           "jaringan ini bisa memakai nama itu. Perangkat yang dipilih diingat, juga saat ia "
-                          "mengirim ke sini.", ke, isi ? isi : ""));
+                          "mengirim ke sini."), ke, isi ? isi : ""));
 }
 
 static void lupakan_perangkat(void)
@@ -1069,7 +1070,7 @@ static void lupakan_perangkat(void)
     char *path = g_build_filename(g_get_user_config_dir(), "tsunagupad", "perangkat.json", NULL);
     g_remove(path);
     g_free(path);
-    notify("Semua perangkat tepercaya dilupakan. Perangkat berikutnya harus diizinkan lagi.");
+    notify(_("Semua perangkat tepercaya dilupakan. Perangkat berikutnya harus diizinkan lagi."));
 }
 
 /* Keluaran program disimpan di catatan.txt supaya yang gagal bisa ditelusuri. Kode akses,
@@ -1373,13 +1374,19 @@ typedef struct {
 
 static const Jalur *jalur_cari(const char *id)
 {
-    static const Jalur semua[] = {
+    static Jalur semua[] = {
         { "wifi", "Wi-Fi", "Wi-Fi", L"\xE701" },
-        { "usb", "Kabel USB-C", "USB-C", L"\xE88E" },
-        { "hotspot", "Hotspot laptop", "hotspot", L"\xE704" },
+        { "usb", N_("Kabel USB-C"), "USB-C", L"\xE88E" },
+        { "hotspot", N_("Hotspot laptop"), "hotspot", L"\xE704" },
         { "tailscale", "Tailscale", "Tailscale", L"\xE705" },
-        { "komputer", "Komputer ini", "komputer ini", L"\xE977" },
+        { "komputer", N_("Komputer ini"), N_("komputer ini"), L"\xE977" },
     };
+    static gboolean diterjemahkan;
+    for (guint i = 0; !diterjemahkan && i < G_N_ELEMENTS(semua); i++) {
+        semua[i].nama = _(semua[i].nama);
+        semua[i].pendek = _(semua[i].pendek);
+    }
+    diterjemahkan = TRUE;
     for (guint i = 0; i < G_N_ELEMENTS(semua); i++)
         if (g_strcmp0(id, semua[i].id) == 0)
             return &semua[i];
@@ -1395,9 +1402,9 @@ typedef struct {
 
 static const char *keadaan_teks(const char *state)
 {
-    return g_str_equal(state, "tampil") ? "Layarnya tampil di sini"
-         : g_str_equal(state, "ditutup") ? "Tersambung, layarnya ditutup"
-         : g_str_equal(state, "menunggu") ? "Menunggu Tsunagu-Pad di sana" : "Tersambung";
+    return g_str_equal(state, "tampil") ? _("Layarnya tampil di sini")
+         : g_str_equal(state, "ditutup") ? _("Tersambung, layarnya ditutup")
+         : g_str_equal(state, "menunggu") ? _("Menunggu Tsunagu-Pad di sana") : _("Tersambung");
 }
 
 /* Perangkat yang tersambung, yang sedang tampil di atas. */
@@ -1406,24 +1413,24 @@ static int perangkat_daftar(Perangkat d[4])
     static char fps[48];
     int n = 0;
     if (ipad_lewat) {
-        g_snprintf(fps, sizeof fps, ipad_fps > 0 ? "Tersambung, %d fps" : "Tersambung", ipad_fps);
+        g_snprintf(fps, sizeof fps, ipad_fps > 0 ? _("Tersambung, %d fps") : _("Tersambung"), ipad_fps);
         d[n++] = (Perangkat) { L"\xE70A", "iPad", fps, jalur_cari(ipad_lewat), 2 };
     }
     if (hp_state) {
         gboolean belum = g_str_equal(hp_state, "tertancap");
         d[n++] = (Perangkat) { L"\xE8EA", hp_nama && *hp_nama ? hp_nama : "HP",
-                               belum ? "Buka Tsunagu-Pad di HP itu" : keadaan_teks(hp_state), jalur_cari(hp_lewat),
+                               belum ? _("Buka Tsunagu-Pad di HP itu") : keadaan_teks(hp_state), jalur_cari(hp_lewat),
                                g_str_equal(hp_state, "tampil") ? 2 : belum ? 0 : 1 };
     }
     if (jetson_state) {
         gboolean belum = g_str_equal(jetson_state, "tertancap") || g_str_equal(jetson_state, "menunggu");
         d[n++] = (Perangkat) { L"\xE977", "Jetson",
-                               g_str_equal(jetson_state, "tertancap") ? "Tertancap" : keadaan_teks(jetson_state),
+                               g_str_equal(jetson_state, "tertancap") ? _("Tertancap") : keadaan_teks(jetson_state),
                                jalur_cari("usb"), g_str_equal(jetson_state, "tampil") ? 2 : belum ? 0 : 1 };
     }
     if (airplay_state)
         d[n++] = (Perangkat) { L"\xE70A", airplay_nama && *airplay_nama ? airplay_nama : "iPad",
-                               g_str_equal(airplay_state, "tampil") ? keadaan_teks("tampil") : "Menyambung…",
+                               g_str_equal(airplay_state, "tampil") ? keadaan_teks("tampil") : _("Menyambung…"),
                                jalur_cari(airplay_lewat), g_str_equal(airplay_state, "tampil") ? 2 : 1 };
     for (int i = 1; i < n; i++)
         for (int k = i; k > 0 && d[k].urutan > d[k - 1].urutan; k--) {
@@ -1490,7 +1497,7 @@ static void start(void)
             const Monitor *m = selected_monitor();
             if (m) {
                 if (config.monitor_name && *config.monitor_name && g_ascii_strcasecmp(m->device, config.monitor_name) != 0) {
-                    char *msg = g_strdup_printf("Monitor %s terlepas; Tsunagu-Pad pindah ke %s.", config.monitor_name, m->name);
+                    char *msg = g_strdup_printf(_("Monitor %s terlepas; Tsunagu-Pad pindah ke %s."), config.monitor_name, m->name);
                     notify(msg);
                     g_free(msg);
                 }
@@ -1515,9 +1522,9 @@ static void start(void)
     set_str(&qr_rows, NULL);
     set_str(&last_client, NULL);
     if (child_spawn(args, kind)) {
-        set_str(&status_text, "Menyiapkan…");
+        set_str(&status_text, _("Menyiapkan…"));
     } else {
-        notify("tsunagupad.exe tidak bisa dijalankan. Pasang ulang Tsunagu-Pad.");
+        notify(_("tsunagupad.exe tidak bisa dijalankan. Pasang ulang Tsunagu-Pad."));
     }
     g_ptr_array_free(args, TRUE);
     starting = FALSE;
@@ -1576,8 +1583,8 @@ static void on_child_line(const char *line)
             urls_jalur = g_strsplit(json_object_get_string_member_with_default(o, "jalur", ""), " ", -1);
             qr_index = 0;
             set_str(&qr_rows, json_object_get_string_member_with_default(o, "qr", ""));
-            if (g_strcmp0(status_text, "Menyiapkan…") == 0)
-                set_str(&status_text, "Menunggu iPad…");
+            if (g_strcmp0(status_text, _("Menyiapkan…")) == 0)
+                set_str(&status_text, _("Menunggu iPad…"));
             if (panel_wanted) {
                 panel_wanted = FALSE;
                 SendMessageW(main_hwnd, WM_COMMAND, ID_SHOW_PANEL, 0);
@@ -1610,9 +1617,9 @@ static void on_child_line(const char *line)
             else if (g_str_equal(state, "terkirim"))
                 berkas_catat(&keluar, nama, NULL, NULL);
             else if (g_str_equal(state, "gagal"))
-                notify(*message ? message : "Berkas gagal dikirim.");
+                notify(*message ? message : _("Berkas gagal dikirim."));
             else if (g_str_equal(state, "menawarkan")) {
-                char *msg = g_strdup_printf("Terima berkasnya di %s.", json_object_get_string_member_with_default(o, "ke", ""));
+                char *msg = g_strdup_printf(_("Terima berkasnya di %s."), json_object_get_string_member_with_default(o, "ke", ""));
                 notify(msg);
                 g_free(msg);
             }
@@ -1635,18 +1642,18 @@ static void on_child_line(const char *line)
                 /* Setiap perangkat baru yang memegang kendali diberitahukan. */
                 if (*addr && g_strcmp0(addr, last_client) != 0) {
                     set_str(&last_client, addr);
-                    char *msg = g_strdup_printf("iPad tersambung lewat %s dari %s dan bisa mengendalikan layar ini.",
+                    char *msg = g_strdup_printf(_("iPad tersambung lewat %s dari %s dan bisa mengendalikan layar ini."),
                                                 jalur_cari(lewat)->nama, addr);
                     notify(msg);
                     g_free(msg);
                 }
             } else if (g_str_equal(state, "disconnected")) {
                 set_str(&ipad_lewat, NULL);
-                set_str(&status_text, "Menunggu iPad…");
+                set_str(&status_text, _("Menunggu iPad…"));
             } else if (g_str_equal(state, "rejected")) {
-                set_str(&status_text, "Kode akses ditolak");
+                set_str(&status_text, _("Kode akses ditolak"));
             } else if (g_str_equal(state, "locked")) {
-                char *msg = g_strdup_printf("Terlalu banyak kode akses salah dari %s; alamat itu diblokir sebentar.", addr);
+                char *msg = g_strdup_printf(_("Terlalu banyak kode akses salah dari %s; alamat itu diblokir sebentar."), addr);
                 notify(msg);
                 g_free(msg);
             }
@@ -1672,7 +1679,7 @@ static void on_child_line(const char *line)
             notify(message);
         } else if (g_str_equal(ev, "warning")) {
             /* Gangguan aliran yang dipulihkan sendiri cukup di log. */
-            if (!g_str_has_prefix(message, "Streaming berhenti"))
+            if (!g_str_has_prefix(message, _("Streaming berhenti")))
                 notify(message);
         }
         g_object_unref(p);
@@ -1706,7 +1713,7 @@ static void on_child_line(const char *line)
     /* Pertanyaan izin bisa menunggu lama; sementara itu programnya mungkin sudah berganti. */
     if (!share && anak == child_id && child) {
         g_free(status_text);
-        status_text = ringkasan("Menunggu HP atau iPad…");
+        status_text = ringkasan(_("Menunggu HP atau iPad…"));
     }
     sync_ui();
 }
@@ -1738,13 +1745,13 @@ static void on_child_exit(DWORD code)
         monitors_loaded = FALSE;
         start();
     } else if (ulang && (quick_exits = quick ? quick_exits + 1 : 0) < 3) {
-        set_str(&status_text, "Terputus, menyalakan ulang…");
+        set_str(&status_text, _("Terputus, menyalakan ulang…"));
         SetTimer(main_hwnd, TIMER_ULANG, 2000, NULL);
     } else {
         if (ulang) {
             quick_exits = 0;
-            notify("Tsunagu-Pad berhenti berulang kali. Pastikan tidak ada yang lain yang memakai port 8765, "
-                   "lalu nyalakan lagi.");
+            notify(_("Tsunagu-Pad berhenti berulang kali. Pastikan tidak ada yang lain yang memakai port 8765, "
+                   "lalu nyalakan lagi."));
         }
         if (share && code)
             sisa_layar();
@@ -1775,7 +1782,7 @@ static void hotspot_apply(JsonObject *o)
 {
     const char *ev = json_object_get_string_member_with_default(o, "event", "");
     if (g_str_equal(ev, "error")) {
-        char *msg = g_strdup_printf("Hotspot gagal: %s", json_object_get_string_member_with_default(o, "message", "?"));
+        char *msg = g_strdup_printf(_("Hotspot gagal: %s"), json_object_get_string_member_with_default(o, "message", "?"));
         notify(msg);
         g_free(msg);
         return;
@@ -1858,12 +1865,12 @@ static void on_task_done(Task *t)
         if (o) {
             hotspot_apply(o);
             if (g_str_equal(json_object_get_string_member_with_default(o, "event", ""), "hotspot")) {
-                char *msg = g_strdup_printf("Hotspot disimpan: “%s”.", hotspot_ssid ? hotspot_ssid : "");
+                char *msg = g_strdup_printf(_("Hotspot disimpan: “%s”."), hotspot_ssid ? hotspot_ssid : "");
                 notify(msg);
                 g_free(msg);
             }
         } else {
-            notify("Hotspot gagal disimpan.");
+            notify(_("Hotspot gagal disimpan."));
         }
         break;
     case TASK_WIFI_QR:
@@ -1883,10 +1890,10 @@ static void on_task_done(Task *t)
     case TASK_SERVICE_TOGGLE:
         if (t->code == 0)
             notify(g_str_equal(t->arg, "enable")
-                   ? "iPad aktif di layar login dan sesi berikutnya."
-                   : "iPad tidak lagi aktif di sesi berikutnya.");
+                   ? _("iPad aktif di layar login dan sesi berikutnya.")
+                   : _("iPad tidak lagi aktif di sesi berikutnya."));
         else if (t->code != -1)
-            notify("Pengaturan layanan gagal diubah.");
+            notify(_("Pengaturan layanan gagal diubah."));
         task_run(TASK_SERVICE_STATUS, NULL, NULL, NULL);
         break;
     }
@@ -1918,10 +1925,10 @@ static void reset_token(void)
     if (child)
         restart();
     if (service_enabled)
-        notify("Kode akses lama tidak berlaku lagi. Pindai QR yang baru. Matikan lalu nyalakan lagi "
-               "\"iPad aktif di sesi berikutnya\" agar layar login juga memakai kode baru.");
+        notify(_("Kode akses lama tidak berlaku lagi. Pindai QR yang baru. Matikan lalu nyalakan lagi "
+               "\"iPad aktif di sesi berikutnya\" agar layar login juga memakai kode baru."));
     else
-        notify("Kode akses lama tidak berlaku lagi. Pindai QR yang baru.");
+        notify(_("Kode akses lama tidak berlaku lagi. Pindai QR yang baru."));
 }
 
 static void copy_address(void)
@@ -2081,29 +2088,29 @@ static char *info_text(void)
     const char *alamat = child_kind ? alamat_qr() : NULL;
     if (!alamat)
         return NULL;
-    const char *lain = urls[1] && *urls[1] ? "\nTidak terbuka? Klik kodenya untuk alamat lain." : "";
+    const char *lain = urls[1] && *urls[1] ? _("\nTidak terbuka? Klik kodenya untuk alamat lain.") : "";
     guint ke = qr_index % g_strv_length(urls);
     GString *s = g_string_new(NULL);
     if (g_str_equal(child_kind, "share")) {
-        g_string_append_printf(s, "Pindai dengan kamera iPad atau buka di Safari:\n%s\n", alamat);
+        g_string_append_printf(s, _("Pindai dengan kamera iPad atau buka di Safari:\n%s\n"), alamat);
         if (urls_jalur && ke < g_strv_length(urls_jalur))
-            g_string_append_printf(s, "Lewat %s", jalur_cari(urls_jalur[ke])->nama);
+            g_string_append_printf(s, _("Lewat %s"), jalur_cari(urls_jalur[ke])->nama);
         g_string_append(s, lain);
     } else {
-        g_string_append_printf(s, "Layar HP, foto, dan berkas: pindai kode ini.%s\n"
+        g_string_append_printf(s, _("Layar HP, foto, dan berkas: pindai kode ini.%s\n"
                                   "Jetson: tancapkan kabel USB-C-nya.\n"
-                                  "Layar iPad: Pusat Kontrol, Pencerminan Layar, lalu “%s”.", lain, RECEIVER_NAME);
+                                  "Layar iPad: Pusat Kontrol, Pencerminan Layar, lalu “%s”."), lain, RECEIVER_NAME);
     }
     if (isolated_network() && g_strcmp0(caps_hotspot, "no") != 0)
-        g_string_append_printf(s, "\n\nJaringan ini (%s) memisahkan perangkat, jadi HP dan iPad tidak bisa menyambung "
-                                  "ke laptop. Nyalakan Hotspot, lalu sambungkan perangkatnya ke Wi-Fi hotspot itu.",
+        g_string_append_printf(s, _("\n\nJaringan ini (%s) memisahkan perangkat, jadi HP dan iPad tidak bisa menyambung "
+                                  "ke laptop. Nyalakan Hotspot, lalu sambungkan perangkatnya ke Wi-Fi hotspot itu."),
                                hotspot_shared);
     return g_string_free(s, FALSE);
 }
 
 static char *hotspot_text(void)
 {
-    return g_strdup_printf("Pindai dengan kamera untuk masuk Wi-Fi “%s”\nSandi: %s", hotspot_ssid ? hotspot_ssid : "",
+    return g_strdup_printf(_("Pindai dengan kamera untuk masuk Wi-Fi “%s”\nSandi: %s"), hotspot_ssid ? hotspot_ssid : "",
                            hotspot_password ? hotspot_password : "");
 }
 
@@ -2232,14 +2239,14 @@ static void build_rows(void)
     clear_rows();
     gboolean share = share_mode();
     gboolean on = running();
-    const char *state = starting ? "Menyiapkan…"
-                      : on ? (status_text ? status_text : service_share ? "Aktif · layanan" : "Aktif")
-                      : "Mati";
+    const char *state = starting ? _("Menyiapkan…")
+                      : on ? (status_text ? status_text : service_share ? _("Aktif · layanan") : _("Aktif"))
+                      : _("Mati");
     add_row(ROW_TITLE, ID_TOGGLE, "Tsunagu-Pad", state, on, !starting);
 
     Row *dir = add_row(ROW_SEGMENT, 0, NULL, NULL, FALSE, !starting);
-    row_opt(dir, "Windows ke iPad", ID_MODE_SHARE, share);
-    row_opt(dir, "HP/iPad ke Windows", ID_MODE_RECEIVE, !share);
+    row_opt(dir, _("Windows ke iPad"), ID_MODE_SHARE, share);
+    row_opt(dir, _("HP/iPad ke Windows"), ID_MODE_RECEIVE, !share);
 
     /* Yang tersambung, dan lewat kabel atau tanpa kabel. */
     Perangkat d[4];
@@ -2253,7 +2260,7 @@ static void build_rows(void)
     }
 
     if (child && menunggu) {
-        char *t = g_strdup_printf("Tinjau %d berkas yang masuk…", menunggu);
+        char *t = g_strdup_printf(_("Tinjau %d berkas yang masuk…"), menunggu);
         add_row(ROW_ACTION, ID_TINJAU, t, NULL, FALSE, TRUE);
         g_free(t);
     }
@@ -2264,8 +2271,8 @@ static void build_rows(void)
     gboolean buka = siap && (!wifi || langkah_buka);
     if (siap && wifi) {
         Row *l = add_row(ROW_SEGMENT, 0, NULL, NULL, FALSE, TRUE);
-        row_opt(l, "1. Masuk Wi-Fi", ID_LANGKAH_WIFI, !buka);
-        row_opt(l, share ? "2. Buka di iPad" : "2. Buka di HP", ID_LANGKAH_BUKA, buka);
+        row_opt(l, _("1. Masuk Wi-Fi"), ID_LANGKAH_WIFI, !buka);
+        row_opt(l, share ? _("2. Buka di iPad") : _("2. Buka di HP"), ID_LANGKAH_BUKA, buka);
     }
     if (buka || wifi) {
         Row *q = add_row(ROW_QR, buka ? ID_QR_LAIN : 0, NULL, NULL, FALSE, TRUE);
@@ -2276,40 +2283,40 @@ static void build_rows(void)
     if (info)
         add_row(ROW_INFO, 0, info, NULL, FALSE, TRUE);
     if (wifi && !on && !starting)
-        add_row(ROW_NOTE, 0, "Sesudah itu nyalakan sakelar di atas; kode berikutnya tampil di sini.", NULL, FALSE, TRUE);
+        add_row(ROW_NOTE, 0, _("Sesudah itu nyalakan sakelar di atas; kode berikutnya tampil di sini."), NULL, FALSE, TRUE);
     if (!info && !on && !starting)
-        add_row(ROW_INFO, 0, share ? "Nyalakan sakelar di atas, lalu pindai QR-nya dengan kamera iPad."
-                                   : "Nyalakan sakelar di atas untuk menampilkan layar HP, iPad, atau Jetson di sini, "
-                                     "dan menerima foto atau berkasnya.",
+        add_row(ROW_INFO, 0, share ? _("Nyalakan sakelar di atas, lalu pindai QR-nya dengan kamera iPad.")
+                                   : _("Nyalakan sakelar di atas untuk menampilkan layar HP, iPad, atau Jetson di sini, "
+                                     "dan menerima foto atau berkasnya."),
                 NULL, FALSE, TRUE);
     g_free(info);
     if (siap) {
         gboolean hp_tutup = g_strcmp0(hp_state, "ditutup") == 0, jetson_tutup = g_strcmp0(jetson_state, "ditutup") == 0;
         if (hp_tutup || jetson_tutup)
-            add_row(ROW_ACTION, ID_JENDELA, !jetson_tutup ? "Tampilkan layar HP" : !hp_tutup ? "Tampilkan layar Jetson"
-                    : "Tampilkan layar HP dan Jetson", NULL, FALSE, TRUE);
+            add_row(ROW_ACTION, ID_JENDELA, !jetson_tutup ? _("Tampilkan layar HP") : !hp_tutup ? _("Tampilkan layar Jetson")
+                    : _("Tampilkan layar HP dan Jetson"), NULL, FALSE, TRUE);
         if (!share && caps_ipad)
-            add_row(ROW_ACTION, ID_IPAD, "Kendalikan iPad", NULL, FALSE, TRUE);
+            add_row(ROW_ACTION, ID_IPAD, _("Kendalikan iPad"), NULL, FALSE, TRUE);
     }
     if (buka) {
         Row *b = add_row(ROW_BUTTONS, 0, NULL, NULL, FALSE, TRUE);
-        row_opt(b, copied ? "Tersalin" : "Salin alamat", ID_COPY, FALSE);
-        row_opt(b, "Kirim berkas…", ID_KIRIM, FALSE);
+        row_opt(b, copied ? _("Tersalin") : _("Salin alamat"), ID_COPY, FALSE);
+        row_opt(b, _("Kirim berkas…"), ID_KIRIM, FALSE);
     }
 
     if (share) {
         gboolean second = config.second && caps_second;
         const Monitor *sel = selected_monitor();
         if ((caps_second || (monitors && monitors->len > 1)) &&
-            baris_pilihan(ID_BUKA_LAYAR, "Tampilkan di iPad", second ? "Layar tambahan" : sel ? sel->name : "Layar utama")) {
+            baris_pilihan(ID_BUKA_LAYAR, _("Tampilkan di iPad"), second ? _("Layar tambahan") : sel ? sel->name : _("Layar utama"))) {
             for (guint i = 0; monitors && i < monitors->len && i < 8; i++) {
                 const Monitor *x = &g_array_index(monitors, Monitor, i);
-                char *cap = g_strdup_printf("%d × %d%s", x->width, x->height, x->primary ? ", layar utama" : "");
+                char *cap = g_strdup_printf("%d × %d%s", x->width, x->height, x->primary ? _(", layar utama") : "");
                 add_row(ROW_RADIO, ID_MONITOR_BASE + i, x->name, cap, !second && sel == x, TRUE);
                 g_free(cap);
             }
             if (caps_second)
-                add_row(ROW_RADIO, ID_SECOND, "Layar tambahan", "iPad menjadi monitor kedua; jendela bisa diseret ke sana",
+                add_row(ROW_RADIO, ID_SECOND, _("Layar tambahan"), _("iPad menjadi monitor kedua; jendela bisa diseret ke sana"),
                         second, TRUE);
         }
         if (second) {
@@ -2319,12 +2326,12 @@ static void build_rows(void)
             for (guint i = 0; i < G_N_ELEMENTS(second_sizes); i++)
                 if (g_strcmp0(config.second_size, second_sizes[i].id) == 0)
                     z = i;
-            if (baris_pilihan(ID_BUKA_TULISAN, "Ukuran tulisan", second_sizes[z].label)) {
+            if (baris_pilihan(ID_BUKA_TULISAN, _("Ukuran tulisan"), _(second_sizes[z].label))) {
                 for (guint i = 0; i < G_N_ELEMENTS(second_sizes); i++)
-                    add_row(ROW_RADIO, ID_SIZE_BASE + i, second_sizes[i].label, second_sizes[i].caption, i == z, TRUE);
-                Row *k = add_row(ROW_SEGMENT, 0, "Skala Windows di layar itu", NULL, FALSE, TRUE);
+                    add_row(ROW_RADIO, ID_SIZE_BASE + i, _(second_sizes[i].label), _(second_sizes[i].caption), i == z, TRUE);
+                Row *k = add_row(ROW_SEGMENT, 0, _("Skala Windows di layar itu"), NULL, FALSE, TRUE);
                 for (guint i = 0; i < G_N_ELEMENTS(second_scales); i++)
-                    row_opt(k, second_scales[i].label, ID_SCALE_BASE + i,
+                    row_opt(k, _(second_scales[i].label), ID_SCALE_BASE + i,
                             g_strcmp0(config.second_scale, second_scales[i].id) == 0);
             }
         } else {
@@ -2332,48 +2339,48 @@ static void build_rows(void)
             for (guint i = 0; i < G_N_ELEMENTS(qualities); i++)
                 if (g_strcmp0(service_share ? "tajam" : config.quality, qualities[i].id) == 0)
                     z = i;
-            if (baris_pilihan(ID_BUKA_KUALITAS, "Kualitas gambar", qualities[z].label))
+            if (baris_pilihan(ID_BUKA_KUALITAS, _("Kualitas gambar"), _(qualities[z].label)))
                 for (guint i = 0; i < G_N_ELEMENTS(qualities); i++)
-                    add_row(ROW_RADIO, ID_QUALITY_BASE + i, qualities[i].label, qualities[i].caption, i == z, TRUE);
+                    add_row(ROW_RADIO, ID_QUALITY_BASE + i, _(qualities[i].label), _(qualities[i].caption), i == z, TRUE);
         }
     } else {
-        add_row(ROW_TOGGLE, ID_FULLSCREEN, "Layar penuh", "Layar perangkat memenuhi monitor", config.fullscreen, TRUE);
+        add_row(ROW_TOGGLE, ID_FULLSCREEN, _("Layar penuh"), _("Layar perangkat memenuhi monitor"), config.fullscreen, TRUE);
     }
 
     gboolean ada_hotspot = g_strcmp0(caps_hotspot, "no") != 0 || hotspot_active;
     if (ada_hotspot)
-        add_row(ROW_TOGGLE, ID_HOTSPOT, "Hotspot langsung",
-                hotspot_busy ? "Sedang diproses…"
-                : hotspot_active ? "Perangkat tersambung langsung ke laptop ini"
-                : "Untuk jaringan kampus seperti eduroam",
+        add_row(ROW_TOGGLE, ID_HOTSPOT, _("Hotspot langsung"),
+                hotspot_busy ? _("Sedang diproses…")
+                : hotspot_active ? _("Perangkat tersambung langsung ke laptop ini")
+                : _("Untuk jaringan kampus seperti eduroam"),
                 hotspot_active, !hotspot_busy);
 
-    if (baris_pilihan(ID_BUKA_LAIN, "Lainnya", NULL)) {
+    if (baris_pilihan(ID_BUKA_LAIN, _("Lainnya"), NULL)) {
         if (!share)
-            add_row(ROW_TOGGLE, ID_AUTO_TERIMA, "Siap sejak masuk Windows", "Perangkat yang tersambung langsung tampil",
+            add_row(ROW_TOGGLE, ID_AUTO_TERIMA, _("Siap sejak masuk Windows"), _("Perangkat yang tersambung langsung tampil"),
                     config.auto_receive, TRUE);
-        add_row(ROW_TOGGLE, ID_TINJAU_DULU, "Tinjau berkas sebelum disimpan", "Yang masuk diisolasi sampai Anda memilihnya",
+        add_row(ROW_TOGGLE, ID_TINJAU_DULU, _("Tinjau berkas sebelum disimpan"), _("Yang masuk diisolasi sampai Anda memilihnya"),
                 config.tinjau, TRUE);
         if (caps_service)
-            add_row(ROW_TOGGLE, ID_BOOT, "iPad aktif di sesi berikutnya", "Termasuk layar login Windows",
+            add_row(ROW_TOGGLE, ID_BOOT, _("iPad aktif di sesi berikutnya"), _("Termasuk layar login Windows"),
                     service_enabled, TRUE);
-        add_row(ROW_TOGGLE, ID_AUTOSTART, "Mulai saat masuk Windows", NULL, autostart_enabled(), TRUE);
+        add_row(ROW_TOGGLE, ID_AUTOSTART, _("Mulai saat masuk Windows"), NULL, autostart_enabled(), TRUE);
         if (hotspot_editing) {
-            add_row(ROW_FIELD, 1, "Nama Wi-Fi hotspot", NULL, FALSE, TRUE);
-            add_row(ROW_FIELD, 2, "Kata sandi (8–63 karakter)", NULL, FALSE, TRUE);
+            add_row(ROW_FIELD, 1, _("Nama Wi-Fi hotspot"), NULL, FALSE, TRUE);
+            add_row(ROW_FIELD, 2, _("Kata sandi (8–63 karakter)"), NULL, FALSE, TRUE);
             if (hotspot_note)
                 add_row(ROW_NOTE, 0, hotspot_note, NULL, FALSE, TRUE);
             Row *b = add_row(ROW_BUTTONS, 0, NULL, NULL, FALSE, TRUE);
-            row_opt(b, "Batal", ID_HOTSPOT_CANCEL, FALSE);
-            row_opt(b, "Simpan", ID_HOTSPOT_SAVE, TRUE);
+            row_opt(b, _("Batal"), ID_HOTSPOT_CANCEL, FALSE);
+            row_opt(b, _("Simpan"), ID_HOTSPOT_SAVE, TRUE);
         } else if (ada_hotspot) {
-            add_row(ROW_ACTION, ID_HOTSPOT_CONFIG, "Atur nama dan kata sandi hotspot", NULL, FALSE, TRUE);
+            add_row(ROW_ACTION, ID_HOTSPOT_CONFIG, _("Atur nama dan kata sandi hotspot"), NULL, FALSE, TRUE);
         }
-        add_row(ROW_ACTION, ID_RESET_TOKEN, "Buat kode akses baru", "Yang sudah tersambung perlu memindai QR lagi", FALSE, TRUE);
-        add_row(ROW_ACTION, ID_LUPAKAN, "Lupakan perangkat tepercaya", "Perangkat berikutnya harus diizinkan lagi", FALSE, TRUE);
-        add_row(ROW_NOTE, 0, "Ctrl+Alt+I membuka atau menutup panel ini.", NULL, FALSE, TRUE);
+        add_row(ROW_ACTION, ID_RESET_TOKEN, _("Buat kode akses baru"), _("Yang sudah tersambung perlu memindai QR lagi"), FALSE, TRUE);
+        add_row(ROW_ACTION, ID_LUPAKAN, _("Lupakan perangkat tepercaya"), _("Perangkat berikutnya harus diizinkan lagi"), FALSE, TRUE);
+        add_row(ROW_NOTE, 0, _("Ctrl+Alt+I membuka atau menutup panel ini."), NULL, FALSE, TRUE);
     }
-    add_row(ROW_ACTION, ID_EXIT, "Keluar dari Tsunagu-Pad", NULL, FALSE, TRUE);
+    add_row(ROW_ACTION, ID_EXIT, _("Keluar dari Tsunagu-Pad"), NULL, FALSE, TRUE);
 }
 
 static RECT title_switch(const Row *r)
@@ -2852,10 +2859,10 @@ static void hotspot_save(void)
         pass_ok = *p >= 0x20 && *p <= 0x7e;
     gboolean saved = FALSE;
     if (!ssid_ok) {
-        set_str(&hotspot_note, "Nama Wi-Fi harus 1–32 byte.");
+        set_str(&hotspot_note, _("Nama Wi-Fi harus 1–32 byte."));
     } else if (!pass_ok) {
-        set_str(&hotspot_note, "Kata sandi harus 8–63 karakter: huruf, angka, simbol, atau spasi "
-                               "(tanpa emoji atau huruf beraksen).");
+        set_str(&hotspot_note, _("Kata sandi harus 8–63 karakter: huruf, angka, simbol, atau spasi "
+                               "(tanpa emoji atau huruf beraksen)."));
     } else {
         char *input = g_strdup_printf("%s\n", password);
         task_run(TASK_HOTSPOT_CONFIG, ssid, NULL, input);
@@ -3159,7 +3166,7 @@ static gboolean promote_tray_icon(void)
 static void kirim_daftar(char **paths)
 {
     if (!child_in) {
-        notify("Nyalakan Tsunagu-Pad dan sambungkan perangkatnya dulu, lalu kirim lagi.");
+        notify(_("Nyalakan Tsunagu-Pad dan sambungkan perangkatnya dulu, lalu kirim lagi."));
         show_panel();
         return;
     }
@@ -3184,7 +3191,7 @@ static void kirim_pilih(void)
     o.hwndOwner = main_hwnd;
     o.lpstrFile = buf;
     o.nMaxFile = MAKS;
-    o.lpstrTitle = L"Kirim berkas ke HP atau iPad";
+    o.lpstrTitle = bahasa_indonesia() ? L"Kirim berkas ke HP atau iPad" : L"Send files to a phone or iPad";
     o.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR |
               OFN_DONTADDTORECENT;
     if (GetOpenFileNameW(&o)) {
@@ -3204,7 +3211,7 @@ static void kirim_pilih(void)
         kirim_daftar((char **) paths->pdata);
         g_ptr_array_unref(paths);
     } else if (CommDlgExtendedError() == FNERR_BUFFERTOOSMALL) {
-        notify("Terlalu banyak berkas sekaligus. Kirim sebagian dulu, atau jadikan satu berkas ZIP.");
+        notify(_("Terlalu banyak berkas sekaligus. Kirim sebagian dulu, atau jadikan satu berkas ZIP."));
     }
     g_free(buf);
     terbuka = FALSE;
@@ -3253,7 +3260,7 @@ static void pintasan_kirim_ke(void)
         wcscat(lnk, L"\\Tsunagu-Pad.lnk");
         IShellLinkW_SetPath(l, exe);
         IShellLinkW_SetArguments(l, L"--kirim");
-        IShellLinkW_SetDescription(l, L"Kirim ke HP atau iPad");
+        IShellLinkW_SetDescription(l, bahasa_indonesia() ? L"Kirim ke HP atau iPad" : L"Send to a phone or iPad");
         if (SUCCEEDED(IPersistFile_Save(f, lnk, TRUE)))
             g_file_set_contents(marker, di, -1, NULL);
         g_free(lnk);
@@ -3372,7 +3379,7 @@ static void on_command(UINT id)
     } else if (id == ID_BOOT) {
         char *token = token_path();
         if (!service_enabled && !g_file_test(token, G_FILE_TEST_EXISTS))
-            notify("Nyalakan Tsunagu-Pad sekali dulu supaya kode aksesnya dibuat.");
+            notify(_("Nyalakan Tsunagu-Pad sekali dulu supaya kode aksesnya dibuat."));
         else
             task_run(TASK_SERVICE_TOGGLE, service_enabled ? "disable" : "enable", token, NULL);
         g_free(token);
@@ -3638,7 +3645,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     char *promoted = g_build_filename(g_get_user_config_dir(), "tsunagupad", "tray-promoted", NULL);
     if (!g_file_test(promoted, G_FILE_TEST_EXISTS)) {
         SetTimer(main_hwnd, TIMER_PROMOTE, 5000, NULL);
-        notify("Tsunagu-Pad ada di samping jam. Klik ikonnya atau tekan Ctrl+Alt+I untuk membuka panel.");
+        notify(_("Tsunagu-Pad ada di samping jam. Klik ikonnya atau tekan Ctrl+Alt+I untuk membuka panel."));
     }
     g_free(promoted);
 

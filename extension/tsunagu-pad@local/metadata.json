@@ -1,7 +1,7 @@
 {
   "uuid": "tsunagu-pad@local",
   "name": "Tsunagu-Pad",
-  "description": "Satukan layar Ubuntu dan iPad. Bagikan layar Ubuntu ke iPad (sentuh & Apple Pencil) atau tampilkan layar iPad di Ubuntu lewat AirPlay, langsung dari Quick Settings.",
+  "description": "Use an iPad as a touch and Apple Pencil display for Ubuntu, and show and control an iPad, Android phone, or Jetson on Ubuntu, straight from Quick Settings.",
   "shell-version": [
     "45",
     "46",

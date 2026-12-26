@@ -23,6 +23,7 @@ if (!windows && spawnSync('gdbus', ['call', '--session', '--dest', 'org.freedesk
   process.exit(2);
 }
 
+process.env.TSUNAGUPAD_BAHASA ??= 'id';     // tulisan yang dicocokkan uji ini
 export const rumah = fs.mkdtempSync(path.join(os.tmpdir(), 'tsunagu-uji-hp-'));
 export const port = Number(process.env.TSUNAGUPAD_UJI_PORT) || await portBebas();
 export const portJendela = await portBebas();

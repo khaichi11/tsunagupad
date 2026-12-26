@@ -15,6 +15,7 @@
 #include <string.h>
 #include <tlhelp32.h>
 
+#include "../bahasa.h"
 #include "lahirkan.h"
 #include "win.h"
 
@@ -128,7 +129,7 @@ gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer 
         CloseHandle(nul);
     if (!ok) {
         char *msg = g_win32_error_message(galat);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "UxPlay gagal dijalankan: %s", msg);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("UxPlay gagal dijalankan: %s"), msg);
         g_free(msg);
         return FALSE;
     }

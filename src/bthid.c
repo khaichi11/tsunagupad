@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "bahasa.h"
 #include "bthid.h"
 
 #define BLUEZ "org.bluez"
@@ -756,7 +757,7 @@ void bthid_jawab(Bthid *b, gboolean cocok)
     if (cocok)
         g_dbus_method_invocation_return_value(inv, NULL);
     else
-        g_dbus_method_invocation_return_dbus_error(inv, "org.bluez.Error.Rejected", "Ditolak pengguna");
+        g_dbus_method_invocation_return_dbus_error(inv, "org.bluez.Error.Rejected", _("Ditolak pengguna"));
     if (b->perangkat && b->nama)
         b->kabar(BTHID_TERSAMBUNG, b->nama, b->user);
     else if (b->nama_tamu && cocok)

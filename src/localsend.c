@@ -29,6 +29,7 @@
 #include <openssl/x509.h>
 #include <string.h>
 
+#include "bahasa.h"
 #include "berkas.h"
 #include "crypto.h"
 #include "localsend.h"
@@ -235,7 +236,7 @@ static GTlsCertificate *sertifikat(GError **error)
         g_free(pem);
         pem = buat_pem();
         if (!pem)
-            g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Sertifikat tidak bisa dibuat");
+            g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Sertifikat tidak bisa dibuat"));
         else if ((c = g_tls_certificate_new_from_pem(pem, -1, error)))
             g_file_set_contents_full(path, pem, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
     }
@@ -511,7 +512,7 @@ static void token_acak(char out[33])
 {
     guint8 b[16];
     if (!secure_random(b, sizeof b))
-        g_error("Angka acak tidak tersedia");
+        g_error(_("Angka acak tidak tersedia"));
     for (guint i = 0; i < sizeof b; i++)
         g_snprintf(out + 2 * i, 3, "%02x", b[i]);
 }
@@ -682,7 +683,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     guint n = g_hash_table_size(s->item);
     if (!n || !berkas_muat(total)) {
         if (n)
-            tsunagu_event("berkas", "state", "gagal", "message", "Ruang penyimpanan laptop tidak cukup", "dari", s->alias, NULL);
+            tsunagu_event("berkas", "state", "gagal", "message", _("Ruang penyimpanan laptop tidak cukup"), "dari", s->alias, NULL);
         soup_server_message_set_status(m, n ? SOUP_STATUS_INTERNAL_SERVER_ERROR : SOUP_STATUS_BAD_REQUEST, NULL);
         sesi_unref(s);
     } else if (dipercaya(s->sidik)) {
@@ -698,8 +699,8 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
         s->timer = g_timeout_add_seconds(1, jawab_tunggu, s);
         soup_server_message_pause(m);
         char *ukuran = g_format_size(total);
-        char *isi = s->teks ? g_strdup("teks untuk papan klip") :
-                    n == 1 ? g_strdup_printf("%s (%s)", contoh, ukuran) : g_strdup_printf("%u berkas (%s)", n, ukuran);
+        char *isi = s->teks ? g_strdup(_("teks untuk papan klip")) :
+                    n == 1 ? g_strdup_printf("%s (%s)", contoh, ukuran) : g_strdup_printf(_("%u berkas (%s)"), n, ukuran);
         server_minta_kiriman(s->id, s->alias, isi);
         g_free(isi);
         g_free(ukuran);
@@ -991,7 +992,7 @@ static void kiriman_lanjut(Kiriman *k)
         GFileInfo *info = in ? g_file_input_stream_query_info(in, G_FILE_ATTRIBUTE_STANDARD_SIZE, NULL, &e) : NULL;
         g_object_unref(f);
         if (!info) {
-            kabar_kirim(path, e ? e->message : "Tidak dipilih di perangkat penerima");
+            kabar_kirim(path, e ? e->message : _("Tidak dipilih di perangkat penerima"));
             g_clear_error(&e);
             g_clear_object(&in);
             k->i++;
@@ -1030,9 +1031,9 @@ static void tawaran_dijawab(GObject *o, GAsyncResult *r, gpointer data)
     if (!b)
         sebab = g_strdup(e->message);
     else if (status == 403)
-        sebab = g_strdup_printf("Ditolak di %s", k->ke->alias);
+        sebab = g_strdup_printf(_("Ditolak di %s"), k->ke->alias);
     else if (status == 409)
-        sebab = g_strdup_printf("%s sedang menerima kiriman lain", k->ke->alias);
+        sebab = g_strdup_printf(_("%s sedang menerima kiriman lain"), k->ke->alias);
     else if (status == 401 || status == 429)
         sebab = g_strdup_printf("%s meminta PIN. Matikan PIN di setelan LocalSend-nya", k->ke->alias);
     else if (status != 200 && status != 204)
@@ -1046,7 +1047,7 @@ static void tawaran_dijawab(GObject *o, GAsyncResult *r, gpointer data)
         k->sesi = g_strdup(jw ? teks_dari(jw, "sessionId") : NULL);
         k->token = f ? json_object_ref(f) : NULL;
         if (!k->sesi || !k->token)
-            sebab = g_strdup("Jawaban perangkat penerima tidak dikenali");
+            sebab = g_strdup(_("Jawaban perangkat penerima tidak dikenali"));
         g_object_unref(p);
     }
     if (b)
@@ -1092,12 +1093,12 @@ static Perangkat *pilih_tujuan(Localsend *l, char **sebab)
     }
     Perangkat *p = kenal ? kenal : n == 1 ? ada : NULL;
     if (!p)
-        *sebab = n ? g_strdup_printf("Ada beberapa perangkat LocalSend (%s). Kirim satu berkas dari perangkat tujuan ke "
-                                     "laptop ini dulu supaya dikenal.", nama->str) :
-                 polos ? g_strdup_printf("LocalSend di %s berjalan tanpa enkripsi. Nyalakan Enkripsi di setelannya, "
-                                         "lalu coba lagi.", polos->alias) :
-                     g_strdup("Belum ada perangkat yang tersambung. Buka halaman Tsunagu-Pad atau aplikasi LocalSend "
-                              "di iPad atau HP, lalu coba lagi.");
+        *sebab = n ? g_strdup_printf(_("Ada beberapa perangkat LocalSend (%s). Kirim satu berkas dari perangkat tujuan ke "
+                                     "laptop ini dulu supaya dikenal."), nama->str) :
+                 polos ? g_strdup_printf(_("LocalSend di %s berjalan tanpa enkripsi. Nyalakan Enkripsi di setelannya, "
+                                         "lalu coba lagi."), polos->alias) :
+                     g_strdup(_("Belum ada perangkat yang tersambung. Buka halaman Tsunagu-Pad atau aplikasi LocalSend "
+                              "di iPad atau HP, lalu coba lagi."));
     g_string_free(nama, TRUE);
     return p;
 }
@@ -1172,7 +1173,7 @@ static gboolean calon_habis(gpointer data)
     l->calon_timer = 0;
     server_tanya_selesai(l->calon_id);
     Perangkat *p = calon_ambil(l);
-    char *sebab = g_strdup_printf("%s belum dikenal, dan pertanyaannya di laptop tidak dijawab", p->alias);
+    char *sebab = g_strdup_printf(_("%s belum dikenal, dan pertanyaannya di laptop tidak dijawab"), p->alias);
     antre_gagal(l, sebab);
     g_free(sebab);
     perangkat_free(p);
@@ -1207,7 +1208,7 @@ static gboolean antre_jalan(gpointer data)
     token_acak(l->calon_id);
     l->calon_timer = g_timeout_add_seconds(BATAS_JAWAB, calon_habis, l);
     char *nama = g_filename_display_basename(l->antre->pdata[0]);
-    char *isi = l->antre->len == 1 ? g_strdup(nama) : g_strdup_printf("%s dan %u lainnya", nama, l->antre->len - 1);
+    char *isi = l->antre->len == 1 ? g_strdup(nama) : g_strdup_printf(_("%s dan %u lainnya"), nama, l->antre->len - 1);
     server_minta_tujuan(l->calon_id, ke->alias, isi);
     g_free(isi);
     g_free(nama);
@@ -1219,8 +1220,8 @@ gboolean localsend_kirim(Localsend *l, const char *path, GError **error)
     if (!berkas_ada(path, error))
         return FALSE;
     if (!l) {
-        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, "Belum ada perangkat yang tersambung. "
-                            "Buka halaman Tsunagu-Pad di iPad atau HP, lalu coba lagi.");
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, _("Belum ada perangkat yang tersambung. "
+                            "Buka halaman Tsunagu-Pad di iPad atau HP, lalu coba lagi."));
         return FALSE;
     }
     g_ptr_array_add(l->antre, g_strdup(path));

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #define PORTAL_NAME   "org.freedesktop.portal.Desktop"
@@ -151,15 +152,15 @@ static gboolean request(Portal *p, const char *iface, const char *method, const 
         if (!w.got) {
             if (g_str_equal(method, "Start"))
                 g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
-                            "Jendela izin GNOME tidak dijawab dalam %u detik", timeout_s);
+                            _("Jendela izin GNOME tidak dijawab dalam %u detik"), timeout_s);
             else
-                g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "Portal tidak menjawab (%s)", method);
+                g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, _("Portal tidak menjawab (%s)"), method);
         } else if (w.response == 1) {
-            g_set_error(error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Izin berbagi layar dibatalkan");
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_CANCELLED, _("Izin berbagi layar dibatalkan"));
         } else if (w.response != 0) {
             if (g_str_equal(method, "CreateSession"))
                 g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                            "GNOME menolak sesi berbagi layar. Biasanya karena layar sedang terkunci: buka kunci, lalu coba lagi");
+                            _("GNOME menolak sesi berbagi layar. Biasanya karena layar sedang terkunci: buka kunci, lalu coba lagi"));
             else
                 g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Portal menolak %s", method);
         } else {
@@ -181,7 +182,7 @@ static void on_session_closed(GDBusConnection *c, const char *sender, const char
                               const char *signal, GVariant *params, gpointer data)
 {
     Portal *p = data;
-    tsunagu_event("error", "message", "Berbagi layar dihentikan dari GNOME", NULL);
+    tsunagu_event("error", "message", _("Berbagi layar dihentikan dari GNOME"), NULL);
     if (p->app->loop)
         g_main_loop_quit(p->app->loop);
 }
@@ -192,7 +193,7 @@ static gboolean read_streams(Portal *p, GVariant *results, GError **error)
     if (!g_variant_lookup(results, "streams", "a(ua{sv})", &streams) || g_variant_iter_n_children(streams) < 1) {
         if (streams)
             g_variant_iter_free(streams);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Portal tidak mengirim layar");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Portal tidak mengirim layar"));
         return FALSE;
     }
     guint node;
@@ -249,7 +250,7 @@ Portal *portal_open(App *app, GError **error)
         goto fail;
     const char *handle = NULL;
     if (!g_variant_lookup(results, "session_handle", "&s", &handle)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Portal tidak membuat sesi");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Portal tidak membuat sesi"));
         g_variant_unref(results);
         goto fail;
     }
@@ -424,7 +425,7 @@ static gboolean gnome_buka(Portal *p, GError **error)
     const Layar *l = layar_tujuan(p, daftar);
     gboolean ok = l != NULL;
     if (!ok)
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Tidak ada monitor yang menyala");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _("Tidak ada monitor yang menyala"));
     g_clear_pointer(&p->pemicu, pwcap_close);
     const int pojok[] = { ok ? l->x : 0, ok ? l->y : 0 };
     ok = ok && mutter_rekam(p->bus, l->konektor, 1, pojok[0] || pojok[1] ? pojok : NULL, &p->sesi, error);      /* 1: kursor ikut digambar */

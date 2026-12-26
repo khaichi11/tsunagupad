@@ -30,6 +30,7 @@
 #include <sys/random.h>
 #endif
 
+#include "bahasa.h"
 #include "crypto.h"
 
 gboolean secure_random(guint8 *buf, gsize len)
@@ -68,7 +69,7 @@ void acak_hex(char out[33])
 {
     guint8 b[16];
     if (!secure_random(b, sizeof b))
-        g_error("Angka acak tidak tersedia");
+        g_error(_("Angka acak tidak tersedia"));
     for (guint i = 0; i < sizeof b; i++)
         g_snprintf(out + 2 * i, 3, "%02x", b[i]);
 }

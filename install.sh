@@ -9,30 +9,30 @@ say()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 
 if [[ $EUID -eq 0 ]]; then
-    echo "Jalankan tanpa sudo: ./install.sh (sudo akan diminta saat perlu)." >&2
+    echo "Run it without sudo: ./install.sh (it asks for sudo when needed)." >&2
     exit 1
 fi
 
-say "Komponen sistem (perlu sudo)"
+say "System components (needs sudo)"
 sudo "$PWD/system/install-system.sh" "$USER"
 
-say "Build Tsunagu-Pad"
+say "Building Tsunagu-Pad"
 make clean >/dev/null
 make
 
-say "Memasang ke ~/.local"
+say "Installing into ~/.local"
 make install
 
-say "Cek encoder video"
-"$HOME/.local/bin/tsunagupad" probe || warn "Encoder H.264 tidak ditemukan, cek paket GStreamer."
+say "Checking the video encoder"
+"$HOME/.local/bin/tsunagupad" probe || warn "No H.264 encoder found, check the GStreamer packages."
 
-say "Mengaktifkan tombol Tsunagu-Pad di Quick Settings"
+say "Turning on the Tsunagu-Pad button in Quick Settings"
 gnome-extensions enable tsunagu-pad@local 2>/dev/null || true
 if [[ "${XDG_SESSION_TYPE:-}" == "x11" ]]; then
-    warn "Muat ulang GNOME Shell agar panel versi baru terpakai: Alt+F2, ketik r, lalu Enter."
+    warn "Reload GNOME Shell to use the new panel: Alt+F2, type r, then Enter."
 else
-    warn "Log out lalu login kembali agar panel versi baru terpakai."
-    warn "Pertama kali berbagi layar di Wayland, GNOME menampilkan jendela izin: pilih layar dan nyalakan \"Allow Remote Interaction\"."
+    warn "Log out and log in again to use the new panel."
+    warn "The first time you share a screen on Wayland, GNOME may ask for permission: choose the screen and turn on \"Allow Remote Interaction\"."
 fi
 
-say "Selesai! Buka Quick Settings (pojok kanan atas) dan ketuk tombol Tsunagu-Pad."
+say "Done! Open Quick Settings (top right corner) and tap the Tsunagu-Pad button."

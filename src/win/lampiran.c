@@ -9,6 +9,7 @@
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 static const CLSID kelas_lampiran = { 0x4125dd96, 0xe03a, 0x4103, { 0x8f, 0x70, 0xe0, 0x59, 0x7d, 0x80, 0x3b, 0x9c } };
@@ -38,7 +39,7 @@ gboolean win_tandai_unduhan(const char *path, GError **error)
     if (!g_file_test(path, G_FILE_TEST_EXISTS) || h == HRESULT_FROM_WIN32(ERROR_VIRUS_INFECTED) ||
         h == HRESULT_FROM_WIN32(ERROR_VIRUS_DELETED) || h == (HRESULT) 0x800C000E) {
         g_unlink(path);
-        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Ditolak antivirus Windows, berkasnya dihapus");
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Ditolak antivirus Windows, berkasnya dihapus"));
         return FALSE;
     }
     return TRUE;

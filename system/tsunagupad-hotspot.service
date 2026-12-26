@@ -1,5 +1,5 @@
 [Unit]
-Description=Tsunagu-Pad Wi-Fi hotspot (berjalan bersama Wi-Fi utama)
+Description=Tsunagu-Pad Wi-Fi hotspot (runs alongside the main Wi-Fi)
 Wants=NetworkManager.service
 After=NetworkManager.service
 

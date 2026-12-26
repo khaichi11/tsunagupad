@@ -24,7 +24,7 @@ END='# END tsunagupad-headless'
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { echo "tsunagupad-login-setup: $*" >&2; exit 1; }
 
-[[ $EUID -eq 0 ]] || die "jalankan lewat sudo"
+[[ $EUID -eq 0 ]] || die "run it through sudo"
 
 read_edid() {
     # Mengeluarkan EDID biner dari output yang tersambung; gagal bila tidak valid.
@@ -48,7 +48,7 @@ enable() {
     local user=${1:-${SUDO_USER:-}}
     local disp=${2:-${DISPLAY:-}} xauth=${3:-${XAUTHORITY:-}}
     local home group
-    [[ -n $user && $user != root ]] || die "nama pengguna kosong; jalankan lewat sudo dari akun Anda"
+    [[ -n $user && $user != root ]] || die "no user name; run it through sudo from your own account"
     home=$(getent passwd "$user" | cut -d: -f6)
     group=$(id -gn "$user")
     local bin=$home/.local/bin/tsunagupad web=$home/.local/share/tsunagupad/web
@@ -58,14 +58,14 @@ enable() {
         paket=1 bin=/usr/bin/tsunagupad web=/usr/share/tsunagupad/web
     fi
 
-    [[ -x $bin && -d $web ]] || die "jalankan ./install.sh dulu"
-    [[ -s $token ]] || die "kode akses belum ada; jalankan Tsunagu-Pad sekali dulu"
-    getent passwd gdm >/dev/null || die "pengguna gdm tidak ada"
-    grep -q AllowEmptyInitialConfiguration "$XORG" || die "$XORG bukan konfigurasi Tegra yang dikenali"
+    [[ -x $bin && -d $web ]] || die "run ./install.sh first"
+    [[ -s $token ]] || die "there is no access code yet; run Tsunagu-Pad once first"
+    getent passwd gdm >/dev/null || die "there is no gdm user"
+    grep -q AllowEmptyInitialConfiguration "$XORG" || die "$XORG is not a known Tegra configuration"
 
     if ! grep -qx "$BEGIN" "$XORG"; then
-        [[ -n $disp ]] || die "DISPLAY kosong; jalankan dari terminal di sesi grafis"
-        say "Menyalin EDID monitor"
+        [[ -n $disp ]] || die "DISPLAY is empty; run it from a terminal in the graphical session"
+        say "Copying the monitor's EDID"
         local edid_tmp output
         edid_tmp=$(mktemp)
         runuser -u "$user" -- env DISPLAY="$disp" XAUTHORITY="$xauth" xrandr --verbose | read_edid >"$edid_tmp"
@@ -73,9 +73,9 @@ enable() {
         rm -f "$edid_tmp"
         # Nama port versi driver NVIDIA (DFP-N), bukan nama RandR (DP-N).
         output=$(grep -hoE '\(DFP-[0-9]+\): connected' /var/log/Xorg.*.log | tail -n1 | grep -oE 'DFP-[0-9]+') ||
-            die "port monitor tidak ditemukan di log Xorg"
+            die "the monitor's port was not found in the Xorg log"
 
-        say "Membuat layar tetap untuk $output"
+        say "Creating a fixed screen for $output"
         [[ -e $XORG.tsunagupad.bak ]] || cp -a "$XORG" "$XORG.tsunagupad.bak"
         sed -i "/Option.*\"AllowEmptyInitialConfiguration\"/a\\
 $BEGIN\\
@@ -84,7 +84,7 @@ $BEGIN\\
 $END" "$XORG"
     fi
 
-    say "Memasang program untuk layar login"
+    say "Installing the program for the login screen"
     if [[ -n $paket ]]; then
         # Unit yang sama dipasang `make autostart` di folder pengguna; lihat ConditionPathExists.
         systemctl --global enable "$SERVICE"
@@ -129,22 +129,22 @@ X-GNOME-Autostart-enabled=true
 X-GNOME-AutoRestart=false
 EOF
 
-    say "Mematikan login otomatis"
+    say "Turning off automatic login"
     sed -i -E 's/^[[:space:]]*AutomaticLoginEnable[[:space:]]*=.*/AutomaticLoginEnable = false/;
                s/^[[:space:]]*AutomaticLogin[[:space:]]*=/# AutomaticLogin =/' /etc/gdm3/custom.conf
 
-    say "Selesai. Reboot dengan monitor masih tercolok untuk mengujinya."
+    say "Done. Reboot with the monitor still plugged in to test it."
 }
 
 disable() {
     if [[ -f $XORG ]] && grep -qx "$BEGIN" "$XORG"; then
         remove_xorg_block
-        say "Layar tetap dicabut dari $XORG"
+        say "The fixed screen was removed from $XORG"
     fi
     [[ ! -e /usr/lib/systemd/user/$SERVICE ]] || systemctl --global disable "$SERVICE" || true
     rm -f "$EDID" "$XORG.tsunagupad.bak" "$AUTOSTART" "$GREETER" /usr/local/bin/tsunagupad
     rm -rf /usr/local/share/tsunagupad "$STATE"
-    say "Selesai. Reboot agar Xorg memakai konfigurasi semula."
+    say "Done. Reboot so that Xorg uses its original configuration."
 }
 
 case ${1:-} in

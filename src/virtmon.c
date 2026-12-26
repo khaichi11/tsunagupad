@@ -14,6 +14,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #define MUTTER_RD      "org.gnome.Mutter.RemoteDesktop"
@@ -158,7 +159,7 @@ gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, 
         if (wait.batas)
             g_source_remove(wait.batas);
         if (!wait.node)
-            g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "GNOME tidak memberi aliran gambar");
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, _("GNOME tidak memberi aliran gambar"));
     }
     for (guint i = 0; i < G_N_ELEMENTS(sub) && sub[i]; i++)
         g_dbus_connection_signal_unsubscribe(bus, sub[i]);
@@ -233,7 +234,7 @@ static gboolean jaga_tunggu(gpointer data)
     }
     if (!j->terkunci) {
         j->tunggu = 0;
-        tsunagu_event("error", "message", "Berbagi layar dihentikan dari GNOME", NULL);
+        tsunagu_event("error", "message", _("Berbagi layar dihentikan dari GNOME"), NULL);
         if (j->app->loop)
             g_main_loop_quit(j->app->loop);
         return G_SOURCE_REMOVE;
@@ -778,7 +779,7 @@ gboolean virtmon_place(Virtmon *v, GError **error)
             g_usleep(400 * 1000);       /* monitornya baru ada setelah aliran dinegosiasikan */
     }
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
-                "Monitor virtual tidak muncul di tata letak");
+                _("Monitor virtual tidak muncul di tata letak"));
     return FALSE;
 }
 

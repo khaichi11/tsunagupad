@@ -24,14 +24,14 @@ for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" /usr/lo
         break
     fi
 done
-[ -n "${sdk:-}" ] || { echo "Android SDK tidak ditemukan (atur ANDROID_HOME)" >&2; exit 2; }
+[ -n "${sdk:-}" ] || { echo "Android SDK not found (set ANDROID_HOME)" >&2; exit 2; }
 
 # Versi jadi (bukan rc) yang terbaru; platform minimal 34.
 alat="$(ls -d "$sdk"/build-tools/*/ | grep -Ev -- '-(rc|alpha|beta)' | sort -V | tail -1)"
 platform="$(ls -d "$sdk"/platforms/android-*/ | grep -E 'android-[0-9]+(\.[0-9]+)?/$' | sort -V | tail -1)"
 jar="${platform}android.jar"
-[ -x "${alat}aapt2" ] && [ -f "$jar" ] || { echo "build-tools atau platform Android tidak lengkap di $sdk" >&2; exit 2; }
-command -v javac >/dev/null || { echo "javac tidak ditemukan (pasang JDK 11 atau lebih baru)" >&2; exit 2; }
+[ -x "${alat}aapt2" ] && [ -f "$jar" ] || { echo "the Android build-tools or platform are incomplete in $sdk" >&2; exit 2; }
+command -v javac >/dev/null || { echo "javac not found (install JDK 11 or newer)" >&2; exit 2; }
 
 IFS=. read -r a b c <<<"$versi"
 kode=$((a * 10000 + b * 100 + c))
@@ -52,7 +52,7 @@ if [ -z "$kunci" ]; then
         (umask 077; keytool -genkeypair -keystore "$kunci" -storetype PKCS12 -alias tsunagupad \
             -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=Tsunagu-Pad" \
             -storepass:file "$simpan/sandi" -keypass:file "$simpan/sandi" 2>/dev/null)
-        echo "Kunci penanda tangan baru dibuat di $simpan; cadangkan folder itu." >&2
+        echo "A new signing key was created in $simpan; back up that folder." >&2
     fi
     sandi="file:$simpan/sandi"
 else
@@ -95,5 +95,5 @@ PY
         --out "$hasil/$nama" "$kerja/$v-rata.apk" 2> >(grep -v '^WARNING:' >&2)
     rm -f "$hasil/$nama.idsig"
     "${alat}apksigner" verify --min-sdk-version 26 "$hasil/$nama" 2> >(grep -v '^WARNING:' >&2)
-    echo "$hasil/$nama ($(stat -c %s "$hasil/$nama") byte, versi $versi)"
+    echo "$hasil/$nama ($(stat -c %s "$hasil/$nama") bytes, version $versi)"
 done

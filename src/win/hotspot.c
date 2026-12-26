@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 static char *script_path(void)
@@ -147,7 +148,7 @@ int win_cmd_hotspot(int argc, char **argv)
     gboolean known = g_str_equal(what, "on") || g_str_equal(what, "off") ||
                      g_str_equal(what, "status") || g_str_equal(what, "config");
     if (!known || (g_str_equal(what, "config") && argc < 3)) {
-        g_printerr("Pemakaian: tsunagupad hotspot on|off|status|config NAMA_WIFI\n");
+        g_printerr(_("Pemakaian: tsunagupad hotspot on|off|status|config NAMA_WIFI\n"));
         return 1;
     }
 
@@ -158,7 +159,7 @@ int win_cmd_hotspot(int argc, char **argv)
         if (fgets(buf, sizeof buf, stdin))
             password = g_strdup_printf("%s\n", g_strchomp(buf));
         if (!password) {
-            g_printerr("Kata sandi dibaca dari stdin.\n");
+            g_printerr(_("Kata sandi dibaca dari stdin.\n"));
             return 1;
         }
     }
@@ -170,15 +171,15 @@ int win_cmd_hotspot(int argc, char **argv)
         g_free(password);
     }
     if (!o) {
-        tsunagu_event("error", "message", "Pengendali hotspot tidak bisa dijalankan (hotspot.ps1)", NULL);
-        g_printerr("Pengendali hotspot tidak bisa dijalankan.\n");
+        tsunagu_event("error", "message", _("Pengendali hotspot tidak bisa dijalankan (hotspot.ps1)"), NULL);
+        g_printerr(_("Pengendali hotspot tidak bisa dijalankan.\n"));
         return 1;
     }
     print_object(o);
     const char *event = json_object_get_string_member_with_default(o, "event", "");
     int rc = 0;
     if (g_str_equal(event, "error")) {
-        g_printerr("%s\n", json_object_get_string_member_with_default(o, "message", "Hotspot gagal"));
+        g_printerr("%s\n", json_object_get_string_member_with_default(o, "message", _("Hotspot gagal")));
         rc = 1;
     } else {
         const char *state = json_object_get_string_member_with_default(o, "state", "inactive");

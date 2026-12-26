@@ -4,7 +4,7 @@
 # Restart=on-failure sengaja dipakai: tombol di panel menghentikan proses ini
 # dengan SIGTERM (keluar bersih), jadi panel tetap bisa mengambil alih.
 [Unit]
-Description=Tsunagu-Pad, bagikan layar ke iPad saat login
+Description=Tsunagu-Pad, share the screen to an iPad from sign-in
 After=graphical-session.target
 PartOf=graphical-session.target
 # Sakelar "iPad aktif di sesi berikutnya"; berkas ini hanya ada setelah `make login-setup`.

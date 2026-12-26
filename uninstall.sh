@@ -49,7 +49,7 @@ setelan="${XDG_CONFIG_HOME:-$HOME/.config}/tsunagupad"
 if [[ -d $setelan ]]; then
     find "$setelan" -mindepth 1 -maxdepth 1 ! -name android -exec rm -rf {} +
     if [[ -d $setelan/android ]]; then
-        echo "Kunci aplikasi Android dibiarkan di $setelan/android."
+        echo "The Android app's signing key was kept in $setelan/android."
     else
         rmdir "$setelan"
     fi
@@ -66,4 +66,4 @@ rm -f "$HOME/.local/bin/ichipad"
 rm -rf "$HOME/.local/share/ichipad" "$HOME/.local/share/gnome-shell/extensions/ichipad@ichipad.github.io" \
     "$HOME/.config/ichipad"
 
-echo "Tsunagu-Pad sudah dihapus. Modul vkms (bila sempat dimuat) hilang setelah reboot."
+echo "Tsunagu-Pad was removed."

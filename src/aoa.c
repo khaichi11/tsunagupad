@@ -19,6 +19,7 @@
 #include <libusb.h>
 #include <string.h>
 
+#include "bahasa.h"
 #include "aoa.h"
 #include "tsunagupad.h"
 
@@ -516,9 +517,9 @@ static void cari(Aoa *a)
             /* HP yang selalu kembali ke mode biasa tidak diminta terus-menerus. */
             if (port->pantul >= 3 || sedang_tethering(dev)) {
                 antar(kabar_new(a, K_GALAT, port->pantul >= 3
-                    ? "HP selalu keluar dari mode aksesori USB. Cabut kabelnya, tunggu sebentar, lalu colokkan lagi."
-                    : "HP sedang membagi internet lewat kabel (tethering). Matikan tethering-nya supaya layarnya "
-                      "bisa tampil lewat kabel, atau sambungkan dari aplikasi Tsunagu-Pad di HP."));
+                    ? _("HP selalu keluar dari mode aksesori USB. Cabut kabelnya, tunggu sebentar, lalu colokkan lagi.")
+                    : _("HP sedang membagi internet lewat kabel (tethering). Matikan tethering-nya supaya layarnya "
+                      "bisa tampil lewat kabel, atau sambungkan dari aplikasi Tsunagu-Pad di HP.")));
                 g_hash_table_insert(a->dicoba, kunci, GUINT_TO_POINTER(99));
                 continue;
             }
@@ -532,11 +533,11 @@ static void cari(Aoa *a)
         if (lagi && kali < 6)
             ulang = TRUE;
         else if (r == LIBUSB_ERROR_ACCESS)
-            antar(kabar_new(a, K_GALAT, "HP tertancap, tetapi Linux belum mengizinkan akses USB-nya. "
-                                        "Pasang aturan udev Tsunagu-Pad (jalankan install.sh), lalu colokkan lagi."));
+            antar(kabar_new(a, K_GALAT, _("HP tertancap, tetapi Linux belum mengizinkan akses USB-nya. "
+                                        "Pasang aturan udev Tsunagu-Pad (jalankan install.sh), lalu colokkan lagi.")));
         else if (r != 0 && r != LIBUSB_ERROR_NO_DEVICE)         /* sudah pergi lagi: bukan galat */
-            antar(kabar_new(a, K_GALAT, "HP tertancap, tetapi tidak menjawab lewat USB. Cabut lalu colokkan lagi, "
-                                        "atau coba kabel lain (sebagian kabel hanya untuk mengisi daya)."));
+            antar(kabar_new(a, K_GALAT, _("HP tertancap, tetapi tidak menjawab lewat USB. Cabut lalu colokkan lagi, "
+                                        "atau coba kabel lain (sebagian kabel hanya untuk mengisi daya).")));
     }
     if (daftar)
         libusb_free_device_list(daftar, 1);

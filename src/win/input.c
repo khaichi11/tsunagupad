@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../bahasa.h"
 #include "win.h"
 
 /* ---------- pena sintetis (Windows 10 1809+) ---------- */
@@ -488,8 +489,8 @@ Input *input_new(App *app)
     }
     if (!in->pen && g_strcmp0(app->pen_mode, "tablet") == 0)
         tsunagu_event("warning", "message",
-                      "Pena Windows Ink tidak tersedia (butuh Windows 10 versi 1809 atau lebih baru); "
-                      "Apple Pencil dipakai sebagai mouse", NULL);
+                      _("Pena Windows Ink tidak tersedia (butuh Windows 10 versi 1809 atau lebih baru); "
+                      "Apple Pencil dipakai sebagai mouse"), NULL);
     tsunagu_event("input", "pen", in->pen ? "tablet" : "mouse", NULL);
     return in;
 }

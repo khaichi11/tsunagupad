@@ -197,6 +197,9 @@ jobs:
         run: |
           cc -O1 -shared -fPIC -o build/libusb_tiruan.so tool/libusb_tiruan.c $(pkg-config --cflags libusb-1.0) -lpthread
           dbus-run-session -- node tool/uji_kabel_hp.mjs "$PWD/build/tsunagupad" build/libusb_tiruan.so
+      - name: Every message has an English version
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: python3 tool/uji_bahasa.py
       - name: Uji layar iPad di jendela Tsunagu-Pad (ketiga bentuk paket gambarnya)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_layar_ipad.mjs "$PWD/build/tsunagupad"

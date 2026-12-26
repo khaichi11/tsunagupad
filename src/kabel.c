@@ -27,6 +27,7 @@
 #include <gst/app/gstappsrc.h>
 #include <gst/video/video.h>
 
+#include "bahasa.h"
 #include "kabel.h"
 
 #ifndef G_OS_WIN32
@@ -255,7 +256,7 @@ static gboolean x11_buka(Kabel *k, GError **error)
 {
     k->dpy = XOpenDisplay(NULL);
     if (!k->dpy || !x11_format_cocok(k->dpy)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Layar X11 tidak bisa ditangkap langsung");
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Layar X11 tidak bisa ditangkap langsung"));
         return FALSE;
     }
     if (!x11_shm(k))

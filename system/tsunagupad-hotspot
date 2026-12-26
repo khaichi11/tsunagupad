@@ -24,7 +24,7 @@ log() { printf '%s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
 
 read_config() {
-    [[ -r $CONFIG ]] || die "Konfigurasi hotspot tidak ada: $CONFIG (jalankan install.sh)."
+    [[ -r $CONFIG ]] || die "There is no hotspot configuration: $CONFIG (run install.sh)."
     local line
     while IFS= read -r line || [[ -n $line ]]; do
         case $line in
@@ -32,8 +32,8 @@ read_config() {
             PASSWORD=*) PASSWORD=${line#PASSWORD=} ;;
         esac
     done <"$CONFIG"
-    [[ -n $SSID && ${#SSID} -le 32 ]] || die "Nama hotspot harus 1-32 byte."
-    [[ $PASSWORD =~ ^[[:print:]]{8,63}$ ]] || die "Kata sandi hotspot harus 8-63 karakter ASCII."
+    [[ -n $SSID && ${#SSID} -le 32 ]] || die "The hotspot name must be 1-32 bytes."
+    [[ $PASSWORD =~ ^[[:print:]]{8,63}$ ]] || die "The hotspot password must be 8-63 ASCII characters."
 }
 
 # Interface Wi-Fi client (bukan ap0).
@@ -96,7 +96,7 @@ ap_mac() {
 ap_create() {
     [[ -e /sys/class/net/$AP ]] && iw dev "$AP" del 2>/dev/null
     iw phy "$PHY" interface add "$AP" type __ap ||
-        die "Kartu Wi-Fi ini tidak bisa membuat hotspot sambil tetap tersambung Wi-Fi."
+        die "This Wi-Fi card cannot run a hotspot while it stays connected to Wi-Fi."
     ip link set dev "$AP" address "$(ap_mac)" 2>/dev/null || true
     nmcli device set "$AP" managed no >/dev/null 2>&1 || true
     ip addr replace "$NET.1/24" dev "$AP"
@@ -183,7 +183,7 @@ start_ap() {
     start_dhcp
     AP_CHANNEL=$1
     AP_FREQ=$2
-    log "Hotspot \"$SSID\" aktif di channel $1 ($2 MHz)."
+    log "Hotspot \"$SSID\" is on, channel $1 ($2 MHz)."
 }
 
 # Channel AP wajib sama dengan Wi-Fi utama; bila tidak tersambung pakai cadangan.
@@ -194,17 +194,17 @@ start_best() {
         read -r ch freq <<<"$up"
         case $(channel_state "$freq") in
             radar)
-                LAST_ERROR="Wi-Fi utama memakai channel DFS $ch; hotspot bersamaan tidak diizinkan di channel itu. Sambungkan laptop ke Wi-Fi 2.4 GHz atau channel 36-48/149-165, atau putuskan Wi-Fi utama."
+                LAST_ERROR="The main Wi-Fi uses DFS channel $ch, where a simultaneous hotspot is not allowed. Connect the laptop to 2.4 GHz Wi-Fi or channel 36-48/149-165, or disconnect the main Wi-Fi."
                 return 1 ;;
             disabled)
-                LAST_ERROR="Channel Wi-Fi utama ($ch) tidak diizinkan untuk hotspot."
+                LAST_ERROR="The main Wi-Fi's channel ($ch) is not allowed for a hotspot."
                 return 1 ;;
         esac
     else
         read -r ch freq <<<"$(fallback_channel)"
     fi
     start_ap "$ch" "$freq" || {
-        LAST_ERROR="hostapd gagal menyalakan hotspot di channel $ch (lihat log hostapd di atas)."
+        LAST_ERROR="hostapd could not start the hotspot on channel $ch (see the hostapd log above)."
         return 1
     }
 }
@@ -296,7 +296,7 @@ nm_connecting() {
 
 main() {
     read_config
-    WIFI=$(wifi_device) || die "Kartu Wi-Fi tidak ditemukan."
+    WIFI=$(wifi_device) || die "No Wi-Fi card found."
     PHY=$(<"/sys/class/net/$WIFI/phy80211/name")
     mkdir -p "$RUN" && chmod 700 "$RUN"
     trap cleanup EXIT
@@ -319,12 +319,12 @@ main() {
         if [[ -z $HOSTAPD_PID ]] || ! kill -0 "$HOSTAPD_PID" 2>/dev/null; then
             (( SECONDS - started > 60 )) && failures=0
             (( ++failures > 5 )) && die "hostapd berhenti berulang kali; hotspot dimatikan."
-            log "Hotspot berhenti; menyalakan ulang…"
+            log "The hotspot stopped; starting it again…"
             start_best && started=$SECONDS || log "$LAST_ERROR"
             continue
         fi
         if ! kill -0 "$DNSMASQ_PID" 2>/dev/null; then
-            log "Pembagi alamat (dnsmasq) berhenti; menyalakan ulang…"
+            log "The address server (dnsmasq) stopped; starting it again…"
             start_dhcp
         fi
 
@@ -332,14 +332,14 @@ main() {
         if [[ -n $up ]]; then
             read -r ch freq <<<"$up"
             if [[ $freq != "$AP_FREQ" ]]; then
-                log "Wi-Fi utama pindah ke channel $ch; hotspot ikut pindah."
+                log "The main Wi-Fi moved to channel $ch; the hotspot follows."
                 start_best && started=$SECONDS || log "$LAST_ERROR"
             fi
         elif nm_connecting && (( SECONDS - last_yield > 60 )); then
             # Radio hanya bisa satu channel: beri NetworkManager kesempatan
             # menyambung ke Wi-Fi yang mungkin ada di channel lain.
             last_yield=$SECONDS
-            log "Wi-Fi utama sedang menyambung; hotspot mengalah sebentar."
+            log "The main Wi-Fi is connecting; the hotspot waits for a moment."
             stop_children
             for (( i = 0; i < 10; i++ )); do
                 sleep 2 &

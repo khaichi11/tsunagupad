@@ -20,6 +20,7 @@
 #include <netinet/tcp.h>
 #endif
 
+#include "bahasa.h"
 #include "jendela.h"
 #include "jetson.h"
 
@@ -260,7 +261,7 @@ static void ditutup(gpointer data)
 static void tampilkan(Jetson *j)
 {
     if (!penerus_mulai(j)) {
-        tsunagu_event("error", "message", "Jetson tertancap, tetapi penerusnya tidak bisa dibuka.", NULL);
+        tsunagu_event("error", "message", _("Jetson tertancap, tetapi penerusnya tidak bisa dibuka."), NULL);
         return;
     }
     char *url = g_strdup_printf("http://127.0.0.1:%u/", j->port);

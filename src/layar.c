@@ -1,6 +1,7 @@
 /* Daftar monitor yang menyala di sesi Wayland GNOME, langsung dari kompositornya.
  * SPDX-License-Identifier: MIT
  */
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #include <math.h>
@@ -45,7 +46,7 @@ static void isi_monitor(Layar *l, GVariant *monitors)
             const char *nama = NULL;
             g_variant_lookup(props, "is-builtin", "b", &l->bawaan);
             g_variant_lookup(props, "display-name", "&s", &nama);
-            l->nama = g_strdup(l->bawaan ? "Layar laptop" : nama && *nama ? nama : l->konektor);
+            l->nama = g_strdup(l->bawaan ? _("Layar laptop") : nama && *nama ? nama : l->konektor);
         }
         g_variant_unref(spec);
         g_variant_unref(modes);

@@ -37,11 +37,11 @@ mkdir -p "$work"
 UXPLAY_REPO=https://github.com/FDH2/UxPlay.git
 UXPLAY_COMMIT=05b0275cb1b726592700e47a6e0307544b3d3a52   # 1.74, dengan mDNS bawaan (tanpa Bonjour)
 
-say "Membangun Tsunagu-Pad $version"
+say "Building Tsunagu-Pad $version"
 make clean >/dev/null
 make -j"$(nproc)"
 
-say "Membangun UxPlay (penerima AirPlay)"
+say "Building UxPlay (AirPlay receiver)"
 # Tambalan: mDNS bawaan UxPlay di Windows hanya mengumumkan di satu adaptor
 # dan selalu melewati adaptor Mobile Hotspot. Tambalan ini membolehkan
 # Tsunagu-Pad memilih adaptornya (UXPLAY_MDNS_IPV4).
@@ -59,7 +59,7 @@ if [[ ! -x $work/uxplay/build/uxplay.exe || "$(cat "$work/uxplay/.tsunagupad-sta
     echo "$uxplay_stamp" > "$work/uxplay/.tsunagupad-stamp"
 fi
 
-say "Menyusun isi pemasang"
+say "Assembling the installer"
 rm -rf "$stage"
 mkdir -p "$stage"/{bin,lib/gstreamer-1.0,lib/gio/modules,libexec/gstreamer-1.0,share/tsunagupad/web,drivers/display,licenses}
 cp build/tsunagupad.exe build/tsunagupad-tray.exe "$work/uxplay/build/uxplay.exe" "$stage/bin/"
@@ -69,7 +69,7 @@ cp web/* "$stage/share/tsunagupad/web/"
 if compgen -G 'dist/android/*.apk' >/dev/null; then
     cp dist/android/*.apk "$stage/share/tsunagupad/web/"
 else
-    echo "!! dist/android kosong; pemasang dibuat tanpa aplikasi Android"
+    echo "!! dist/android is empty; the installer has no Android app"
 fi
 cp windows/hotspot.ps1 windows/display-install.ps1 "$stage/share/tsunagupad/"
 # Driver layar kedua: katalognya belum bertanda tangan; tanda tangannya dibuat
@@ -78,7 +78,7 @@ if [[ -f $work/driver/TsunaguPadDisplay.inf && -f $work/driver/TsunaguPadDisplay
     cp "$work/driver/TsunaguPadDisplay.inf" "$work/driver/TsunaguPadDisplay.dll" "$work/driver/TsunaguPadDisplay.cat" \
         "$stage/drivers/display/"
 else
-    echo "!! driver layar kedua belum dibangun (dist/windows/driver); pemasang dibuat tanpa layar kedua"
+    echo "!! the second screen driver was not built (dist/windows/driver); the installer has no second screen"
     rmdir "$stage/drivers/display" "$stage/drivers"
 fi
 cp "$prefix/libexec/gstreamer-1.0/gst-plugin-scanner.exe" "$stage/libexec/gstreamer-1.0/"
@@ -101,7 +101,7 @@ for p in "${plugins[@]}"; do
     if [[ -f $dll ]]; then
         cp "$dll" "$stage/lib/gstreamer-1.0/"
     else
-        echo "!! plugin $p tidak ada di MSYS2, dilewati"
+        echo "!! plugin $p is not in MSYS2, skipped"
     fi
 done
 for m in libgioopenssl.dll; do
@@ -109,7 +109,7 @@ for m in libgioopenssl.dll; do
 done
 
 # Semua DLL yang dibutuhkan program dan plugin di atas, diambil dari MSYS2.
-say "Mengumpulkan DLL"
+say "Collecting DLLs"
 collect() {
     ntldd -R "$@" 2>/dev/null | tr '\\' '/' | grep -i "$(cygpath -m "$prefix")/bin/" |
         sed -E 's/.*=> (.*\.dll).*/\1/I' | sort -u
@@ -125,7 +125,7 @@ for round in 1 2 3; do
 done
 ls "$stage/bin" | wc -l
 
-say "Lisensi dan sumber"
+say "Licenses and sources"
 cp LICENSE "$stage/licenses/Tsunagu-Pad-LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$stage/licenses/THIRD_PARTY_NOTICES.md"
 cp "$work/uxplay/LICENSE" "$stage/licenses/UxPlay-LICENSE.txt"
@@ -133,18 +133,18 @@ cp windows/uxplay-mdns-interface.patch "$stage/licenses/UxPlay-mdns-interface.pa
 cp windows/driver/LICENSE-MS-PL.txt "$stage/licenses/TsunaguPadDisplay-driver-MS-PL.txt"
 [[ -f $work/uxplay/lib/llhttp/LICENSE-MIT ]] && cp "$work/uxplay/lib/llhttp/LICENSE-MIT" "$stage/licenses/UxPlay-llhttp-LICENSE.txt"
 {
-    echo "Sumber komponen pihak ketiga dalam pemasang Tsunagu-Pad $version untuk Windows"
+    echo "Sources of the third party components in the Tsunagu-Pad $version installer for Windows"
     echo
     echo "UxPlay (GPL-3.0-or-later): $UXPLAY_REPO, commit $UXPLAY_COMMIT"
     echo "  https://github.com/FDH2/UxPlay/archive/$UXPLAY_COMMIT.tar.gz"
-    echo "  Dimodifikasi oleh Tsunagu-Pad dengan UxPlay-mdns-interface.patch (di folder ini):"
-    echo "  variabel UXPLAY_MDNS_IPV4 memilih adaptor jaringan untuk pengumuman mDNS."
-    echo "Driver layar kedua Tsunagu-Pad Display (MS-PL): kode sumbernya ada di repositori Tsunagu-Pad,"
-    echo "  folder windows/driver, berdasarkan contoh IddSampleDriver dari"
+    echo "  Modified by Tsunagu-Pad with UxPlay-mdns-interface.patch (in this folder):"
+    echo "  the variable UXPLAY_MDNS_IPV4 chooses the network adapter for mDNS announcements."
+    echo "Second screen driver Tsunagu-Pad Display (MS-PL): its source is in the Tsunagu-Pad repository,"
+    echo "  folder windows/driver, based on the IddSampleDriver example from"
     echo "  https://github.com/microsoft/Windows-driver-samples (video/IndirectDisplay)."
     echo
-    echo "Pustaka berikut dibangun oleh proyek MSYS2. Kode sumber persis untuk setiap versi"
-    echo "tersedia di https://repo.msys2.org/mingw/sources/ dan resep build-nya di"
+    echo "The following libraries were built by the MSYS2 project. The exact source of every version"
+    echo "is at https://repo.msys2.org/mingw/sources/ and the build recipes are at"
     echo "https://github.com/msys2/MINGW-packages:"
     echo
     for f in "$stage"/bin/*.dll "$stage"/lib/gstreamer-1.0/*.dll "$stage"/lib/gio/modules/*.dll \
@@ -157,20 +157,20 @@ cp windows/driver/LICENSE-MS-PL.txt "$stage/licenses/TsunaguPadDisplay-driver-MS
     done
 } > "$stage/licenses/SOURCES.txt"
 
-say "Uji cepat program yang sudah disusun"
+say "Quick test of the assembled program"
 "$stage/bin/tsunagupad.exe" --version
 "$stage/bin/tsunagupad.exe" qr "uji" >/dev/null
 "$stage/bin/tsunagupad.exe" monitors || true
-"$stage/bin/tsunagupad.exe" probe || echo "!! tidak ada encoder yang lolos uji di mesin build ini"
+"$stage/bin/tsunagupad.exe" probe || echo "!! no encoder passed the test on this build machine"
 
-say "Membuat pemasang"
+say "Creating the installer"
 makensis=$(command -v makensis || true)
 [[ -z $makensis && -x "/c/Program Files (x86)/NSIS/makensis.exe" ]] && makensis="/c/Program Files (x86)/NSIS/makensis.exe"
 "$makensis" -V2 -DVERSION="$version" -DSTAGE="$(cygpath -w "$stage")" -DROOT="$(cygpath -w "$root")" \
     -DOUTFILE="$(cygpath -w "$work/Tsunagu-Pad-$version-setup.exe")" windows/installer.nsi
 ls -lh "$work/Tsunagu-Pad-$version-setup.exe"
 
-say "Arsip portabel"
+say "Portable archive"
 rm -f "$work/Tsunagu-Pad-$version-windows-x64.zip"
 (cd "$stage" && zip -qr "$work/Tsunagu-Pad-$version-windows-x64.zip" .)
 ls -lh "$work/Tsunagu-Pad-$version-windows-x64.zip"

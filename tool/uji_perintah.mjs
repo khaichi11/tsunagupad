@@ -94,6 +94,8 @@ try {
   harap('nama yang bukan UTF-8 tetap terkirim', aneh.kode === 0 && JSON.stringify(await datang2) === JSON.stringify(['surat �t�.txt', Buffer.from('halo\n').toString('hex')]), aneh);
   hp.tutup();
   harap('berhenti rapi', await d.berhenti() === 0);
+  const inggris = jalan('env', 'TSUNAGUPAD_BAHASA=', 'LANGUAGE=en', program, 'share', '--help');
+  harap('di luar Indonesia: berbahasa Inggris', inggris.teks.includes("share this computer's screen to an iPad") && !inggris.teks.includes('bagikan'), inggris);
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {

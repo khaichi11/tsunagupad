@@ -6,6 +6,7 @@
  */
 #include <gio/gio.h>
 
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #define INHIBIT_IDLE 8
@@ -23,7 +24,7 @@ void idle_inhibit_set(gboolean on)
     if (on) {
         GVariant *reply = g_dbus_connection_call_sync(
             bus, "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
-            "Inhibit", g_variant_new("(susu)", "tsunagupad", 0u, "Layar dibagikan ke iPad", INHIBIT_IDLE),
+            "Inhibit", g_variant_new("(susu)", "tsunagupad", 0u, _("Layar dibagikan ke iPad"), INHIBIT_IDLE),
             G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
         if (reply) {
             g_variant_get(reply, "(u)", &cookie);
