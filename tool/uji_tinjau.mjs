@@ -213,9 +213,11 @@ try {
   harap('tidak ada galat di halaman', h.catatan.filter((x) => !/Refused|violates|ERR_|Failed to load/.test(x)).length === 0, h.catatan);
   await h.tutup();
   /* Browser yang lama masih menutup; di Windows sampai dua detik. */
-  await tunggu(150);
-  d.panel('Tinjau');
-  h = await halamanTerbuka(portJendela, '/tinjau.html');
+  h = null;
+  for (let i = 0; i < 20 && !h; i++) {
+    d.panel('Tinjau');
+    h = await halamanTerbuka(portJendela, '/tinjau.html', 1000);
+  }
   await tunggu(2600);
   harap('ditutup lalu seketika dibuka lagi: tetap tampil', await h?.nilai('berkas.length').catch(() => 0) === sisa.length);
   await h?.tutup();
@@ -229,6 +231,7 @@ try {
     const { k: virus } = await kirim('gratis.txt', Buffer.from('EICAR-TIRUAN'));
     d.panel('Tinjau');
     h = await halamanTerbuka(portJendela, '/tinjau.html');
+    await h.sampai(`berkas.some((b) => b.nama === 'gratis.txt' && b.hasil)`);
     await pilih('gratis.txt');
     harap('virus yang ditemukan ClamAV ditampilkan', await h.sampai(`document.querySelector('#tanda .bahaya')?.textContent.includes('Win.Test.EICAR_HDB-1')`), await h.nilai('[pilihan?.pindai, $("tanda").innerText]'));
     harap('berkasnya tidak bisa disimpan', await h.nilai(`$('simpan').disabled`));

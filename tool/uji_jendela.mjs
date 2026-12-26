@@ -31,10 +31,15 @@ let d = null, h = null;
 try {
   d = jalankan(process.argv[2], ['receive', '--no-airplay', '--no-cable', '--no-localsend', '--review'], { TSUNAGUPAD_BROWSER: browser });
   await d.sampai((k) => k.event === 'ready');
-  const buka = async (ms) => { d.panel('Tinjau'); h = await halamanTerbuka(portJendela, '/tinjau.html', ms); return h; };
+  /* Diminta berulang, sebab program baru membukanya sesudah tahu yang lama ditutup. */
+  const buka = async (ms = 20000) => {
+    h = null;
+    for (const batas = Date.now() + ms; !h && Date.now() < batas;) { d.panel('Tinjau'); h = await halamanTerbuka(portJendela, '/tinjau.html', 700); }
+    return h;
+  };
   /* Masih ada sesudah browser yang lama pasti sudah dihentikan. */
   const bertahan = async () => { await tunggu(2600); return (await fetch(`http://127.0.0.1:${portJendela}/json`).then((r) => r.json()).catch(() => [])).some((t) => t.url.includes('/tinjau.html')); };
-  const tutup = async () => { await h?.tutup(); await tunggu(150); };
+  const tutup = async () => { await h?.tutup(); };
 
   mulai('hilang');
   harap('browser yang berhenti sebelum tampil dibuka lagi', await buka(8000) && dibuka().length === 2, dibuka());

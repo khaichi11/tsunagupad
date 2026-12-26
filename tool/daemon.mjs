@@ -39,18 +39,21 @@ export const lingkungan = {
 delete lingkungan.DISPLAY;
 delete lingkungan.WAYLAND_DISPLAY;
 
-/* Program dengan kejadian JSON-nya. */
+/* Program dengan kejadian JSON-nya; teks: keluaran lainnya, termasuk dari UxPlay. */
 export function jalankan(program, argumen, tambahan = {}) {
+  /* Di Windows diberi konsol tersembunyi sendiri seperti oleh panelnya; itu hanya terjadi
+   * bila tidak ada keluaran yang diwariskan. */
   const p = spawn(program, [...argumen, '--port', String(port), '--web-dir', web, ...(windows ? ['--izin-stdin'] : [])],
-    { env: { ...lingkungan, ...tambahan }, stdio: ['pipe', 'pipe', 'inherit'] });
-  const kejadian = [];
+    { env: { ...lingkungan, ...tambahan }, stdio: ['pipe', 'pipe', windows ? 'pipe' : 'inherit'], windowsHide: true });
+  p.stderr?.on('data', (d) => process.stderr.write(d));
+  const kejadian = [], teks = [];
   let sisa = '';
   p.stdout.on('data', (d) => {
     const baris = (sisa + d).split('\n');
     sisa = baris.pop();
     for (const b of baris) {
       if (process.env.CEREWET) console.error('   ', b.slice(0, 300));
-      try { kejadian.push(JSON.parse(b)); } catch { /* bukan JSON */ }
+      try { kejadian.push(JSON.parse(b)); } catch { teks.push(b); }
     }
   });
   const sampai = async (cocok, ms = 15000) => {
@@ -89,7 +92,7 @@ export function jalankan(program, argumen, tambahan = {}) {
     if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); return 'macet'; }
     return p.exitCode ?? p.signalCode;
   };
-  return { p, kejadian, sampai, panel, berhenti };
+  return { p, kejadian, teks, sampai, panel, berhenti };
 }
 
 /* Perantara di depan daemon, supaya uji bisa memutus sambungan atau membekukannya tanpa

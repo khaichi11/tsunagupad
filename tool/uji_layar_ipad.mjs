@@ -147,6 +147,9 @@ try {
 } finally {
   soket?.destroy();
   harap('receive berhenti rapi', await d.berhenti() === 0);
+  /* Dimatikan paksa, namanya masih lama tercantum di daftar Screen Mirroring iPad.
+   * Hanya di Windows, sebab di Linux keluarannya tidak dibaca lagi saat berhenti. */
+  if (windows) harap('UxPlay sempat pamit', await sampai(() => d.teks.some((b) => b.includes('Stopping RAOP Server')), 3000), d.teks.slice(-8));
 }
 await bersihkan();
 process.exit(lulus() ? 0 : 1);
