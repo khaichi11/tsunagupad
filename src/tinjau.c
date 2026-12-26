@@ -588,13 +588,13 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
     gsize n;
     const char *d = g_bytes_get_data(bytes, &n);
     JsonParser *p = json_parser_new_immutable();
-    if (type == SOUP_WEBSOCKET_DATA_TEXT && json_parser_load_from_data(p, d, (gssize) n, NULL)) {
-        JsonNode *r = json_parser_get_root(p);
-        JsonObject *o = r && JSON_NODE_HOLDS_OBJECT(r) ? json_node_get_object(r) : NULL;
-        const char *t = o ? json_object_get_string_member_with_default(o, "t", "") : "";
-        if (g_str_equal(t, "simpan") || g_str_equal(t, "buang"))
-            tugas(json_object_get_string_member_with_default(o, "id", ""), g_str_equal(t, "simpan"));
-        else if (g_str_equal(t, "folder"))
+    JsonObject *o = type == SOUP_WEBSOCKET_DATA_TEXT ? tsunagu_json(p, d, n) : NULL;
+    if (o) {
+        const char *t = json_object_get_string_member_with_default(o, "t", NULL);
+        const char *id = json_object_get_string_member_with_default(o, "id", NULL);
+        if (id && (g_strcmp0(t, "simpan") == 0 || g_strcmp0(t, "buang") == 0))
+            tugas(id, g_strcmp0(t, "simpan") == 0);
+        else if (g_strcmp0(t, "folder") == 0)
             buka_folder();
     }
     g_object_unref(p);

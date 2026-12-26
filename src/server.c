@@ -768,8 +768,7 @@ static void save_contekan_versi(JsonObject *o)
     if (!data || strlen(data) > VERSI_MAKS || !g_utf8_validate(data, -1, NULL))
         return;
     JsonParser *cek = json_parser_new();
-    gboolean ok = json_parser_load_from_data(cek, data, -1, NULL) &&
-                  JSON_NODE_HOLDS_OBJECT(json_parser_get_root(cek));
+    gboolean ok = tsunagu_json(cek, data, strlen(data)) != NULL;
     g_object_unref(cek);
     if (!ok)
         return;
@@ -1633,14 +1632,6 @@ static void handle_message(Client *c, JsonObject *o)
     }
 }
 
-static JsonObject *parse_object(JsonParser *parser, const char *data, gsize len)
-{
-    if (!json_parser_load_from_data(parser, data, (gssize) len, NULL))
-        return NULL;
-    JsonNode *root = json_parser_get_root(parser);
-    return root && JSON_NODE_HOLDS_OBJECT(root) ? json_node_get_object(root) : NULL;
-}
-
 static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gpointer user_data)
 {
     Client *c = user_data;
@@ -1651,7 +1642,7 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
 
     if (!c->authed) {
         /* Sebelum lolos hanya satu pesan teks yang berarti: jawaban tantangan. */
-        JsonObject *o = type == SOUP_WEBSOCKET_DATA_TEXT ? parse_object(parser, (const char *) data, len) : NULL;
+        JsonObject *o = type == SOUP_WEBSOCKET_DATA_TEXT ? tsunagu_json(parser, (const char *) data, len) : NULL;
         if (o && g_strcmp0(json_object_get_string_member_with_default(o, "type", ""), "hello") == 0)
             handle_hello(c, o);
         else
@@ -1665,7 +1656,7 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
             soup_websocket_connection_close(conn, 4002, "integrity");
         } else {
             /* Pesan JSON selalu diawali '{'; selain itu pesan biner (src/hp.h). */
-            JsonObject *o = n && isi[0] == '{' ? parse_object(parser, (const char *) isi, n) : NULL;
+            JsonObject *o = n && isi[0] == '{' ? tsunagu_json(parser, (const char *) isi, n) : NULL;
             if (o)
                 handle_message(c, o);
             else if (c->masuk && c->hp)

@@ -121,6 +121,9 @@ GPtrArray *tsunagu_alamat(void);
 /* Alamat komputer ini dicapai lewat apa: usb | hotspot | tailscale | wifi | komputer. */
 const char *tsunagu_jalur(const char *alamat);
 
+/* json.c: objek JSON dari jaringan, milik p; NULL bila tidak sah */
+JsonObject *tsunagu_json(JsonParser *p, const char *d, gsize n);
+
 /* server.c */
 gboolean server_start(App *app, GError **error);
 void server_stop(App *app);

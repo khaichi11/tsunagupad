@@ -399,9 +399,8 @@ static gboolean udp_masuk(GSocket *s, GIOCondition c, gpointer data)
     char *ip = dari ? ip_dari(dari) : NULL;
     if (n > 0 && ip) {
         JsonParser *p = json_parser_new_immutable();
-        JsonNode *r = json_parser_load_from_data(p, buf, n, NULL) ? json_parser_get_root(p) : NULL;
-        if (r && JSON_NODE_HOLDS_OBJECT(r)) {
-            JsonObject *o = json_node_get_object(r);
+        JsonObject *o = tsunagu_json(p, buf, (gsize) n);
+        if (o) {
             Perangkat *d = catat(l, o, ip);
             if (d && (json_object_get_boolean_member_with_default(o, "announce", FALSE) ||
                       json_object_get_boolean_member_with_default(o, "announcement", FALSE)))
@@ -587,12 +586,7 @@ static JsonObject *isi_objek(SoupServerMessage *m, JsonParser *p)
     GBytes *d = soup_message_body_flatten(b);
     gsize n;
     const char *t = g_bytes_get_data(d, &n);
-    JsonObject *o = NULL;
-    if (n && json_parser_load_from_data(p, t, (gssize) n, NULL)) {
-        JsonNode *r = json_parser_get_root(p);
-        if (r && JSON_NODE_HOLDS_OBJECT(r))
-            o = json_node_get_object(r);
-    }
+    JsonObject *o = tsunagu_json(p, t, n);
     g_bytes_unref(d);
     return o;
 }
@@ -866,10 +860,13 @@ static void permintaan(SoupServer *server, SoupServerMessage *m, const char *pat
     if (kirim && g_strcmp0(path, API "register") == 0) {
         JsonParser *p = json_parser_new_immutable();
         JsonObject *o = isi_objek(m, p);
-        if (o)
+        if (o) {
             catat(l, o, ip);
+            jawab_info(l, m);
+        } else {
+            soup_server_message_set_status(m, SOUP_STATUS_BAD_REQUEST, NULL);
+        }
         g_object_unref(p);
-        jawab_info(l, m);
     } else if (!kirim && g_strcmp0(path, API "info") == 0) {
         jawab_info(l, m);
     } else if (kirim && g_strcmp0(path, API "prepare-upload") == 0) {
@@ -1016,8 +1013,7 @@ static void tawaran_dijawab(GObject *o, GAsyncResult *r, gpointer data)
         JsonParser *p = json_parser_new_immutable();
         gsize n;
         const char *t = g_bytes_get_data(b, &n);
-        JsonNode *akar = n && json_parser_load_from_data(p, t, (gssize) n, NULL) ? json_parser_get_root(p) : NULL;
-        JsonObject *jw = akar && JSON_NODE_HOLDS_OBJECT(akar) ? json_node_get_object(akar) : NULL;
+        JsonObject *jw = tsunagu_json(p, t, n);
         JsonObject *f = anggota_objek(jw, "files");
         k->sesi = g_strdup(jw ? teks_dari(jw, "sessionId") : NULL);
         k->token = f ? json_object_ref(f) : NULL;

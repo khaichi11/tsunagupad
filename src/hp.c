@@ -407,9 +407,8 @@ static void on_penonton_pesan(SoupWebsocketConnection *conn, gint type, GBytes *
     if (type == SOUP_WEBSOCKET_DATA_TEXT) {
         /* {"lw":…,"lh":…}: ukuran layar laptop, dikirim sekali saat halaman dibuka */
         JsonParser *p = json_parser_new_immutable();
-        JsonNode *r = json_parser_load_from_data(p, (const char *) d, (gssize) n, NULL) ? json_parser_get_root(p) : NULL;
-        if (r && JSON_NODE_HOLDS_OBJECT(r)) {
-            JsonObject *o = json_node_get_object(r);
+        JsonObject *o = tsunagu_json(p, (const char *) d, n);
+        if (o) {
             hp->lw = (int) CLAMP(json_object_get_int_member_with_default(o, "lw", hp->lw), 640, 7680);
             hp->lh = (int) CLAMP(json_object_get_int_member_with_default(o, "lh", hp->lh), 480, 4320);
             kirim_minta(hp);
@@ -483,12 +482,11 @@ static void info_hp(Hp *hp, GBytes *isi)
     gsize n;
     const char *d = g_bytes_get_data(isi, &n);
     JsonParser *p = json_parser_new_immutable();
-    JsonNode *r = json_parser_load_from_data(p, d, (gssize) n, NULL) ? json_parser_get_root(p) : NULL;
-    if (!r || !JSON_NODE_HOLDS_OBJECT(r)) {
+    JsonObject *o = tsunagu_json(p, d, n);
+    if (!o) {
         g_object_unref(p);
         return;
     }
-    JsonObject *o = json_node_get_object(r);
     g_free(hp->nama);
     hp->nama = g_strndup(json_object_get_string_member_with_default(o, "nama", "Android"), 80);
     hp->w = (int) json_object_get_int_member_with_default(o, "w", 0);

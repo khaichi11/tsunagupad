@@ -97,6 +97,10 @@ try {
   d = jalankan(program, TERIMA, tambahan);
   harap('siap walau layanan desktop tidak menjawab', await d.sampai((k) => k.event === 'ready', 10000), d.kejadian.slice(-3));
 
+  /* Bisa dikirim siapa pun di jaringan sebelum ada izin; lihat src/json.c. */
+  const dalam = await Promise.all([minta('register', Buffer.from('['.repeat(1 << 20))), minta('prepare-upload', Buffer.from('{"info":'.repeat(100000)))]);
+  harap('kurung bersarang sejuta tingkat ditolak tanpa mematikan program', dalam.every((x) => x.kode === 400), dalam);
+
   /* ---------- tawaran LocalSend ---------- */
   const foto = { nama: 'foto.jpg', isi: randomBytes(20000) };
   foto.sha = sha(foto.isi);

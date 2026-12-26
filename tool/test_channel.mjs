@@ -118,6 +118,18 @@ const replay = await session('replay');
 expect('pesan yang diputar ulang memutus sambungan', replay.includes('close:4002'), replay);
 const tamper = await session('tamper');
 expect('pesan dari server yang diubah ditolak halaman', tamper.includes('tamper-rejected'), tamper);
+/* json-glib di Ubuntu 24.04 menghabiskan tumpukan pada kurung yang bersarang dalam; siapa
+ * pun di jaringan bisa mengirimnya, karena kodenya belum diperiksa. */
+for (const isi of ['['.repeat(250000), '{"a":'.repeat(50000), `{"a'":'"',"b":${'['.repeat(200000)}`]) {
+  await new Promise((selesai) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    ws.onmessage = () => ws.send(isi);
+    ws.onclose = selesai;
+    ws.onerror = () => {};
+  });
+}
+const dalam = await session('good');
+expect('kurung bersarang ratusan ribu tingkat tidak mematikan program', dalam.includes('bin:welcome'), dalam);
 for (let i = 0; i < 5; i++) await session('bad');
 const locked = await session('good');
 expect('alamat dikunci setelah lima kode salah', locked.includes('close:4004'), locked);

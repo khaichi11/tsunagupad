@@ -518,12 +518,10 @@ static void tawaran(Berkas *b, guint32 id, const guint8 *d, gsize n)
     JsonParser *p = json_parser_new_immutable();
     const char *nama = NULL;
     gint64 ukuran = -1;
-    if (json_parser_load_from_data(p, (const char *) d, (gssize) n, NULL)) {
-        JsonNode *r = json_parser_get_root(p);
-        if (r && JSON_NODE_HOLDS_OBJECT(r)) {
-            nama = json_object_get_string_member_with_default(json_node_get_object(r), "nama", NULL);
-            ukuran = json_object_get_int_member_with_default(json_node_get_object(r), "ukuran", -1);
-        }
+    JsonObject *o = tsunagu_json(p, (const char *) d, n);
+    if (o) {
+        nama = json_object_get_string_member_with_default(o, "nama", NULL);
+        ukuran = json_object_get_int_member_with_default(o, "ukuran", -1);
     }
     /* Ruang disk dicek di depan supaya kiriman besar tidak gagal di ujung. */
     if (ukuran > 0 && !berkas_muat((guint64) ukuran)) {
