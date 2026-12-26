@@ -294,7 +294,7 @@ function connect() {
     if (msg.type === 'menunggu_izin') {
       /* Perangkat baru: kirim kuncinya, lalu tunggu izin di layar komputer. */
       sock.send(channel.seal(TsunaguSecure.pesanDaftar()));
-      denyut.henti();
+      denyut.sabar(130000);         // komputer menunggu jawabannya paling lama 120 detik
       showKey('waiting_approval', { spinner: true });
       return;
     }

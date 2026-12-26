@@ -166,6 +166,9 @@ jobs:
       - name: Uji sambungan yang hilang tanpa kabar (HP, halaman iPad, presentasi)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_putus.mjs "$PWD/build/tsunagupad"
+      - name: Uji mode presentasi (contekan, foto, hemat daya, tanpa penyimpanan)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_presentasi.mjs "$PWD/build/tsunagupad"
       - name: Uji berkas (LocalSend, disk tersendat, layanan desktop yang bisu)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_berkas.mjs "$PWD/build/tsunagupad"
@@ -399,6 +402,12 @@ jobs:
         shell: pwsh
         run: |
           node tool/uji_putus.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
+      - name: Uji mode presentasi (contekan, foto, hemat daya, tanpa penyimpanan)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node tool/uji_presentasi.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
           exit $LASTEXITCODE
       - name: Uji berkas (LocalSend dan HP) pada program yang terpasang
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}

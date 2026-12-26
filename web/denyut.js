@@ -17,7 +17,7 @@ const TsunaguDenyut = (() => {
       setInterval(() => {
         const kini = performance.now();
         /* Halamannya sendiri yang baru bangun: laptop diberi waktu menjawab dulu. */
-        if ((document.hidden || kini - this.#detak > 2 * SELANG) && this.#dengar !== Infinity) this.#dengar = kini;
+        if (document.hidden || kini - this.#detak > 2 * SELANG) this.#dengar = Math.max(this.#dengar, kini);
         this.#detak = kini;
         if (kini - this.#dengar > DIAM) ulang();
         else ping(kini);
@@ -26,5 +26,7 @@ const TsunaguDenyut = (() => {
 
     kabar() { this.#dengar = performance.now(); }
     henti() { this.#dengar = Infinity; }
+    /* Menunggu izin di laptop: selama itu memang tidak ada kabar. */
+    sabar(ms) { this.#dengar = performance.now() + ms; }
   };
 })();

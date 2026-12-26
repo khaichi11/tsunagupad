@@ -102,6 +102,7 @@ const denyut = new TsunaguDenyut((t) => { if (siap) ws.send(kanal.seal({ type: '
 
 function sambung() {
   clearTimeout(ulang);
+  ulang = 0;
   if (ws) return;
   if (!kode) { tampil('kode'); return; }
   tampil('sambung');
@@ -127,7 +128,7 @@ function sambung() {
     const m = JSON.parse(new TextDecoder().decode(d));
     if (m.type === 'menunggu_izin') {
       s.send(kanal.seal(TsunaguSecure.pesanDaftar()));
-      denyut.henti();
+      denyut.sabar(130000);         // laptop menunggu jawabannya paling lama 120 detik
       tampil('izin');
     } else if (m.type === 'welcome') {
       siap = true;

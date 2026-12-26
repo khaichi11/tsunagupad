@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-23';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-24';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 /* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
@@ -294,7 +294,14 @@ function pilihGambar() {
     const inp = document.createElement('input');
     inp.type = 'file';
     inp.accept = 'image/*';
-    inp.onchange = async () => ok(inp.files[0] ? await kecilkan(inp.files[0]).catch(() => null) : null);
+    inp.hidden = true;
+    inp.onchange = async () => {
+      inp.remove();
+      ok(inp.files[0] ? await kecilkan(inp.files[0]).catch(() => { pesan('Gambar itu tidak bisa dibuka di sini.'); return null; }) : null);
+    };
+    inp.oncancel = () => { inp.remove(); ok(null); };
+    /* Yang tidak ada di halaman bisa dibuang browser sebelum fotonya selesai dipilih. */
+    document.body.append(inp);
     inp.click();
   });
 }
@@ -449,6 +456,7 @@ function connect() {
     return;
   }
   if (ws) { ws.onclose = null; ws.close(); }
+  batalSemua();
   tutupPeer();
   siap = false;
   mulaiSambung = Date.now();
@@ -611,8 +619,8 @@ let mulaiSambung = 0;
 setInterval(() => {
   if (document.visibilityState !== 'visible') return;
   if (!siap) {
-    /* Percobaan yang menggantung karena Wi-Fi belum kembali; menunggu izin tidak diganggu. */
-    if (ws && !kanal && Date.now() - mulaiSambung > 6000) connect();
+    /* Percobaan yang menggantung karena Wi-Fi belum kembali. Izin ditunggu laptop paling lama 120 detik. */
+    if (ws && Date.now() - mulaiSambung > (kanal ? 130000 : 6000)) connect();
     return;
   }
   if (Date.now() - pongTerakhir > 5000) { connect(); return; }
@@ -701,6 +709,12 @@ async function terimaOffer(sdp, n) {
   if (pc === peer) send({ type: 'answer', n, sdp: peer.localDescription.sdp });
 }
 
+/* Dalam mode hemat daya, Safari baru memutar pratinjaunya sesudah layar diketuk. */
+document.addEventListener('click', () => {
+  const v = $('layar');
+  if (v.srcObject && v.paused) v.play().catch(() => {});
+}, true);
+
 function tutupPeer() {
   if (pc) { pc.ontrack = pc.onicecandidate = null; pc.close(); pc = null; }
   $('layar').srcObject = null;
@@ -767,6 +781,8 @@ function hitung() {
   $('hitung').textContent = n ? `${n} slide terbaca.` : 'Belum ada slide terbaca.';
 }
 let editBagian = null;   // null = seluruh contekan, angka = satu bagian
+let editAsal = '';       // teks bagian itu saat dibuka
+const teksBagian = (x) => x.join('\n').replace(/\s+$/, '');
 
 $('btn-edit').onclick = () => {
   $('menu').hidden = true;
@@ -785,7 +801,7 @@ $('contekan').addEventListener('click', (e) => {
   if (!s || !sumberBagian[s.bagian]) return;
   editBagian = s.bagian;
   $('judul-editor').textContent = `Ubah: ${s.judul || 'slide ini'}`;
-  $('teks').value = sumberBagian[s.bagian].join('\n').replace(/\s+$/, '');
+  $('teks').value = editAsal = teksBagian(sumberBagian[s.bagian]);
   $('hitung').textContent = 'Hanya slide ini yang diubah. Baris \\slide{..} di atas boleh diganti judulnya.';
   $('editor').hidden = false;
   $('teks').focus();
@@ -795,8 +811,14 @@ $('btn-batal').onclick = () => { $('editor').hidden = true; };
 $('btn-simpan').onclick = () => {
   let baru = $('teks').value;
   if (editBagian !== null) {
-    const bagian = sumberBagian.map((x) => x.join('\n').replace(/\s+$/, ''));
-    bagian[editBagian] = baru.replace(/\s+$/, '');
+    const bagian = sumberBagian.map(teksBagian);
+    /* Selama kotaknya terbuka, contekannya bisa berganti dari perangkat lain. */
+    const ke = bagian[editBagian] === editAsal ? editBagian : bagian.indexOf(editAsal);
+    if (ke < 0) {
+      $('hitung').textContent = 'Slide ini baru saja diubah dari perangkat lain. Salin teks di atas, tekan Batal, lalu buka lagi.';
+      return;
+    }
+    bagian[ke] = baru.replace(/\s+$/, '');
     baru = [...sumberAwal, ...bagian.map((x) => `${x}\n`)].join('\n');
   }
   pakaiTeks(baru, Date.now(), true);
@@ -859,19 +881,21 @@ Let me start with the users.`;
 };
 
 /* Pewaktu presentasi: ketuk untuk mulai/jeda, tahan untuk ulang. */
-let mulai = 0, lewat = 0, jalan = false, tahan = 0;
+let mulai = 0, lewat = 0, jalan = false, tahan = 0, diulang = false;
 function waktuTampil() {
   const d = Math.floor((lewat + (jalan ? Date.now() - mulai : 0)) / 1000);
   $('btn-waktu').textContent = `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`;
 }
 setInterval(waktuTampil, 500);
 $('btn-waktu').onclick = () => {
+  if (diulang) return;       // ketukan penutup dari menahan tombolnya
   if (jalan) { lewat += Date.now() - mulai; jalan = false; } else { mulai = Date.now(); jalan = true; }
   $('btn-waktu').classList.toggle('jalan', jalan);
   waktuTampil();
 };
 $('btn-waktu').addEventListener('pointerdown', () => {
-  tahan = setTimeout(() => { lewat = 0; mulai = Date.now(); waktuTampil(); }, 800);
+  diulang = false;
+  tahan = setTimeout(() => { diulang = true; lewat = 0; mulai = Date.now(); waktuTampil(); }, 800);
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((e) => $('btn-waktu').addEventListener(e, () => clearTimeout(tahan)));
 
@@ -881,7 +905,7 @@ $('btn-waktu').addEventListener('pointerdown', () => {
 
 const KANVAS = $('gambar-kanvas');
 const ctx = KANVAS.getContext('2d');
-let warna = '#ff3b30';
+let warna = '#ff453a';
 let tebal = 6;
 let goresan = [];      // [{ warna, tebal, titik: [[x, y], ...] }] dalam 0..1
 let sedangGores = null;
@@ -1243,10 +1267,20 @@ window.addEventListener('resize', () => requestAnimationFrame(aturKanvas));
 
 TsunaguNyala.perlu('presentasi', true);
 
+/* Jari yang sedang menempel saat halamannya disembunyikan tidak pernah dikabarkan terangkat;
+ * tanpa ini sentuhan berikutnya dianggap jari kedua. */
+function lupakanJari() {
+  jari.clear();
+  abaikan.clear();
+  cubit = geser = calon = sedangGores = sentuhAktif = null;
+  pensilTurun = false;
+}
+
 /* Layar mati atau pindah aplikasi: tutup sambungan sekarang juga, jangan biarkan
  * iOS menahan pesan lalu mengirimnya sekaligus. Saat kembali, sambung dari awal. */
 function putuskan() {
   clearTimeout(ulangTimer);
+  lupakanJari();
   tutupPeer();
   if (ws) { ws.onclose = null; ws.close(); ws = null; }
   siap = false;

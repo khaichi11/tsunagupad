@@ -240,8 +240,11 @@ const TsunaguSecure = (() => {
 
   /* Identitas perangkat: rahasia acak 32 byte yang dibuat sekali dan disimpan di
    * perangkat ini. Komputer hanya mengenal perangkat yang pernah diizinkan di
-   * layarnya; orang lain yang ikut memindai QR tetap harus diizinkan dulu. */
+   * layarnya; orang lain yang ikut memindai QR tetap harus diizinkan dulu. Bila penyimpanan
+   * browsernya dimatikan, rahasianya tetap satu selama halamannya terbuka. */
+  let ini = null;
   function perangkat() {
+    if (ini) return ini;
     let rahasia = null;
     try {
       const s = localStorage.getItem('tsunagupad.perangkat');
@@ -257,7 +260,8 @@ const TsunaguSecure = (() => {
       : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
         : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Perangkat';
     const peramban = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : '';
-    return { rahasia, sidik, nama: `${jenis}${peramban ? ` (${peramban})` : ''}` };
+    ini = { rahasia, sidik, nama: `${jenis}${peramban ? ` (${peramban})` : ''}` };
+    return ini;
   }
 
   /* Pesan hello lengkap: bukti kode akses + bukti perangkat. */
