@@ -300,6 +300,11 @@ const char *bthid_alias(Bthid *b)
     return "";
 }
 
+gboolean bthid_diusik(Bthid *b, gboolean hentikan)
+{
+    return FALSE;
+}
+
 void bthid_jawab(Bthid *b, gboolean cocok)
 {
     /* Pemasangannya ditanyakan Windows sendiri. */

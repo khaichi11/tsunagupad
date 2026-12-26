@@ -56,6 +56,14 @@ sed -i 's#/usr/local/lib/tsunagupad#/usr/lib/tsunagupad#g' \
     "$root/usr/lib/tsunagupad/hotspot" \
     "$root/usr/lib/tsunagupad/hotspot-config"
 
+# Irama Bluetooth yang lebih cepat untuk mengendalikan iPad.
+install -Dm755 build/bluetooth-cepat "$root/usr/lib/tsunagupad/bluetooth-cepat"
+install -Dm644 system/80-tsunagupad-bluetooth.rules "$root/lib/udev/rules.d/80-tsunagupad-bluetooth.rules"
+install -d "$root/lib/systemd/system"
+sed 's#/usr/local/lib/tsunagupad#/usr/lib/tsunagupad#g' system/tsunagupad-bluetooth@.service \
+    > "$root/lib/systemd/system/tsunagupad-bluetooth@.service"
+chmod 644 "$root/lib/systemd/system/tsunagupad-bluetooth@.service"
+
 # Jetson atau mesin lain tanpa monitor: `sudo tsunagupad-login-setup enable`.
 install -Dm755 system/tsunagupad-login-setup "$root/usr/sbin/tsunagupad-login-setup"
 install -d "$root/usr/lib/systemd/user"
@@ -120,6 +128,11 @@ if [ "$1" = configure ]; then
     udevadm trigger --subsystem-match=misc --action=change 2>/dev/null || true
     udevadm trigger --subsystem-match=usb --action=change 2>/dev/null || true
     systemctl daemon-reload 2>/dev/null || true
+    for a in /sys/class/bluetooth/hci*; do
+        a=${a##*/}
+        case $a in *:*|hci\*) continue ;; esac
+        systemctl start --no-block "tsunagupad-bluetooth@$a.service" 2>/dev/null || true
+    done
     systemctl try-restart polkit.service 2>/dev/null || true
     nmcli general reload conf 2>/dev/null || true
 

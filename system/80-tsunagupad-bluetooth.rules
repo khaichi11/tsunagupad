@@ -1,0 +1,2 @@
+# Irama Bluetooth untuk mengendalikan iPad, tiap kali adaptornya muncul (menyala, dicolok, bangun tidur).
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]|hci[0-9][0-9]", TAG+="systemd", ENV{SYSTEMD_WANTS}+="tsunagupad-bluetooth@%k.service"

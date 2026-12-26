@@ -116,7 +116,8 @@ struct _Bthid {
     AlamatL2 ini, dia;              /* alamat adaptornya dan alamat iPad */
     int tahan;                      /* soket yang membuat sambungan iPad tetap terhitung dipakai */
     guint tahan_timer, tahan_sisa;
-    gboolean iklan;
+    gboolean iklan, iklan_jarang;
+    guint iklan_timer;
     /* BlueZ mengingat langganan perangkat yang sudah dipasangkan walau sambungannya putus,
      * jadi perangkat yang kembali langsung menerima laporan lagi tanpa berlangganan ulang. */
     GHashTable *pelanggan;
@@ -141,6 +142,9 @@ struct _Bthid {
  * mouse dan keyboardnya dicabut selagi tersambung mencatatnya hilang; dengan begini ia hanya
  * terputus, dan kendali yang dinyalakan lagi langsung tersambung. */
 #define ISTIRAHAT 600           /* detik */
+#ifndef IKLAN_RAPAT
+#define IKLAN_RAPAT 30          /* detik; uji memakai yang lebih singkat */
+#endif
 static Bthid *istirahat;
 
 static gboolean istirahat_habis(gpointer data)
@@ -256,8 +260,30 @@ static void iklan_siap(Bthid *b, GVariant *v, GError *e)
 {
     if (e)
         gagal(b, "ditolak", e);
-    else if (!b->perangkat)
+    else if (!b->perangkat && !b->iklan_jarang)
         b->kabar(BTHID_MENUNGGU, NAMA_IKLAN, b->user);
+}
+
+static void daftarkan_iklan(Bthid *b, gboolean ya)
+{
+    if (ya)
+        panggil(b, b->adaptor, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement",
+                g_variant_new("(oa{sv})", AKAR "/iklan", NULL), iklan_siap);
+    else
+        panggil(b, b->adaptor, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement",
+                g_variant_new("(o)", AKAR "/iklan"), NULL);
+}
+
+/* Iklan yang rapat memakai radio yang juga dipakai mouse dan keyboard laptop, jadi hanya di
+ * awal, selagi iPad dicari. BlueZ membaca selangnya waktu iklannya didaftarkan. */
+static gboolean iklan_jarangkan(gpointer data)
+{
+    Bthid *b = data;
+    b->iklan_timer = 0;
+    b->iklan_jarang = TRUE;
+    daftarkan_iklan(b, FALSE);
+    daftarkan_iklan(b, TRUE);
+    return G_SOURCE_REMOVE;
 }
 
 /* Diiklankan hanya selama belum ada yang tersambung: ketikan untuk satu iPad saja. */
@@ -266,12 +292,11 @@ static void iklankan(Bthid *b, gboolean ya)
     if (b->iklan == ya)
         return;
     b->iklan = ya;
-    if (ya)
-        panggil(b, b->adaptor, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement",
-                g_variant_new("(oa{sv})", AKAR "/iklan", NULL), iklan_siap);
-    else
-        panggil(b, b->adaptor, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement",
-                g_variant_new("(o)", AKAR "/iklan"), NULL);
+    b->iklan_jarang = FALSE;
+    if (b->iklan_timer)
+        g_source_remove(b->iklan_timer);
+    b->iklan_timer = ya ? g_timeout_add_seconds(IKLAN_RAPAT, iklan_jarangkan, b) : 0;
+    daftarkan_iklan(b, ya);
 }
 
 /* Sifat sebuah perangkat; NULL kalau sudah tidak tersambung. */
@@ -715,7 +740,10 @@ static GVariant *iklan_sifat(GDBusConnection *c, const char *pengirim, const cha
         return g_variant_new_uint16(0x03C1);        /* keyboard */
     if (g_str_equal(sifat, "Discoverable"))
         return g_variant_new_boolean(TRUE);
-    return g_variant_new_uint32(g_str_equal(sifat, "MinInterval") ? 30 : 60);   /* milidetik */
+    /* Milidetik. Yang jarang memakai selang anjuran Apple. */
+    gboolean min = g_str_equal(sifat, "MinInterval");
+    Bthid *b = data;
+    return g_variant_new_uint32(b->iklan_jarang ? (min ? 153 : 212) : (min ? 30 : 60));
 }
 
 /* ---------- pemasangan ---------- */
@@ -745,6 +773,45 @@ const char *bthid_nama(void)
 const char *bthid_alias(Bthid *b)
 {
     return b && b->alias ? b->alias : "";
+}
+
+/* Blueman bisa disuruh menyambungkan perangkat pilihan tiap menit. Bagi iPad itu berarti
+ * dipanggil sebagai pengeras suara, ditolak, lalu dipanggil lagi: Bluetooth laptop tampak
+ * mati-nyala begitu kendalinya selesai, dan radionya terus sibuk. */
+gboolean bthid_diusik(Bthid *b, gboolean hentikan)
+{
+    GSettingsSchemaSource *sumber = g_settings_schema_source_get_default();
+    GSettingsSchema *skema = b && b->perangkat && sumber
+        ? g_settings_schema_source_lookup(sumber, "org.blueman.plugins.autoconnect", TRUE) : NULL;
+    gboolean ada = FALSE;
+    if (!skema)
+        return FALSE;
+    GSettings *s = g_settings_new_full(skema, NULL, NULL);
+    GVariant *v = g_settings_schema_has_key(skema, "services") ? g_settings_get_value(s, "services") : NULL;
+    if (v && g_variant_is_of_type(v, G_VARIANT_TYPE("a(ss)"))) {
+        GVariantBuilder sisa;
+        GVariantIter i;
+        const char *siapa, *layanan, *akhir = strrchr(b->perangkat, '/');
+        char *alamat = g_strdelimit(g_strdup(g_str_has_prefix(akhir, "/dev_") ? akhir + 5 : ""), "_", ':');
+        g_variant_builder_init(&sisa, G_VARIANT_TYPE("a(ss)"));
+        g_variant_iter_init(&i, v);
+        while (g_variant_iter_next(&i, "(&s&s)", &siapa, &layanan)) {
+            /* Blueman 2.4 pernah mencatat jalur D-Bus-nya, bukan alamatnya. */
+            if (g_ascii_strcasecmp(siapa, alamat) == 0 || g_str_equal(siapa, b->perangkat))
+                ada = TRUE;
+            else
+                g_variant_builder_add(&sisa, "(ss)", siapa, layanan);
+        }
+        GVariant *baru = g_variant_ref_sink(g_variant_builder_end(&sisa));
+        if (ada && hentikan)
+            ada = !g_settings_set_value(s, "services", baru);
+        g_variant_unref(baru);
+        g_free(alamat);
+    }
+    g_clear_pointer(&v, g_variant_unref);
+    g_object_unref(s);
+    g_settings_schema_unref(skema);
+    return ada;
 }
 
 static void agen_panggil(GDBusConnection *c, const char *pengirim, const char *path, const char *iface,
@@ -1023,6 +1090,8 @@ void bthid_free(Bthid *b)
     g_cancellable_cancel(b->batal);
     if (b->tunda)
         g_source_remove(b->tunda);
+    if (b->iklan_timer)
+        g_source_remove(b->iklan_timer);
     if (b->ganda_timer)
         g_source_remove(b->ganda_timer);
     if (b->pengawas)

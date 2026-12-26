@@ -215,7 +215,7 @@ jobs:
             exit 0
           fi
           python3 -m pip install --quiet --target build/py --no-deps --require-hashes -r tool/uji_bluez.txt
-          cc -O1 -g -Wall -Isrc $(pkg-config --cflags gio-unix-2.0) -o build/uji_bthid \
+          cc -O1 -g -Wall -Isrc -DIKLAN_RAPAT=2 $(pkg-config --cflags gio-unix-2.0) -o build/uji_bthid \
             tool/uji_bthid.c src/bthid.c src/bthid_laporan.c $(pkg-config --libs gio-unix-2.0)
           sudo PYTHONPATH=build/py python3 tool/uji_bluez.py build/uji_bthid
       - name: Uji panel di GNOME Shell tanpa layar
@@ -230,9 +230,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends pipewire wireplumber gstreamer1.0-pipewire
           mkdir -p "$JEJAK"
           cc -O1 -Wall -o build/monitor_colok tool/monitor_colok.c $(pkg-config --cflags --libs gio-2.0 gstreamer-1.0)
-          dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu --colok build/monitor_colok
+          # GNOME 46 kadang mengirim bingkai kosong, dan plugin PipeWire-nya mengeluhkannya lewat satu
+          # baris CRITICAL yang tidak berbahaya. Hanya baris itu yang dimaafkan.
+          dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu --colok build/monitor_colok 2>&1 | tee "$RUNNER_TEMP/layar.txt"
+          if grep -a CRITICAL "$RUNNER_TEMP/layar.txt" | grep -v 'gst_buffer_peek_memory: assertion'; then exit 1; fi
+        shell: bash
         env:
           JEJAK: ${{ runner.temp }}/jejak
+          G_DEBUG: ''
       - uses: actions/upload-artifact@v7
         if: ${{ failure() && runner.arch == 'X64' }}
         with:
@@ -579,7 +584,6 @@ jobs:
           if ((& $exe monitors) -match '"virtual":true') { throw "monitor virtual tertinggal sesudah gagal mulai" }
       - name: Uji Windows ke iPad ujung ke ujung (layar sungguhan, monitor utama dan layar tambahan)
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
-        continue-on-error: true
         shell: pwsh
         run: |
           node tool/uji_layar_windows.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"

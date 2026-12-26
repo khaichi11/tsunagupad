@@ -267,6 +267,8 @@ async def putus_oleh_ipad(laptop, ipad):
 async def uji(laptop, ipad):
     # ---------- pertama kali ----------
     harap('laptop terlihat', await laptop.mulai() == 'menunggu Tsunagu-Pad' and 'ada ya' in laptop.baris, laptop.baris)
+    await asyncio.sleep(4)          # iklannya sudah dijarangkan (IKLAN_RAPAT di program ujinya 2 detik)
+    harap('iklannya dijarangkan tanpa kabar baru', sum(x.startswith('menunggu') for x in laptop.baris) == 1, laptop.baris)
     iklan = await ipad.sambung()
     d = iklan.data
     harap('di daftar iPad: namanya, dan sebagai keyboard',

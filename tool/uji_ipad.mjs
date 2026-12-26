@@ -30,7 +30,15 @@ const tool = path.dirname(fileURLToPath(import.meta.url));
 const airplay = path.join(rumah, 'airplay');
 for (const f of [airplay, path.join(rumah, '.local', 'bin')]) fs.mkdirSync(f, { recursive: true });
 fs.writeFileSync(path.join(rumah, '.local', 'bin', 'uxplay'), `#!/bin/sh\nexec python3 '${tool}/uxplay_tiruan.py' "$@"\n`, { mode: 0o755 });
-const ENV = { DBUS_SYSTEM_BUS_ADDRESS: alamat, HOME: rumah, UXPLAY_TIRUAN: airplay };
+/* Setelan Blueman tiruan; punya pengguna tidak tersentuh. */
+const skema = path.join(rumah, 'skema');
+fs.mkdirSync(skema);
+fs.writeFileSync(path.join(skema, 'blueman.gschema.xml'), `<schemalist><schema id="org.blueman.plugins.autoconnect"
+  path="/org/blueman/plugins/autoconnect/"><key type="a(ss)" name="services"><default>[]</default></key></schema></schemalist>`);
+execFileSync('glib-compile-schemas', [skema]);
+const ENV = { DBUS_SYSTEM_BUS_ADDRESS: alamat, HOME: rumah, UXPLAY_TIRUAN: airplay, GSETTINGS_SCHEMA_DIR: skema, GSETTINGS_BACKEND: 'keyfile' };
+const blueman = (...isi) => execFileSync('gsettings', [...isi.slice(0, 1), 'org.blueman.plugins.autoconnect', 'services', ...isi.slice(1)],
+  { env: { ...process.env, ...ENV, XDG_CONFIG_HOME: rumah }, encoding: 'utf8' }).trim();
 
 /* iPad tiruan yang mencerminkan layarnya. */
 const uxplay = {
@@ -283,6 +291,14 @@ try {
   bt.kejadian.length = 0;
   await klik('beranda');
   harap('laporan mengalir lagi', await sampai(() => bt.laporan(2).join() === '0100,0000'), bt.laporan(2));
+
+  /* ---------- Blueman memanggil iPad ini tiap menit ---------- */
+  harap('tanpa Blueman tidak ada yang ditanyakan', await j.nilai('!diusik'));
+  blueman('set', "[('IPADPERTAMA', '0'), ('AA:BB', '1')]");
+  await j.kirim('Page.reload');
+  harap('dipanggil Blueman: ditawarkan dihentikan', await sampai(async () => /Blueman keeps calling/.test(await tulisan())), await tulisan());
+  await klik('ya');
+  harap('dihentikan, dan hanya untuk iPad ini', await sampai(async () => !/Blueman/.test(await tulisan())) && blueman('get') === "[('AA:BB', '1')]", blueman('get'));
 
   /* ---------- halaman dimuat ulang ---------- */
   await j.kirim('Page.reload');

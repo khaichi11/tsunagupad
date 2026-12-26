@@ -93,7 +93,7 @@ LDLIBS   += $(shell pkg-config --libs $(PKGS)) -l:libgstwebrtc-1.0.so.0 -l:libgs
 SRC := $(wildcard src/*.c)
 OBJ := $(SRC:src/%.c=build/%.o)
 
-all: build/tsunagupad
+all: build/tsunagupad build/bluetooth-cepat
 
 build/tsunagupad: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -103,6 +103,10 @@ build/%.o: src/%.c Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
 
 -include $(OBJ:.o=.d)
+
+# Dipasang install.sh dan paket .deb, dijalankan root.
+build/bluetooth-cepat: system/bluetooth-cepat.c Makefile | build
+	$(CC) $(CPPFLAGS) -O2 -Wall -Wextra $(LDFLAGS) -o $@ $<
 
 build:
 	mkdir -p build

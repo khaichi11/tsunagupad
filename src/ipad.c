@@ -84,6 +84,7 @@ static void kabari_halaman(Ipad *p)
     json_object_set_boolean_member(o, "windows", TRUE);
 #endif
     json_object_set_string_member(o, "airplay", p->app->airplay && p->app->nama_airplay ? p->app->nama_airplay : "");
+    json_object_set_boolean_member(o, "diusik", bthid_diusik(p->bt, FALSE));
     json_object_set_boolean_member(o, "layar", p->layar);
     json_object_set_boolean_member(o, "bisa", p->bisa_kendali);
     json_object_set_string_member(o, "kunci", p->rahasia);
@@ -478,6 +479,9 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
         lepas_semua(p);
     } else if (d[0] == 'J' && n >= 2) {
         bthid_jawab(p->bt, d[1] != 0);
+    } else if (d[0] == 'B') {
+        bthid_diusik(p->bt, TRUE);
+        kabari_halaman(p);
     } else if (d[0] == 'U' && (p->keadaan == BTHID_GAGAL || p->keadaan == BTHID_LUPA)) {
         bthid_free(g_steal_pointer(&p->bt));
         kabar(BTHID_MULAI, "", p);

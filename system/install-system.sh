@@ -55,6 +55,19 @@ install -Dm644 system/70-tsunagupad-hp.rules /etc/udev/rules.d/70-tsunagupad-hp.
 udevadm control --reload-rules || true
 udevadm trigger --subsystem-match=usb --action=change || true
 
+say "Mempercepat Bluetooth untuk mengendalikan iPad"
+install -d /usr/local/lib/tsunagupad
+cc -O2 -Wall -o /usr/local/lib/tsunagupad/bluetooth-cepat system/bluetooth-cepat.c
+install -Dm644 system/tsunagupad-bluetooth@.service /etc/systemd/system/tsunagupad-bluetooth@.service
+install -Dm644 system/80-tsunagupad-bluetooth.rules /etc/udev/rules.d/80-tsunagupad-bluetooth.rules
+systemctl daemon-reload
+udevadm control --reload-rules || true
+for a in /sys/class/bluetooth/hci*; do
+    a=${a##*/}
+    [[ $a =~ ^hci[0-9]+$ ]] || continue         # hci0:1 = perangkat yang tersambung
+    systemctl start "tsunagupad-bluetooth@$a.service" || warn "Kecepatan Bluetooth $a tidak bisa diatur."
+done
+
 say "Menyiapkan hotspot Tsunagu-Pad"
 hotspot_was_active=0
 if systemctl is-active --quiet tsunagupad-hotspot.service || systemctl is-active --quiet ichipad-hotspot.service; then

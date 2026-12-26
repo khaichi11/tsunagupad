@@ -15,6 +15,7 @@ sudo rm -f /etc/systemd/system/tsunagupad-hotspot.service /etc/systemd/system/ts
 sudo rm -f /etc/polkit-1/rules.d/60-tsunagupad.rules /etc/polkit-1/rules.d/60-tsunagupad-hotspot.rules
 sudo rm -f /etc/NetworkManager/conf.d/90-tsunagupad-unmanaged.conf
 sudo rm -f /etc/udev/rules.d/60-tsunagupad-uinput.rules /etc/udev/rules.d/70-tsunagupad-hp.rules \
+    /etc/udev/rules.d/80-tsunagupad-bluetooth.rules /etc/systemd/system/tsunagupad-bluetooth@.service \
     /etc/modules-load.d/tsunagupad-uinput.conf
 sudo rm -f /etc/X11/xorg.conf.d/20-tsunagupad-virtual-monitor.conf
 sudo rm -rf /usr/local/lib/tsunagupad /etc/tsunagupad
