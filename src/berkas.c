@@ -149,7 +149,7 @@ char *berkas_nama_aman(const char *nama)
     for (char *p = s; *p;) {
         gunichar c = g_utf8_get_char(p);
         char *lanjut = g_utf8_next_char(p);
-        if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) || c == 0x200E || c == 0x200F || c == 0x061C)
+        if (tsunagu_tanda_arah(c))
             *isi++ = '_';
         else
             while (p < lanjut)

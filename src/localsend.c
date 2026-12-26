@@ -286,17 +286,6 @@ static void perangkat_free(gpointer data)
     g_free(p);
 }
 
-static char *nama_rapi(const char *s)
-{
-    char *t = g_utf8_make_valid(s && *s ? s : "Perangkat", -1);
-    if (g_utf8_strlen(t, -1) > 60)
-        *g_utf8_offset_to_pointer(t, 60) = '\0';
-    for (char *p = t; *p; p++)
-        if ((guchar) *p < 0x20 || *p == 0x7f)
-            *p = ' ';
-    return t;
-}
-
 static char *ip_dari(GSocketAddress *sa)
 {
     if (!G_IS_INET_SOCKET_ADDRESS(sa) || !server_alamat_lokal(sa))
@@ -337,7 +326,7 @@ static Perangkat *catat(Localsend *l, JsonObject *o, const char *ip)
     g_free(kunci);
     g_free(p->alias);
     g_free(p->ip);
-    p->alias = nama_rapi(teks_dari(o, "alias"));
+    p->alias = tsunagu_nama(teks_dari(o, "alias"), "Perangkat");
     p->ip = g_strdup(ip);
     p->port = (guint16) port;
     p->https = https;
@@ -659,7 +648,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     s->l = l;
     token_acak(s->id);
     s->ip = g_strdup(ip);
-    s->alias = nama_rapi(teks_dari(info, "alias"));
+    s->alias = tsunagu_nama(teks_dari(info, "alias"), "Perangkat");
     GSocket *soket = soup_server_message_get_socket(m);
     s->sidik = soket ? g_strdup(g_object_get_data(G_OBJECT(soket), SIDIK_TAMU)) : NULL;
     s->item = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, item_free);

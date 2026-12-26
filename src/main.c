@@ -65,8 +65,10 @@ void tsunagu_event(const char *event, ...)
     const char *key;
     while ((key = va_arg(ap, const char *))) {
         const char *value = va_arg(ap, const char *);
+        char *sah = value && !g_utf8_validate(value, -1, NULL) ? g_utf8_make_valid(value, -1) : NULL;
         json_builder_set_member_name(b, key);
-        json_builder_add_string_value(b, value ? value : "");
+        json_builder_add_string_value(b, sah ? sah : value ? value : "");
+        g_free(sah);
     }
     va_end(ap);
     json_builder_end_object(b);

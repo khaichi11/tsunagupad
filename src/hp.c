@@ -500,8 +500,7 @@ static void info_hp(Hp *hp, GBytes *isi)
         return;
     }
     g_free(hp->nama);
-    const char *nama = json_object_get_string_member_with_default(o, "nama", NULL);
-    hp->nama = g_utf8_make_valid(nama ? nama : "Android", nama ? (gssize) MIN(strlen(nama), 80) : -1);
+    hp->nama = tsunagu_nama(json_object_get_string_member_with_default(o, "nama", NULL), "Android");
     hp->w = (int) json_object_get_int_member_with_default(o, "w", 0);
     hp->h = (int) json_object_get_int_member_with_default(o, "h", 0);
     hp->putar = (int) json_object_get_int_member_with_default(o, "rot", 0) & 3;

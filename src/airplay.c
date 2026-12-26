@@ -122,6 +122,12 @@ static void sebaris(GObject *o, GAsyncResult *r, gpointer data)
         }
         return;
     }
+    /* Nama perangkat di catatan UxPlay ditulis orang lain dan belum tentu UTF-8. */
+    if (!g_utf8_validate(t, -1, NULL)) {
+        char *sah = g_utf8_make_valid(t, -1);
+        g_free(t);
+        t = sah;
+    }
     fprintf(stdout, "%s\n", t);
     fflush(stdout);
     if (*t) {

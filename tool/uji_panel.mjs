@@ -26,12 +26,16 @@ const panel = path.join(buat('tsunagupad'), 'panel.json');
 fs.writeFileSync(panel, JSON.stringify({ mode: 'share', autoStart: true }));
 
 /* Panel menjalankan "tsunagupad" dari PATH; di sini diarahkan ke hasil build, dengan port
- * sendiri dan tanpa menyentuh AirPlay, USB, atau layar. */
+ * sendiri dan tanpa menyentuh AirPlay, USB, atau layar. Satu baris yang bukan UTF-8, mis. dari
+ * catatan GStreamer, atau kejadian yang gagal ditangani tidak boleh membuat panel berhenti
+ * mendengarkan. Berkas "berganti": programnya sekali keluar dengan kode 3, seperti saat
+ * monitornya dicabut. */
 fs.writeFileSync(path.join(buat('bin'), 'tsunagupad'), `#!/bin/sh
 echo "$@" >>'${rumah}/argumen'
 case "$1" in
-receive) exec '${program}' "$@" --port ${port} --web-dir '${web}' --no-airplay --no-cable --no-window --no-localsend ;;
-share) exec '${program}' share --test-source --encoder cpu --no-input --no-localsend --port ${port} --web-dir '${web}' ;;
+receive) printf '\\377 baris yang bukan UTF-8\\n{"event":"warning"}\\n'; exec '${program}' "$@" --port ${port} --web-dir '${web}' --no-airplay --no-cable --no-window --no-localsend ;;
+share) if [ -e '${rumah}/berganti' ]; then rm '${rumah}/berganti'; sleep 1; exit 3; fi
+  exec '${program}' share --test-source --encoder cpu --no-input --no-localsend --port ${port} --web-dir '${web}' ;;
 esac
 exec '${program}' "$@"
 `, { mode: 0o755 });
@@ -295,11 +299,59 @@ try {
     && js('return t._tulisanMenu.visible && !t._kualitasMenu.visible;') === true);
   harap('ukuran tulisannya juga', await nyalaUlang(pilih('_tulisanMenu', 2), /--second 2360x1640/));
   harap('kembali ke monitor', await nyalaUlang(pilih('_monitorMenu', 0), /--monitor \S+/));
-  await sampai(`t._daemonKind === 'share' && t._qrRows.length > 100`);
+  const jalan = `t._daemonKind === 'share' && t._qrRows.length > 100`;
+  await sampai(jalan);
   js('t.menu.close(false); Main.panel.statusArea.quickSettings.menu.close(false); return 1;');
+
+  /* ---------- monitor yang dibagikan dicabut ----------
+   * Programnya minta dinyalakan lagi (kode 3), juga bila itu terjadi tepat sesudah menyala. */
+  const berapa = () => fs.readFileSync(path.join(rumah, 'argumen'), 'utf8').split('\n').filter((b) => b.startsWith('share')).length;
+  fs.writeFileSync(path.join(rumah, 'berganti'), '');
+  const sebelumnya = berapa(), padam = [];
+  js('t._restart(); return 1;');
+  for (const batas = Date.now() + 10000; Date.now() < batas && !(berapa() === sebelumnya + 2 && js(`return ${jalan};`)); await tunggu(100))
+    if (js('return t.checked;') !== true) padam.push(js('return t.subtitle;'));
+  harap('monitor berganti: menyala lagi sendiri', berapa() === sebelumnya + 2 && js(`return ${jalan};`) === true, [sebelumnya, berapa(), js('return t.subtitle;')]);
+  harap('dan tombolnya tidak pernah tampak mati', padam.length === 0, padam);
+
+  /* ---------- coretan dari mode presentasi ---------- */
+  const coret = (...isi) => { for (const [aksi, x, y, warna = '#ff0000'] of isi)
+    js(`t._onLine(t._daemon, 'share', JSON.stringify({event: 'gambar', aksi: '${aksi}', x: '${x}', y: '${y}', warna: '${warna}', tebal: '20'})); return 1;`); };
+  const warna = async (x, y) => {
+    js(`global.uji = null; new imports.gi.Shell.Screenshot().pick_color(${x}, ${y}, (o, r) => { const [, c] = o.pick_color_finish(r); global.uji = [c.red, c.green, c.blue]; }); return 1;`);
+    await gnome.sampai('!!global.uji', 3000);
+    const [r, g, b] = js('return global.uji;') ?? [];
+    return r > 200 && g < 60 && b < 60 ? 'merah' : g > 200 && r < 60 && b < 60 ? 'hijau' : 'lain';
+  };
+  const terlihat = async () => { await tunggu(150); return [await warna(200, 300), await warna(600, 300), await warna(900, 500)].join(); };
+  coret(['mulai', 200, 300], ['titik', 400, 300], ['titik', 600, 300]);
+  const satu = await terlihat();
+  coret(['mulai', 900, 200, '#00ff00'], ['titik', 900, 500]);
+  const dua = await terlihat();
+  harap('coretan tampil di atas layar', satu === 'merah,merah,lain' && dua === 'merah,merah,hijau', [satu, dua]);
+  harap('yang sedang ditarik tidak menggambar ulang seluruh layar', js('return t._coretan._baru.width * t._coretan._baru.height < global.stage.width * global.stage.height / 3;') === true,
+    js('return [t._coretan._baru.width, t._coretan._baru.height];'));
+  coret(['undo', 0, 0]);
+  const batal = await terlihat();
+  coret(['titik', 600, 500], ['titik', 900, 500]);
+  const sambung = await terlihat();
+  coret(['hapus', 0, 0]);
+  const kosong = await terlihat();
+  harap('bisa dibatalkan dan dihapus', batal === 'merah,merah,lain' && sambung === 'merah,merah,merah' && kosong === 'lain,lain,lain', [batal, sambung, kosong]);
 
   js('t._stopDaemon();');
   harap('berhenti', await sampai('!t.checked && !t._infoItem.visible'));
+
+  /* ---------- dinyalakan service login ----------
+   * Pilihan di panel tetap berlaku: panel mengambil alih. */
+  await tunggu(800);
+  js('t._serviceActive = true; t._sync(); return 1;');
+  harap('service login terlihat di tombol', js('return t.checked && t.subtitle;') === 'Aktif · iPad', js('return t.subtitle;'));
+  harap('layar tambahan dipilih: panel mengambil alih', await nyalaUlang(pilih('_monitorMenu', 1), /--second/) && await sampai(jalan), js('return [t.checked, t.subtitle];'));
+  await nyalaUlang(pilih('_monitorMenu', 0), /--monitor \S+/);
+  await sampai(jalan);
+  js('t._stopDaemon();');
+  await sampai('!t.checked');
   js(`Main.extensionManager.disableExtension('${UUID}');`);
   await tunggu(500);
   js(`Main.extensionManager.enableExtension('${UUID}');`);
@@ -312,7 +364,7 @@ try {
   const galat = baris.flatMap((b, i) => {
     if (b.startsWith('Tsunagu-Pad-Message:')) return [];        // catatan dari catat()
     if (/\*\*:|JS ERROR|-Message:/.test(b)) pesan = b;
-    return /JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) && !pesan.includes('platform-specific library') ? [i] : [];
+    return /JS ERROR|tsunagu|TypeError|ReferenceError/i.test(b) && !pesan.includes('platform-specific library') && !pesan.includes('{"event":"warning"}') ? [i] : [];
   });
   harap('tidak ada galat JavaScript', galat.length === 0);
   const catatan = baris.filter((x) => x.startsWith('Tsunagu-Pad-Message:'));

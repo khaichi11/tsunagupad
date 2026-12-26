@@ -129,6 +129,9 @@ const char *tsunagu_jalur(const char *alamat);
 
 /* json.c: objek JSON dari jaringan, milik p; NULL bila tidak sah */
 JsonObject *tsunagu_json(JsonParser *p, const char *d, gsize n);
+/* Nama perangkat dari jaringan, siap ditampilkan. */
+char *tsunagu_nama(const char *s, const char *bawaan);
+gboolean tsunagu_tanda_arah(gunichar c);
 
 /* server.c */
 gboolean server_start(App *app, GError **error);

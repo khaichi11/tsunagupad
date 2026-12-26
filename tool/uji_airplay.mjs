@@ -8,6 +8,7 @@
  *   dbus-run-session -- node tool/uji_airplay.mjs PROGRAM
  * SPDX-License-Identifier: MIT
  */
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bersihkan, jalankan, rumah } from './daemon.mjs';
@@ -24,6 +25,8 @@ echo "Initialized server socket(s)"
 [ -e '${rusak}' ] && { echo "*** ERROR: port 7100 dipakai program lain"; exit 1; }
 echo "Local : 127.0.0.1"
 echo "connection request from iPad Uji (iPad13,4) with deviceID = 00:11"
+printf 'connection request from \\377\\376 iPad Rusak (iPad13,4) with deviceID = 00:22\n'
+echo "sesudahnya"
 exec sleep 1000
 `, { mode: 0o755 });
 const mulai = () => (fs.existsSync(catatan) ? fs.readFileSync(catatan, 'utf8').trim().split('\n') : []);
@@ -37,13 +40,16 @@ const sampai = async (f, ms = 15000) => {
 const argumen = ['receive', '--name', 'iPad ke sini', '--no-cable', '--no-localsend', '--no-window'];
 let d = jalankan(program, argumen, { HOME: rumah });
 let keluar = '';
-d.p.stdout.on('data', (b) => { keluar += b; });
+const mentah = [];
+d.p.stdout.on('data', (b) => { keluar += b; mentah.push(b); });
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
   harap('UxPlay dijalankan', await sampai(() => mulai().length === 1), mulai());
   harap('nama dan port tetapnya diteruskan', /-n iPad ke sini -nh -p /.test(mulai()[0]), mulai()[0]);
   harap('versi lama memakai jendelanya sendiri', / -nc .*-vs xvimagesink/.test(mulai()[0]) && !mulai()[0].includes('-vrtp'), mulai()[0]);
   harap('keluarannya sampai ke panel', await sampai(() => keluar.includes('connection request from iPad Uji')));
+  harap('nama yang bukan UTF-8 tetap menjadi teks yang sah', await sampai(() => keluar.includes('sesudahnya'))
+    && isUtf8(Buffer.concat(mentah)) && keluar.includes('iPad Rusak'));
 
   const pertama = pid();
   process.kill(pertama, 'SIGKILL');

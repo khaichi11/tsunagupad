@@ -1486,8 +1486,7 @@ static void handle_hello(Client *c, JsonObject *o)
     c->presentasi = g_strcmp0(mode, "presentasi") == 0;
     c->hp = g_strcmp0(mode, "hp") == 0;
     c->hanya_berkas = g_strcmp0(mode, "berkas") == 0;
-    const char *nama = json_object_get_string_member_with_default(o, "nama", "");
-    c->nama = g_utf8_make_valid(nama ? nama : "", MIN(strlen(nama ? nama : ""), 60));
+    c->nama = tsunagu_nama(json_object_get_string_member_with_default(o, "nama", NULL), "");
     if (json_object_has_member(o, "jam")) {
         c->beda_jam = g_get_real_time() / 1000 - jam_hp(o, "jam");
         c->punya_jam = TRUE;

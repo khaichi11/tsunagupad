@@ -208,10 +208,10 @@ async function waylandOutputs() {
 
 /* Keluaran program masuk ke catatan sistem supaya yang gagal bisa ditelusuri:
  * journalctl --user -t tsunagupad. Kode akses, kode QR, dan isi papan klip tidak
- * ikut, dan statistik yang datang tiap dua detik cukup sesekali. */
+ * ikut, statistik yang datang tiap dua detik cukup sesekali, dan coretan tidak dicatat. */
 let hitungStatistik = 0;
 function catat(baris) {
-    if (baris.startsWith('{"event":"stats"') && hitungStatistik++ % 30)
+    if (baris.startsWith('{"event":"gambar"') || baris.startsWith('{"event":"stats"') && hitungStatistik++ % 30)
         return;
     const isi = baris.replace(/"(qr|teks)":"(?:[^"\\]|\\.)*"/g, '"$1":"…"').replace(/#k=[^\s"&]+/g, '#k=…');
     GLib.log_structured('Tsunagu-Pad', GLib.LogLevelFlags.LEVEL_MESSAGE, {MESSAGE: isi, SYSLOG_IDENTIFIER: 'tsunagupad'});
@@ -236,22 +236,32 @@ class Daemon {
 
     _readNext() {
         this._stream.read_line_async(GLib.PRIORITY_DEFAULT, this._cancellable, (stream, res) => {
-            let line;
+            let line = null;
             try {
-                [line] = stream.read_line_finish_utf8(res);
-            } catch {
-                return; // dibatalkan karena stop()
+                /* Dibaca sebagai byte: satu baris yang bukan UTF-8 tidak boleh membuat panel
+                 * berhenti mendengarkan programnya. */
+                const [isi] = stream.read_line_finish(res);
+                line = isi && new TextDecoder().decode(isi);
+            } catch (e) {
+                if (this._cancellable.is_cancelled())
+                    return; // stop()
+                console.error(`Tsunagu-Pad: ${e.message}`);
             }
             if (line === null) {
                 this._proc.wait_async(null, () => {
                     catat(this._proc.get_if_exited() ? `berhenti dengan kode ${this._proc.get_exit_status()}`
                         : `mati oleh sinyal ${this._proc.get_term_sig()}`);
-                    this._onExit(this._proc.get_if_exited() && this._proc.get_exit_status() === 0);
+                    this._onExit(this._proc.get_if_exited() ? this._proc.get_exit_status() : null);
                 });
                 return;
             }
             catat(line);
-            this._onLine(line);
+            /* Satu baris yang gagal ditangani tidak boleh membuat panel tuli untuk seterusnya. */
+            try {
+                this._onLine(line);
+            } catch (e) {
+                console.error(`Tsunagu-Pad: ${line.slice(0, 80)}: ${e.message}\n${e.stack}`);
+            }
             this._readNext();
         });
     }
@@ -602,50 +612,89 @@ function fokusJendela(target) {
 
 /* Coretan dari HP (Mode Presentasi) yang digambar di atas semua jendela, termasuk
  * presentasi layar penuh. Tidak menerima klik, jadi mouse dan keyboard tetap ke
- * aplikasi di bawahnya. Koordinat sudah dalam piksel layar global dari program C. */
+ * aplikasi di bawahnya. Koordinat sudah dalam piksel layar global dari program C.
+ *
+ * Goresan yang sedang ditarik punya lapisan sendiri sebesar goresannya. Yang sudah jadi ada
+ * di satu lapisan seluas layar yang hanya digambar ulang saat goresannya bertambah atau
+ * dibatalkan; menggambar ulang seluruh layar di tiap titik membuat desktopnya tersendat. */
 class Coretan {
     constructor() {
         this._goresan = [];
-        this._area = new St.DrawingArea({reactive: false, x: 0, y: 0,
-            width: global.stage.width, height: global.stage.height});
-        this._area.connect('repaint', area => this._gambar(area));
-        Main.uiGroup.add_child(this._area);
+        this._jadi = this._lapisan(() => this._goresan.slice(0, -1));
+        this._baru = this._lapisan(() => this._goresan.slice(-1));
     }
 
-    _gambar(area) {
-        const cr = area.get_context();
-        cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setLineJoin(Cairo.LineJoin.ROUND);
-        for (const g of this._goresan) {
-            const [r, gr, b] = g.warna;
-            cr.setSourceRGBA(r, gr, b, 0.95);
-            cr.setLineWidth(g.tebal);
-            const [x0, y0] = g.titik[0];
-            cr.moveTo(x0, y0);
-            if (g.titik.length === 1)
-                cr.lineTo(x0 + 0.1, y0);
-            for (const [x, y] of g.titik.slice(1))
-                cr.lineTo(x, y);
-            cr.stroke();
+    _lapisan(isi) {
+        const area = new St.DrawingArea({reactive: false, visible: false});
+        area.connect('repaint', () => {
+            const cr = area.get_context();
+            cr.translate(-area.x, -area.y);
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            cr.setLineJoin(Cairo.LineJoin.ROUND);
+            for (const g of isi())
+                this._goreskan(cr, g);
+            cr.$dispose();
+        });
+        Main.uiGroup.add_child(area);
+        return area;
+    }
+
+    _goreskan(cr, g) {
+        const [r, gr, b] = g.warna;
+        cr.setSourceRGBA(r, gr, b, 0.95);
+        cr.setLineWidth(g.tebal);
+        const [x0, y0] = g.titik[0];
+        cr.moveTo(x0, y0);
+        if (g.titik.length === 1)
+            cr.lineTo(x0 + 0.1, y0);
+        for (const [x, y] of g.titik.slice(1))
+            cr.lineTo(x, y);
+        cr.stroke();
+    }
+
+    /* Bidang yang memuat goresannya, dengan kelonggaran supaya tidak diubah di tiap titik. */
+    _perluas(g, x, y) {
+        const [x1, y1, x2, y2] = g.bidang ?? [x, y, x, y], tepi = g.tebal + 2;
+        if (g.bidang && x - tepi >= x1 && y - tepi >= y1 && x + tepi <= x2 && y + tepi <= y2)
+            return;
+        const longgar = tepi + 120;
+        g.bidang = [
+            Math.max(0, Math.min(x1, Math.floor(x - longgar))), Math.max(0, Math.min(y1, Math.floor(y - longgar))),
+            Math.min(global.stage.width, Math.max(x2, Math.ceil(x + longgar))),
+            Math.min(global.stage.height, Math.max(y2, Math.ceil(y + longgar))),
+        ];
+    }
+
+    _tata() {
+        const g = this._goresan.at(-1);
+        this._baru.visible = !!g;
+        if (g) {
+            const [x1, y1, x2, y2] = g.bidang;
+            this._baru.set_position(x1, y1);
+            this._baru.set_size(Math.max(1, x2 - x1), Math.max(1, y2 - y1));
+            this._baru.queue_repaint();
         }
-        cr.$dispose();
     }
 
     terima(ev) {
-        Main.uiGroup.set_child_above_sibling(this._area, null);
-        this._area.set_size(global.stage.width, global.stage.height);
         const x = Number(ev.x), y = Number(ev.y);
         switch (ev.aksi) {
         case 'mulai': {
             const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(ev.warna ?? '') ?? [0, 'ff', '3b', '30'];
-            this._goresan.push({warna: [1, 2, 3].map(i => parseInt(m[i], 16) / 255),
-                tebal: Math.max(2, Math.min(30, Number(ev.tebal) || 6)), titik: [[x, y]]});
+            const g = {warna: [1, 2, 3].map(i => parseInt(m[i], 16) / 255),
+                tebal: Math.max(2, Math.min(30, Number(ev.tebal) || 6)), titik: [[x, y]]};
+            this._perluas(g, x, y);
+            this._goresan.push(g);
             break;
         }
         case 'titik':
-            if (this._goresan.length)
-                this._goresan[this._goresan.length - 1].titik.push([x, y]);
-            break;
+            if (this._goresan.length) {
+                const g = this._goresan.at(-1);
+                g.titik.push([x, y]);
+                this._perluas(g, x, y);
+                this._tata();
+            }
+            return;
         case 'undo':
             this._goresan.pop();
             break;
@@ -653,11 +702,17 @@ class Coretan {
             this._goresan = [];
             break;
         }
-        this._area.queue_repaint();
+        this._jadi.visible = this._goresan.length > 1;
+        this._jadi.set_size(global.stage.width, global.stage.height);
+        this._jadi.queue_repaint();
+        this._tata();
+        for (const area of [this._jadi, this._baru])
+            Main.uiGroup.set_child_above_sibling(area, null);
     }
 
     destroy() {
-        this._area.destroy();
+        this._jadi.destroy();
+        this._baru.destroy();
     }
 }
 
@@ -715,8 +770,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._daemon = null;
         this._daemonKind = null;
         this._starting = false;
+        this._mengulang = false;    /* yang lama sedang dihentikan untuk diganti */
         this._startedAt = 0;
         this._quickExits = 0;
+        this._bergantiPada = -Infinity;
         this._status = '';
         this._urls = [];
         this._jalur = [];
@@ -751,9 +808,9 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._buildMenu();
 
         this.connect('clicked', () => {
-            if (this._starting)
+            if (this._starting || this._mengulang)
                 return;
-            if (this._daemon)
+            if (this._daemon || this._restartId)
                 this._stopDaemon().catch(e => this._notify(e.message));
             else if (this._serviceActive)
                 this._stopService().catch(e => this._notify(e.message));
@@ -845,16 +902,19 @@ class TsunaguPadToggle extends QuickMenuToggle {
             this._dialog?.batalkan();
     }
 
-    /* Hotspot hanya dipantau selama menunya terbuka atau hotspotnya menyala. */
+    /* Hotspot hanya dipantau selama menunya terbuka atau hotspotnya menyala, dan jarang
+     * selama tidak ada yang melihatnya: tiap pemeriksaan menjalankan beberapa program. */
     _pantau() {
         if (this._pollId)
             return;
+        let ke = 0;
         this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 5, () => {
             if (!this._hotspotActive && !this.menu.isOpen) {
                 this._pollId = 0;
                 return GLib.SOURCE_REMOVE;
             }
-            this._refreshHotspot().catch(() => {});
+            if (this.menu.isOpen || ++ke % 6 === 0)
+                this._refreshHotspot().catch(() => {});
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -1027,7 +1087,10 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
         this._kualitasMenu = this._barisPilihan('Kualitas gambar');
         this._kualitasItem = new Map(KUALITAS.map(([id, nama, jelas]) =>
-            [id, this._pilihan(this._kualitasMenu, nama, jelas, () => this._setQuality(id))]));
+            [id, this._pilihan(this._kualitasMenu, nama, jelas, () => {
+                this._config.quality = id;
+                this._terapkan();
+            })]));
 
         /* Layar tambahan selalu dikirim utuh, jadi yang dipilih bukan kualitasnya
          * melainkan seberapa besar tulisannya. */
@@ -1149,10 +1212,19 @@ class TsunaguPadToggle extends QuickMenuToggle {
         });
     }
 
+    /* Menyala, atau sebentar lagi menyala lagi; oleh panel ini atau oleh service login. */
+    _berjalan() {
+        return !!(this._daemon || this._restartId || this._mengulang || this._serviceActive);
+    }
+
+    /* Pilihan baru langsung berlaku pada yang sedang berjalan. Yang dinyalakan service
+     * login diambil alih: program baru menghentikan yang lama sendiri. */
     _terapkan() {
         saveConfig(this._config);
-        if (this._daemonKind)
+        if (this._berjalan()) {
+            this._serviceActive = false;
             this._restart().catch(e => this._notify(e.message));
+        }
         this._sync();
     }
 
@@ -1193,9 +1265,9 @@ class TsunaguPadToggle extends QuickMenuToggle {
     async _nextAddress() {
         if (this._urls.length < 2)
             return;
-        const index = (this._qrIndex + 1) % this._urls.length;
-        const res = await run([findBinary() ?? 'tsunagupad', 'qr', this._urls[index]]);
-        if (this._destroyed || !res.ok)
+        const index = (this._qrIndex + 1) % this._urls.length, url = this._urls[index];
+        const res = await run([findBinary() ?? 'tsunagupad', 'qr', url]);
+        if (this._destroyed || !res.ok || this._urls[index] !== url)
             return;
         this._qrIndex = index;
         this._qrRows = JSON.parse(res.stdout).rows;
@@ -1226,8 +1298,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
             const perintah = findBinary()?.startsWith('/usr/') ? 'sudo tsunagupad-login-setup enable' : 'make login-setup';
             message += ` Jalankan ${perintah} lagi agar layar login juga memakai kode baru.`;
         }
-        if (this._daemon)
-            await this._restart();
+        this._terapkan();
         this._notify(message);
     }
 
@@ -1280,21 +1351,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._config.mode === mode)
             return;
         this._config.mode = mode;
-        saveConfig(this._config);
-        if (this._daemon)
-            this._restart().catch(e => this._notify(e.message));
-        this._sync();
-    }
-
-    _setQuality(id) {
-        this._config.quality = id;
-        saveConfig(this._config);
-        /* Panel mengambil alih service: program baru menghentikan yang lama sendiri. */
-        if (this._daemonKind === 'share' || this._serviceActive) {
-            this._serviceActive = false;
-            this._restart().catch(e => this._notify(e.message));
-        }
-        this._sync();
+        this._terapkan();
     }
 
     /* Sesudah `make login-setup`, berbagi layar dinyalakan service, bukan panel. */
@@ -1321,14 +1378,14 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (this._destroyed)
             return;
         const service = this._serviceActive && !this._daemon;
-        const running = !!this._daemon || service;
+        const running = this._berjalan();
         const mode = this._config.mode;
         const share = mode === 'share';
 
         this.checked = running;
-        if (this._starting)
+        if (this._starting || this._mengulang)
             this.subtitle = 'Menyiapkan…';
-        else if (service)
+        else if (service && !this._restartId)
             this.subtitle = 'Aktif · iPad';
         else if (running)
             this.subtitle = this._status;
@@ -1451,7 +1508,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
             const daemon = new Daemon(argv,
                 line => this._onLine(daemon, kind, line),
-                rapi => this._onExit(daemon, rapi));
+                kode => this._onExit(daemon, kode));
             this._daemon = daemon;
             this._daemonKind = kind;
             this._lastClient = null;
@@ -1505,12 +1562,17 @@ class TsunaguPadToggle extends QuickMenuToggle {
     }
 
     async _restart() {
-        await this._stopDaemon();
+        this._mengulang = true;
+        try {
+            await this._stopDaemon();
+        } finally {
+            this._mengulang = false;
+        }
         if (!this._destroyed)
             await this._start();
     }
 
-    _onExit(daemon, rapi) {
+    _onExit(daemon, kode) {
         if (this._destroyed)
             return;
         if (this._daemon !== daemon)
@@ -1523,17 +1585,23 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
         /* Berhenti rapi berarti sengaja dihentikan (dari GNOME, terminal, atau diganti
            proses lain). Berbagi layar yang langsung gagal berarti izinnya ditolak atau
-           setelannya salah; mengulangnya hanya memunculkan jendela izin lagi. */
-        const quick = GLib.get_monotonic_time() - this._startedAt < 10 * GLib.USEC_PER_SEC;
-        const ulang = !rapi && (kind === 'receive' || !quick);
+           setelannya salah; mengulangnya hanya memunculkan jendela izin lagi. Kode 3 bukan
+           kegagalan: monitornya berganti, dan programnya minta dinyalakan dengan ukuran baru. */
+        const layarBerganti = kind === 'share' && kode === 3;
+        const kini = GLib.get_monotonic_time();
+        if (layarBerganti)
+            this._bergantiPada = kini;
+        const quick = !layarBerganti && kini - this._startedAt < 10 * GLib.USEC_PER_SEC;
+        /* Sesudah monitor berganti GNOME kadang masih menata layarnya, jadi dicoba lagi. */
+        const ulang = kode !== 0 && (kind === 'receive' || !quick || kini - this._bergantiPada < 20 * GLib.USEC_PER_SEC);
         if (ulang && this._config.mode === kind) {
             this._quickExits = quick ? this._quickExits + 1 : 0;
             if (this._quickExits >= 3) {
                 this._quickExits = 0;
                 this._notify('Tsunagu-Pad berhenti berulang kali. Pastikan tidak ada yang lain yang memakai port 8765, lalu nyalakan lagi.');
             } else {
-                this._status = 'Terputus, menyalakan ulang…';
-                this._restartId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
+                this._status = layarBerganti ? 'Menyesuaikan layar…' : 'Terputus, menyalakan ulang…';
+                this._restartId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, layarBerganti ? 100 : 2000, () => {
                     this._restartId = 0;
                     if (!this._destroyed && !this._daemon && this._config.mode === kind)
                         this._start().catch(e => this._notify(e.message));
@@ -1653,7 +1721,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                     this._sumber.airplay = null;
                 break;
             case 'portal':
-                this._status = ev.state === 'waiting' ? 'Menunggu izin GNOME…' : 'Menyiapkan…';
+                this._status = ev.state === 'waiting' ? 'Menunggu izin GNOME…' : this._ringkasan('Menyiapkan…');
                 break;
             case 'stats':
                 /* Layar yang diam hampir tidak menghasilkan frame; itu bukan masalah. */
@@ -1662,11 +1730,11 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 break;
             case 'fokus':
                 fokusJendela(ev.target);
-                break;
+                return;
             case 'gambar':
                 this._coretan ??= new Coretan();
                 this._coretan.terima(ev);
-                break;
+                return;
             case 'error':
                 this._notify(ev.message);
                 break;
@@ -1881,6 +1949,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 this._hotspotQr.setRows(JSON.parse(qr.stdout).rows);
             } catch {
                 this._hotspotQr.setRows('');
+                this._hotspotQrText = text ? null : '';     /* dicoba lagi di pemeriksaan berikutnya */
             }
         }
         this._hotspotText = config ? `“${config.ssid}”\nSandi: ${config.password}`
@@ -1903,7 +1972,7 @@ class TsunaguPadToggle extends QuickMenuToggle {
 
     shutdown() {
         this._destroyed = true;
-        lanjutkan = !!this._daemon || !!this._restartId;
+        lanjutkan = !!(this._daemon || this._restartId || this._mengulang || this._starting);
         this._bersihkan();
         for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId, this._depanId,
             this._ulangTanyaId]) {
