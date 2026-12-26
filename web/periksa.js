@@ -44,7 +44,6 @@ const TsunaguPeriksa = (() => {
     if (teksDari(d, 0, 3) === 'ID3' || (akhir === 'mp3' && d[0] === 0xff && (d[1] & 0xe0) === 0xe0)) return ['suara', 'mp3'];
     if (teksDari(d, 0, 4) === 'OggS') return ['suara', 'ogg'];
     if (teksDari(d, 0, 4) === 'fLaC') return ['suara', 'flac'];
-    if (teksDari(d, 0, 1024).includes('%PDF-')) return ['pdf', 'pdf'];
     if (berawal(d, 0x50, 0x4b, 3, 4) || berawal(d, 0x50, 0x4b, 5, 6)) return ['arsip', 'zip'];
     if (teksDari(d, 0, 4) === 'Rar!') return ['arsip', 'rar'];
     if (berawal(d, 0x37, 0x7a, 0xbc, 0xaf)) return ['arsip', '7z'];
@@ -62,16 +61,20 @@ const TsunaguPeriksa = (() => {
     if (berawal(d, 0x4c, 0, 0, 0, 1, 0x14, 2, 0)) return ['program', 'pintasan'];
     if (teksDari(d, 0, 4) === 'ITSF') return ['program', 'windows'];
     if (berawal(d, 0xd0, 0xcf, 0x11, 0xe0)) return ['lain', 'ole'];
-    return sepertiTeks(d) ? ['teks', 'teks'] : ['lain', ''];
+    if (teksDari(d, 0, 1024).includes('%PDF-')) return ['pdf', 'pdf'];          // boleh didahului byte lain, jadi sesudah program
+    return sandiTeks(d) ? ['teks', 'teks'] : ['lain', ''];
   }
 
-  function sepertiTeks(d) {
-    if (d.includes(0)) return false;
+  /* Penyandian teksnya, atau '' bila bukan teks. Teks lama dari Windows bukan UTF-8. */
+  function sandiTeks(d) {
+    if (berawal(d, 0xff, 0xfe)) return 'utf-16le';
+    if (berawal(d, 0xfe, 0xff)) return 'utf-16be';
+    if (d.includes(0)) return '';
     try {
       new TextDecoder('utf-8', { fatal: true }).decode(d.subarray(0, Math.max(0, d.length - 4)));     // ujungnya bisa terpotong
-      return true;
+      return 'utf-8';
     } catch {
-      return false;
+      return d.some((x) => x < 9 || (x > 13 && x < 32 && x !== 27)) ? '' : 'windows-1252';
     }
   }
 
@@ -111,7 +114,7 @@ const TsunaguPeriksa = (() => {
     if (!ukuran) return { kelas: 'lain', jenis: 'kosong', tanda: PROGRAM.has(akhir) ? [{ kode: 'program', bahaya: true }] : [] };
     const d = await ambil(0, Math.min(ukuran, 4096));
     let [kelas, jenis] = kenali(d, akhir, ukuran), arsip = null;
-    const awal = new TextDecoder('latin1').decode(d).trimStart().toLowerCase();
+    const awal = new TextDecoder(sandiTeks(d) || 'latin1').decode(d).trimStart().toLowerCase();
 
     if (jenis === 'zip') {
       arsip = await bacaZip(ukuran, ambil).catch(() => null);
@@ -135,8 +138,9 @@ const TsunaguPeriksa = (() => {
     }
 
     if (kelas === 'teks') {
-      if (/^(<\?xml[^>]*>\s*)?(<!--[^]*?-->\s*)*<svg[\s>]/.test(awal)) jenis = 'svg';
-      else if (/^(<\?xml[^>]*>\s*)?(<!--[^]*?-->\s*)*<(!doctype html|html|head|body|script)[\s>]/.test(awal) || /^(x?html?|mht(ml)?|svg)$/.test(akhir)) jenis = 'html';
+      const pokok = awal.replace(/^(<\?xml[^>]*>\s*)?(<!--(?:(?!-->)[^])*-->\s*)*/, '');
+      if (/^<svg[\s>]/.test(pokok)) jenis = 'svg';
+      else if (/^<(!doctype html|html|head|body|script)[\s>]/.test(pokok) || /^(x?html?|mht(ml)?|svg)$/.test(akhir)) jenis = 'html';
       if (jenis !== 'teks') tanda.push({ kode: 'web' });
       if (awal.startsWith('[desktop entry]')) [kelas, jenis] = ['program', 'pintasan'];
     }
@@ -158,5 +162,5 @@ const TsunaguPeriksa = (() => {
     return { kelas, jenis, tanda, arsip };
   }
 
-  return { periksa };
+  return { periksa, sandiTeks };
 })();

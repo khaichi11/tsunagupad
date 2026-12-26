@@ -178,6 +178,16 @@ static void kirim(JsonObject *o)
 static char *pemindai;
 #endif
 
+/* Pemindaian berjalan sekali untuk banyak berkas; yang datang sesudahnya menunggu giliran. */
+static gboolean belum_dipindai(const Tahanan *b)
+{
+#ifndef G_OS_WIN32
+    if (pemindai && !*b->pindai)
+        return TRUE;
+#endif
+    return g_str_equal(b->pindai, "jalan");
+}
+
 static void kirim_daftar(void)
 {
     if (!halaman)
@@ -191,7 +201,7 @@ static void kirim_daftar(void)
         json_object_set_string_member(o, "dari", b->dari);
         json_object_set_int_member(o, "ukuran", (gint64) b->ukuran);
         json_object_set_int_member(o, "waktu", b->waktu);
-        json_object_set_string_member(o, "pindai", b->pindai);
+        json_object_set_string_member(o, "pindai", belum_dipindai(b) ? "jalan" : b->pindai);
         json_object_set_boolean_member(o, "sibuk", b->sibuk);
         json_array_add_object_element(a, o);
     }
@@ -220,6 +230,7 @@ static void kabar_berkas(const char *keadaan, const char *nama, const char *dari
 
 #ifndef G_OS_WIN32
 static GCancellable *pemindaian;
+static gboolean ada_yang_pergi;             /* berkas dibuang selagi dipindai */
 
 static void pindai_lanjut(void);
 
@@ -244,6 +255,7 @@ static void pindai_selesai(GObject *sumber, GAsyncResult *hasil, gpointer data)
         return;
     }
     char **baris = g_strsplit(teks ? teks : "", "\n", -1);
+    int kena = 0;
     for (int i = 0; baris[i]; i++) {
         char *titik = g_strrstr(baris[i], ": ");
         if (!titik || !g_str_has_suffix(baris[i], " FOUND"))
@@ -252,6 +264,7 @@ static void pindai_selesai(GObject *sumber, GAsyncResult *hasil, gpointer data)
         char *id = g_path_get_basename(baris[i]);
         Tahanan *b = cari(id);
         titik[strlen(titik + 2) + 2 - 6] = '\0';
+        kena++;
         if (b) {
             char *virus = g_strdup_printf("virus %s", titik + 2);
             pindai_catat(b, virus);
@@ -261,13 +274,16 @@ static void pindai_selesai(GObject *sumber, GAsyncResult *hasil, gpointer data)
     }
     g_strfreev(baris);
     g_free(teks);
+    /* Berkas yang hilang di tengah jalan membuat pemindainya melapor galat; sisanya diulang. */
+    const char *putusan = kode == 0 || (kode == 1 && kena) ? "bersih" : ada_yang_pergi ? "" : "gagal";
+    ada_yang_pergi = FALSE;
     for (guint i = 0; i < tahanan->len; i++) {
         Tahanan *b = tahanan->pdata[i];
         if (g_str_equal(b->pindai, "jalan"))
-            pindai_catat(b, kode == 0 || kode == 1 ? "bersih" : "gagal");
+            pindai_catat(b, putusan);
     }
-    kirim_daftar();
     pindai_lanjut();
+    kirim_daftar();
 }
 
 static void ikut_mati(gpointer data)
@@ -317,7 +333,7 @@ static void pindai_lanjut(void)
             g_object_unref(p);
         } else {
             for (guint i = 0; i < tahanan->len; i++)
-                if (g_str_equal(((Tahanan *) tahanan->pdata[i])->pindai, "jalan"))
+                if (belum_dipindai(tahanan->pdata[i]))
                     pindai_catat(tahanan->pdata[i], "gagal");
         }
     }
@@ -378,8 +394,14 @@ static void tugas_selesai(GObject *sumber, GAsyncResult *hasil, gpointer data)
     if (b) {
         char *dari = g_strdup(b->dari), *isi = letak(b->id, "");
         b->sibuk = FALSE;
-        if (!e || !g_file_test(isi, G_FILE_TEST_EXISTS))
+        if (!e || !g_file_test(isi, G_FILE_TEST_EXISTS)) {
+#ifndef G_OS_WIN32
+            ada_yang_pergi |= g_str_equal(b->pindai, "jalan");
+#endif
             g_ptr_array_remove(tahanan, b);
+        } else {
+            pindai_lanjut();
+        }
         /* Yang gagal juga dikabarkan: berkasnya mungkin sudah tidak ada, mis. dihapus antivirus,
          * jadi hitungan di panel ikut turun. Sebabnya ditulis di jendelanya bila masih terbuka. */
         kabar_berkas(!e ? (t->simpan ? "disimpan" : "dibuang") : halaman ? "menunggu" : "gagal", t->nama, dari, path,
@@ -405,7 +427,7 @@ static void tugas(const char *id, gboolean simpan)
 {
     Tahanan *b = cari(id);
     /* Yang sudah ketahuan bervirus hanya bisa dibuang, apa pun yang diminta halamannya. */
-    if (!b || b->sibuk || (simpan && (g_str_has_prefix(b->pindai, "virus") || g_str_equal(b->pindai, "jalan"))))
+    if (!b || b->sibuk || (simpan && (g_str_has_prefix(b->pindai, "virus") || belum_dipindai(b))))
         return;
     b->sibuk = TRUE;
     Tugas *t = g_new0(Tugas, 1);

@@ -64,6 +64,12 @@ const contoh = {
   'surat.docx': zip({ '[Content_Types].xml': '<x/>', 'word/document.xml': '<x/>', 'word/vbaProject.bin': 'x' }),
   'kunci.zip': zip({ 'rahasia.txt': 'x' }, true),
   'kosong.txt': Buffer.alloc(0),
+  /* Pernah menggantung pemeriksanya: tiap komentar melipatduakan waktunya. */
+  'komentar.txt': Buffer.from('<!---->'.repeat(585) + 'x'),
+  'menyamar.pdf': Buffer.concat([Buffer.from('MZ\0\0%PDF-1.4'), randomBytes(500)]),
+  'notepad.txt': Buffer.from('\ufeffHalo dari Notepad é', 'utf16le'),
+  'lama.csv': Buffer.from('nama;kota\r\nAndré;Málaga\r\n', 'latin1'),
+  'lenyap.txt': Buffer.from('dihapus sebelum sempat diperiksa'),
 };
 /* Lebih besar dari satu potongan, supaya pemutarnya harus meminta bagian berikutnya. */
 const gst = linux && spawnSync('gst-launch-1.0', ['-q', 'videotestsrc', 'num-buffers=240', 'pattern=snow', '!', 'video/x-raw,width=640,height=360,framerate=30/1', '!',
@@ -76,7 +82,9 @@ if (linux) {
   fs.mkdirSync(alat);
   fs.writeFileSync(path.join(alat, 'clamscan'), `#!/bin/sh
 sleep 0.3; ada=0
-for f in "$@"; do case "$f" in --*) ;; *) if grep -q EICAR-TIRUAN "$f"; then echo "$f: Win.Test.EICAR_HDB-1 FOUND"; ada=1; fi;; esac; done
+while [ -e "${alat}/tahan" ]; do sleep 0.05; done
+for f in "$@"; do case "$f" in --*) ;; *) if [ ! -e "$f" ]; then [ $ada = 1 ] || ada=2; elif grep -q RUSAK-TIRUAN "$f"; then exit 1
+  elif grep -q EICAR-TIRUAN "$f"; then echo "$f: Win.Test.EICAR_HDB-1 FOUND"; ada=1; fi;; esac; done
 exit $ada
 `, { mode: 0o755 });
 }
@@ -119,6 +127,7 @@ try {
     && ada.every((n) => (fs.statSync(path.join(karantina, n)).mode & 0o777) === 0o600));
 
   /* ---------- jendela ---------- */
+  fs.unlinkSync(path.join(karantina, ada.find((n) => !n.includes('.') && fs.readFileSync(path.join(karantina, n)).equals(contoh['lenyap.txt']))));
   d.panel('Tinjau');
   h = await halamanTerbuka(portJendela, '/tinjau.html');
   harap('jendelanya terbuka', Boolean(h));
@@ -153,10 +162,15 @@ try {
   /* ---------- tanda bahaya ---------- */
   for (const [nama, harapan] of [['faktur.pdf.exe', 'program,windows,samar,1'], ['liburan.jpg', 'program,windows,samar,1'], ['foto_gpj.exe', 'program,windows,program,1'],
     ['arsip.zip', 'arsip,zip,arsip-program,1'], ['surat.docx', 'dokumen,docx,makro,1'], ['halaman.html', 'teks,html,web,0'], ['gambar.svg', 'teks,svg,web,0'],
-    ['polos.zip', 'arsip,zip,,0'], ['foto.png', 'gambar,png,,0'], ['laporan.pdf', 'pdf,pdf,,0'], ['kosong.txt', 'lain,kosong,,0']]) {
+    ['polos.zip', 'arsip,zip,,0'], ['foto.png', 'gambar,png,,0'], ['laporan.pdf', 'pdf,pdf,,0'], ['kosong.txt', 'lain,kosong,,0'],
+    ['komentar.txt', 'teks,teks,,0'], ['menyamar.pdf', 'program,windows,samar,1'], ['notepad.txt', 'teks,teks,,0'], ['lama.csv', 'teks,teks,,0'], ['lenyap.txt', 'lain,,gagal,1']]) {
     const t = await tanda(nama);
     harap(`tanda ${nama}`, t.slice(0, 4).join() === harapan && /anyway|Tetap/.test(t[4]) === harapan.endsWith('1'), t);
   }
+  await pilih('notepad.txt');
+  harap('teks UTF-16 terbaca', await h.sampai(`document.querySelector('#pratinjau pre')?.textContent === 'Halo dari Notepad é'`), await h.nilai('$("pratinjau").innerText'));
+  await pilih('lama.csv');
+  harap('teks lama dari Windows terbaca', await h.sampai(`document.querySelector('#pratinjau pre')?.textContent.includes('André;Málaga')`), await h.nilai('$("pratinjau").innerText'));
   harap('arsip bersandi dikenali', (await tanda('kunci.zip'))[2] === 'arsip-sandi', await tanda('kunci.zip'));
 
   /* ---------- terkurung ---------- */
@@ -208,7 +222,7 @@ try {
   const hilang = await kejadian('menunggu', 'kosong.txt');
   harap('berkas yang hilang tidak lagi dihitung menunggu', hilang?.jumlah === String(sisaSebelum - 1) && await h.sampai(`berkas.length === ${sisaSebelum - 1}`), hilang);
   await klik('simpan-semua');
-  const sisa = ['foto_gpj.exe', 'arsip.zip', 'surat.docx'];
+  const sisa = ['foto_gpj.exe', 'arsip.zip', 'surat.docx', 'menyamar.pdf', 'lenyap.txt'];
   harap('simpan semua melewatkan yang berbahaya', await h.sampai(`berkas.map((b) => b.nama).sort().join() === '${[...sisa].sort().join()}'`), await h.nilai('berkas.map((b) => b.nama)'));
   harap('tidak ada galat di halaman', h.catatan.filter((x) => !/Refused|violates|ERR_|Failed to load/.test(x)).length === 0, h.catatan);
   await h.tutup();
@@ -226,7 +240,8 @@ try {
   /* ---------- menyala ulang, dengan pemindai virus ---------- */
   harap('berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
   hp = await nyala(linux ? { PATH: `${alat}:${process.env.PATH}` } : {});
-  harap('yang belum ditinjau tidak hilang', (await d.sampai((k) => k.event === 'berkas' && k.state === 'menunggu'))?.jumlah === '3', d.kejadian.slice(-2));
+  /* lenyap.txt tinggal catatannya, jadi tidak ikut dihitung lagi. */
+  harap('yang belum ditinjau tidak hilang', (await d.sampai((k) => k.event === 'berkas' && k.state === 'menunggu'))?.jumlah === String(sisa.length - 1), d.kejadian.slice(-2));
   if (linux) {
     const { k: virus } = await kirim('gratis.txt', Buffer.from('EICAR-TIRUAN'));
     d.panel('Tinjau');
@@ -238,7 +253,7 @@ try {
     await h.nilai(`kirim({ t: 'simpan', id: pilihan.id }); true`);
     await tunggu(500);
     harap('juga bila halamannya memaksa', virus && !d.kejadian.some((k) => k.state === 'disimpan'));
-    harap('yang lain dinyatakan bersih', await h.sampai(`berkas.filter((b) => b.pindai === 'bersih').length === 3`), await h.nilai('berkas.map((b) => [b.nama, b.pindai])'));
+    harap('yang lain dinyatakan bersih', await h.sampai(`berkas.filter((b) => b.pindai === 'bersih').length === ${sisa.length - 1}`), await h.nilai('berkas.map((b) => [b.nama, b.pindai])'));
     await klik('buang-semua');
     await klik('buang-semua');
     harap('semua bisa dibuang sekaligus', await h.sampai(`berkas.length === 0 && !$('habis').hidden`) && isiKarantina().length === 0, isiKarantina());
@@ -249,6 +264,24 @@ try {
     d.panel('Tinjau');
     h = await halamanTerbuka(portJendela, '/tinjau.html');
     harap('jendelanya bisa dibuka lagi', await h?.sampai(`berkas.length === 1 && berkas[0].nama === 'lagi.txt'`));
+
+    /* Pemindaian berjalan sekali untuk banyak berkas; yang datang di tengahnya menunggu giliran. */
+    await h.sampai(`berkas[0]?.pindai === 'bersih'`);
+    const hasilPindai = (nama) => h.nilai(`berkas.find((b) => b.nama === '${nama}')?.pindai`);
+    fs.writeFileSync(path.join(alat, 'tahan'), '');
+    await kirim('satu.txt', Buffer.from('satu'));
+    await kirim('dua.txt', Buffer.from('dua'));
+    await h.sampai(`berkas.length === 3 && berkas.every((b) => b.hasil)`);
+    harap('yang menunggu giliran dipindai tidak disebut tanpa ClamAV', await hasilPindai('dua.txt') === 'jalan', await hasilPindai('dua.txt'));
+    await h.nilai(`kirim({ t: 'simpan', id: berkas.find((b) => b.nama === 'dua.txt').id }); true`);
+    await tunggu(300);
+    harap('dan belum bisa disimpan', !d.kejadian.some((k) => k.state === 'disimpan'));
+    await h.nilai(`kirim({ t: 'buang', id: berkas.find((b) => b.nama === 'satu.txt').id }); true`);
+    await kejadian('dibuang', 'satu.txt');
+    fs.unlinkSync(path.join(alat, 'tahan'));
+    harap('membuang satu berkas tidak menggagalkan pemindaian yang lain', await h.sampai(`berkas.find((b) => b.nama === 'dua.txt').pindai === 'bersih'`, 5000), await hasilPindai('dua.txt'));
+    await kirim('aneh.txt', Buffer.from('RUSAK-TIRUAN'));
+    harap('hasil pemindai yang tidak jelas tidak disebut bersih', await h.sampai(`berkas.find((b) => b.nama === 'aneh.txt')?.pindai === 'gagal'`, 5000), await hasilPindai('aneh.txt'));
   }
 
   /* ---------- pengirim tanpa aplikasi ---------- */

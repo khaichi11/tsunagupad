@@ -34,6 +34,7 @@ const KATA = ID ? {
     'pdf-skrip': () => 'PDF ini membawa skrip. Buka dengan browser, bukan aplikasi lain.',
     web: () => 'Ini halaman web; di sini hanya tampil sebagai teks. Bila dibuka, ia bisa meniru halaman login.',
     beda: (x) => `Isinya tidak seperti berkas .${x} pada umumnya.`,
+    gagal: () => 'Isinya tidak bisa diperiksa. Simpan hanya bila Anda mengenal berkas ini.',
   },
 } : {
   judul: 'Review files',
@@ -60,6 +61,7 @@ const KATA = ID ? {
     'pdf-skrip': () => 'This PDF carries a script. Open it with a browser, not another app.',
     web: () => 'This is a web page, shown here as text only. If opened, it could imitate a login page.',
     beda: (x) => `Its contents don’t look like a usual .${x} file.`,
+    gagal: () => 'Its contents could not be checked. Save it only if you know this file.',
   },
 };
 document.documentElement.lang = ID ? 'id' : 'en';
@@ -158,7 +160,8 @@ async function periksaSemua() {
     try {
       b.hasil = await TsunaguPeriksa.periksa(b.nama, b.ukuran, (awal, n) => ambil(b, awal, n));
     } catch {
-      b.hasil = { kelas: 'lain', jenis: '', tanda: [] };
+      if (ws?.readyState !== WebSocket.OPEN) break;         // diperiksa lagi sesudah tersambung
+      b.hasil = { kelas: 'lain', jenis: '', tanda: [{ kode: 'gagal', bahaya: true }] };
     }
     gambar();
   }
@@ -297,7 +300,7 @@ async function tampilkan(b) {
       const isi = await ambil(b, 0, Math.min(b.ukuran, TEKS_MAKS));
       if (!masih()) return;
       const sisa = b.ukuran - isi.length;
-      bersihkan(elemen('pre', { textContent: new TextDecoder().decode(isi) + (sisa > 0 ? KATA.sebagian(ukuran(sisa)) : '') }));
+      bersihkan(elemen('pre', { textContent: new TextDecoder(TsunaguPeriksa.sandiTeks(isi.subarray(0, 4096)) || 'utf-8').decode(isi) + (sisa > 0 ? KATA.sebagian(ukuran(sisa)) : '') }));
     } else if (kelas === 'arsip' && arsip?.isi.length) {
       const program = new Set((b.hasil.tanda.find((t) => t.kode === 'arsip-program')?.isi ?? '').split(', '));
       bersihkan(elemen('ol', {}, ...arsip.isi.slice(0, 1000).map((x) => elemen('li', { className: program.has(x.nama) ? 'bahaya' : '' },
