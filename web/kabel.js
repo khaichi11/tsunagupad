@@ -50,7 +50,7 @@ class TsunaguKabel {
     const d = new DataView(buf);
     const id = d.getUint32(0, true);
     if (id === 0) {
-      this.antre = this.antre.then(() => this.bentukKursor(d, buf));
+      this.antre = this.antre.then(() => this.bentukKursor(d, buf)).catch((err) => console.error(err));
       return;
     }
     const w = d.getUint16(4, true), h = d.getUint16(6, true), n = d.getUint16(8, true);

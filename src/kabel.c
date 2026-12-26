@@ -74,6 +74,7 @@ struct _Kabel {
 
     /* hanya dipakai utas kerja */
     guint8 *lama;               /* isi layar yang sudah ada di penerima */
+    gboolean ada;               /* lama sudah pernah diisi */
     int kolom, baris;
     guint8 *kotor, *kasar;      /* per ubin: berubah sekarang / terkirim bermutu rendah */
     gint64 *berubah;            /* per ubin: terakhir berubah */
@@ -93,6 +94,12 @@ struct _Kabel {
 
 /* ---------- penyandi JPEG ---------- */
 
+static GstBusSyncReply buang_pesan(GstBus *bus, GstMessage *pesan, gpointer data)
+{
+    gst_message_unref(pesan);
+    return GST_BUS_DROP;
+}
+
 static gboolean penyandi_buka(Penyandi *p, GError **error)
 {
     /* Dua tahap: penyandi menerima potongan BGRx dengan ukuran yang boleh
@@ -109,6 +116,11 @@ static gboolean penyandi_buka(Penyandi *p, GError **error)
     p->enc = gst_bin_get_by_name(GST_BIN(p->pipa), "e");
     p->sink = gst_bin_get_by_name(GST_BIN(p->pipa), "o");
     p->mutu = -1;
+    /* videoconvert mengabari tiap kali ukuran potongannya berganti. Tidak ada yang membacanya di
+     * sini, dan tanpa ini kabarnya menumpuk selama kabelnya terpasang. */
+    GstBus *bus = gst_element_get_bus(p->pipa);
+    gst_bus_set_sync_handler(bus, buang_pesan, NULL, NULL);
+    gst_object_unref(bus);
     gst_element_set_state(p->pipa, GST_STATE_PLAYING);
     return TRUE;
 }
@@ -123,11 +135,14 @@ static void penyandi_tutup(Penyandi *p)
     gst_clear_object(&p->enc);
     gst_clear_object(&p->sink);
     gst_clear_object(&p->pipa);
+    *p = (Penyandi) { 0 };
 }
 
 static gboolean penyandi_kirim(Penyandi *p, const guint8 *data, int stride, const Kotak *q,
                                gboolean tajam, int mutu)
 {
+    if (!p->pipa)
+        return FALSE;
     if (p->mutu < 0 || p->tajam != tajam) {
         GstCaps *c = gst_caps_from_string(tajam ? "video/x-raw,format=Y444,colorimetry=1:4:0:0"
                                                 : "video/x-raw,format=I420,colorimetry=1:4:0:0");
@@ -195,6 +210,47 @@ gboolean kabel_x11_bisa(void)
     return ok;
 }
 
+static void x11_gambar_lepas(Kabel *k)
+{
+    if (k->pakai_shm)
+        XShmDetach(k->dpy, &k->shm);
+    if (k->img) {
+        if (k->pakai_shm)
+            k->img->data = NULL;
+        XDestroyImage(k->img);
+    }
+    if (k->pakai_shm)
+        shmdt(k->shm.shmaddr);
+    k->img = NULL;
+    k->pakai_shm = FALSE;
+}
+
+/* Gambar layar lewat memori bersama. Server X yang tidak berbagi memori dengan program ini
+ * (layar jarak jauh, wadah) baru ketahuan saat dipakai, jadi langsung dicoba. */
+static gboolean x11_shm(Kabel *k)
+{
+    int s = DefaultScreen(k->dpy);
+    if (!XShmQueryExtension(k->dpy))
+        return FALSE;
+    k->img = XShmCreateImage(k->dpy, DefaultVisual(k->dpy, s), 24, ZPixmap, NULL, &k->shm, k->w, k->h);
+    if (!k->img)
+        return FALSE;
+    k->shm.shmid = shmget(IPC_PRIVATE, (gsize) k->img->bytes_per_line * k->img->height, IPC_CREAT | 0600);
+    if (k->shm.shmid < 0)
+        return FALSE;
+    k->shm.shmaddr = shmat(k->shm.shmid, NULL, 0);
+    k->shm.readOnly = False;
+    k->pakai_shm = k->shm.shmaddr != (char *) -1;
+    gboolean ok = FALSE;
+    if (k->pakai_shm) {
+        k->img->data = k->shm.shmaddr;
+        ok = XShmAttach(k->dpy, &k->shm);
+        XSync(k->dpy, False);
+    }
+    shmctl(k->shm.shmid, IPC_RMID, NULL);       /* hilang sendiri saat dilepas */
+    return ok && XShmGetImage(k->dpy, RootWindow(k->dpy, s), k->img, k->ax, k->ay, AllPlanes);
+}
+
 static gboolean x11_buka(Kabel *k, GError **error)
 {
     k->dpy = XOpenDisplay(NULL);
@@ -202,27 +258,8 @@ static gboolean x11_buka(Kabel *k, GError **error)
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Layar X11 tidak bisa ditangkap langsung");
         return FALSE;
     }
-    int s = DefaultScreen(k->dpy);
-    if (XShmQueryExtension(k->dpy)) {
-        k->img = XShmCreateImage(k->dpy, DefaultVisual(k->dpy, s), 24, ZPixmap, NULL, &k->shm, k->w, k->h);
-        if (k->img) {
-            k->shm.shmid = shmget(IPC_PRIVATE, (gsize) k->img->bytes_per_line * k->img->height, IPC_CREAT | 0600);
-            k->shm.shmaddr = k->shm.shmid >= 0 ? shmat(k->shm.shmid, NULL, 0) : (char *) -1;
-            if (k->shm.shmaddr != (char *) -1) {
-                k->img->data = k->shm.shmaddr;
-                k->shm.readOnly = False;
-                k->pakai_shm = XShmAttach(k->dpy, &k->shm);
-                XSync(k->dpy, False);
-            }
-            if (k->shm.shmid >= 0)
-                shmctl(k->shm.shmid, IPC_RMID, NULL);   /* hilang sendiri saat dilepas */
-            if (!k->pakai_shm) {
-                k->img->data = NULL;
-                XDestroyImage(k->img);
-                k->img = NULL;
-            }
-        }
-    }
+    if (!x11_shm(k))
+        x11_gambar_lepas(k);
     int err;
     if (XFixesQueryExtension(k->dpy, &k->xfixes_ev, &err)) {
         XFixesSelectCursorInput(k->dpy, DefaultRootWindow(k->dpy), XFixesDisplayCursorNotifyMask);
@@ -235,16 +272,7 @@ static void x11_tutup(Kabel *k)
 {
     if (!k->dpy)
         return;
-    if (k->pakai_shm)
-        XShmDetach(k->dpy, &k->shm);
-    if (k->img) {
-        if (k->pakai_shm)
-            k->img->data = NULL;
-        XDestroyImage(k->img);
-        k->img = NULL;
-    }
-    if (k->pakai_shm)
-        shmdt(k->shm.shmaddr);
+    x11_gambar_lepas(k);
     XCloseDisplay(k->dpy);
     k->dpy = NULL;
 }
@@ -479,7 +507,20 @@ static void sandikan(Kabel *k, GByteArray *isi, Kotak *q, int n, gboolean tajam,
                 gst_buffer_unmap(gst_sample_get_buffer(s), &map);
                 (*jadi)++;
             } else {
+                /* Hasil yang terlambat tidak boleh terpakai untuk potongan berikutnya: penyandinya
+                 * dibuka lagi dari awal, dan ubinnya dikirim ulang sesudah layarnya diam. */
                 g_printerr("kabel: potongan %dx%d gagal disandikan\n", q[i + j].w, q[i + j].h);
+                penyandi_tutup(&k->enc[j]);
+                penyandi_buka(&k->enc[j], NULL);
+                gint64 kini = g_get_monotonic_time();
+                for (int u = 0; u < k->kolom * k->baris; u++) {
+                    int x = u % k->kolom * UBIN, y = u / k->kolom * UBIN;
+                    if (x + UBIN > q[i + j].x && x < q[i + j].x + q[i + j].w &&
+                        y + UBIN > q[i + j].y && y < q[i + j].y + q[i + j].h) {
+                        k->kasar[u] = 1;
+                        k->berubah[u] = kini;
+                    }
+                }
             }
             if (s)
                 gst_sample_unref(s);
@@ -554,6 +595,13 @@ static gboolean ada_kasar(Kabel *k)
     return memchr(k->kasar, 1, k->kolom * k->baris) != NULL;
 }
 
+static void minta_semua(Kabel *k)
+{
+    g_mutex_lock(&k->kunci);
+    k->semua = TRUE;
+    g_mutex_unlock(&k->kunci);
+}
+
 static gpointer kabel_utas(gpointer data)
 {
     Kabel *k = data;
@@ -591,16 +639,21 @@ static gpointer kabel_utas(gpointer data)
             kini = g_get_monotonic_time();
             GstVideoInfo vi;
             GstVideoFrame f;
+            gboolean baru = FALSE;
             if (s && gst_video_info_from_caps(&vi, gst_sample_get_caps(s)) &&
                 gst_video_frame_map(&f, &vi, gst_sample_get_buffer(s), GST_MAP_READ)) {
-                if (GST_VIDEO_FRAME_WIDTH(&f) == k->w && GST_VIDEO_FRAME_HEIGHT(&f) == k->h)
+                baru = GST_VIDEO_FRAME_WIDTH(&f) == k->w && GST_VIDEO_FRAME_HEIGHT(&f) == k->h;
+                if (baru)
                     n = bandingkan(k, GST_VIDEO_FRAME_PLANE_DATA(&f, 0),
                                    GST_VIDEO_FRAME_PLANE_STRIDE(&f, 0), semua, kini);
                 gst_video_frame_unmap(&f);
-            } else if (semua) {
-                g_mutex_lock(&k->kunci);        /* belum ada gambar: coba lagi nanti */
-                k->semua = TRUE;
-                g_mutex_unlock(&k->kunci);
+            }
+            k->ada |= baru;
+            if (semua && !baru && k->ada) {     /* layarnya diam: kirim ulang gambar terakhir */
+                n = k->kolom * k->baris;
+                memset(k->kotor, 1, n);
+            } else if (semua && !baru) {
+                minta_semua(k);                 /* belum ada gambar: coba lagi nanti */
                 if (!s)
                     g_usleep(5000);
             }
@@ -612,6 +665,8 @@ static gpointer kabel_utas(gpointer data)
             int stride = 0;
             const guint8 *px = x11_ambil(k, &stride);
             if (!px) {
+                if (semua)
+                    minta_semua(k);
                 g_usleep(50 * 1000);
                 continue;
             }

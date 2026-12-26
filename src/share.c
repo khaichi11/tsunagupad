@@ -2,6 +2,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include <string.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include <gst/base/gstbasesrc.h>
 
@@ -1433,6 +1436,9 @@ void share_stop(App *app)
     gst_clear_object(&app->pay);
     gst_clear_object(&app->webrtc);
     gst_clear_object(&app->pipeline);
+#ifdef __GLIBC__
+    malloc_trim(0);     /* tiap thread video meninggalkan memori bebas yang tidak dikembalikan sendiri */
+#endif
     tsunagu_event("stream", "state", "stopped", NULL);
 }
 
