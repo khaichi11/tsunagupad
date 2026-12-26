@@ -68,6 +68,14 @@ if (-not $conn) {
 }
 
 $tm = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]
+# Tanpa sambungan apa pun, hotspot yang masih menyala tetap harus terlihat dan bisa dimatikan.
+$menyala = $false
+if (-not $conn -and $Action -in 'status', 'off') {
+    $conn = $info::GetConnectionProfiles() | Where-Object {
+        try { "$($tm::CreateFromConnectionProfile($_).TetheringOperationalState)" -eq 'On' } catch { $false }
+    } | Select-Object -First 1
+    $menyala = [bool] $conn
+}
 if (-not $conn) {
     if ($Action -eq 'capability') { Out-Result @{ capability = 'unknown' }; exit 0 }
     if ($Action -eq 'status') {
@@ -79,7 +87,7 @@ if (-not $conn) {
 }
 
 $cap = $tm::GetTetheringCapabilityFromConnectionProfile($conn)
-$supported = $cap -eq [Windows.Networking.NetworkOperators.TetheringCapability]::Enabled
+$supported = $menyala -or $cap -eq [Windows.Networking.NetworkOperators.TetheringCapability]::Enabled
 if ($Action -eq 'capability') {
     Out-Result @{ capability = $(if ($supported) { 'yes' } else { 'no' }); detail = "$cap" }
     exit 0

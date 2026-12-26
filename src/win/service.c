@@ -480,19 +480,35 @@ static char *handle_command(const char *line)
     return g_strdup("error perintah tidak dikenal");
 }
 
+/* Kapan mulai menunggu klien di pipa (GetTickCount64), 0 bila tidak sedang menunggu. */
+static volatile LONG64 menunggu_klien;
+
 static void layani(HANDLE pipe)
 {
     char buf[1025];
     DWORD got = 0;
-    if (!ReadFile(pipe, buf, sizeof buf - 1, &got, NULL) || !got)
+    InterlockedExchange64(&menunggu_klien, (LONG64) GetTickCount64());
+    BOOL ada = ReadFile(pipe, buf, sizeof buf - 1, &got, NULL);
+    InterlockedExchange64(&menunggu_klien, 0);
+    if (!ada || !got)
         return;
     buf[got] = '\0';
     g_strchomp(buf);
     char *reply = g_utf8_validate(buf, -1, NULL) ? handle_command(buf) : g_strdup("error teks");
     DWORD written;
+    InterlockedExchange64(&menunggu_klien, (LONG64) GetTickCount64());
     WriteFile(pipe, reply, (DWORD) strlen(reply), &written, NULL);
     FlushFileBuffers(pipe);
+    InterlockedExchange64(&menunggu_klien, 0);
     g_free(reply);
+}
+
+/* Klien yang diam tidak boleh menahan pipanya: panel lalu mengira layanannya mati. */
+static void lepas_klien_diam(HANDLE benang)
+{
+    LONG64 sejak = InterlockedCompareExchange64(&menunggu_klien, 0, 0);
+    if (benang && sejak && GetTickCount64() - (ULONGLONG) sejak > 3000)
+        CancelSynchronousIo(benang);
 }
 
 static DWORD WINAPI pipe_thread(LPVOID unused)
@@ -567,6 +583,7 @@ static void WINAPI service_main(DWORD argc, LPWSTR *argv)
 
     for (;;) {
         reconcile();
+        lepas_klien_diam(pipe);
         HANDLE waits[3] = { stop_event, wake_event, child ? child : wake_event };
         DWORD r = WaitForMultipleObjects(child ? 3 : 2, waits, FALSE, 1000);
         if (r == WAIT_OBJECT_0)

@@ -505,6 +505,13 @@ jobs:
           if (-not $jalan -or (Keadaan).share -ne 'running') { throw "berbagi layar tidak dijalankan layanan" }
           # Sakelarnya ditanya berkali-kali berturut-turut: pipanya tidak boleh sempat hilang.
           for ($i = 0; $i -lt 40; $i++) { if ((Keadaan).running -ne 'yes') { throw "layanan tidak menjawab pada tanya ke-$i" } }
+          # Klien yang tersambung lalu diam dilepas sendiri; yang berikutnya tetap dijawab.
+          $diam = [IO.Pipes.NamedPipeClientStream]::new('.', 'tsunagupad-service', [IO.Pipes.PipeDirection]::InOut)
+          $diam.Connect(5000)
+          $lama = Measure-Command { $jawab = (Keadaan).running }
+          $diam.Dispose()
+          "klien yang diam: $jawab sesudah $([int] $lama.TotalMilliseconds) ms"
+          if ($jawab -ne 'yes') { throw "klien yang diam menahan layanan" }
           & $exe off
           if ($LASTEXITCODE -ne 0) { throw "off: kode $LASTEXITCODE" }
           Start-Sleep -Seconds 4

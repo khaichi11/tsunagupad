@@ -1966,6 +1966,15 @@ gboolean server_start(App *app, GError **error)
         g_clear_error(error);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_ADDRESS_IN_USE,
                     "Port %u sedang dipakai program lain. Tutup program itu, lalu nyalakan lagi.", app->port);
+    } else if (g_error_matches(*error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED)) {
+        g_clear_error(error);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+#ifdef G_OS_WIN32
+                    /* Kelompok port yang dipesan Hyper-V, WSL, atau Docker; dipilih lagi setiap komputer menyala. */
+                    "Port %u sedang dipesan Windows. Nyalakan ulang komputer, lalu coba lagi.", app->port);
+#else
+                    "Port %u hanya boleh dipakai administrator. Pilih port 1024 ke atas.", app->port);
+#endif
     }
     return ok;
 }
