@@ -49,7 +49,11 @@ async function kendali(port, t) {
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') catatan.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') catatan.push(m.params.entry.text);
   };
+  /* Halaman yang sudah ditutup tidak pernah menjawab. */
+  const HILANG = { error: { message: 'halamannya sudah tidak ada' } };
+  ws.onclose = () => { for (const ok of menunggu.values()) ok(HILANG); menunggu.clear(); };
   const kirim = (method, params = {}) => new Promise((ok) => {
+    if (ws.readyState !== WebSocket.OPEN) { ok(HILANG); return; }
     menunggu.set(++id, ok);
     ws.send(JSON.stringify({ id, method, params }));
   });

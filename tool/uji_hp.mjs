@@ -148,8 +148,9 @@ try {
   const beku = await halamanTerbuka(portJendela, '/hp.html');
   await beku.sampai('gambar.setelan !== null');
   await beku.nilai('gambar.setelan = null; window.awalByte = statistik.byte; window.dibaca = 0; gambar.saat.terima = ((asli) => () => { dibaca++; asli(); })(gambar.saat.terima); true');
-  for (let i = 0; i < 100; i++) { hp.kirim('V', banyak); if (i % 10 === 9) await tunggu(60); }
-  harap('jendela yang membaca terus tidak diputus', await beku.sampai('dibaca >= 99', 15000) && await beku.nilai('ws?.readyState === 1'), await beku.nilai('[dibaca, ws?.readyState]'));
+  /* Paling banyak 30 MB belum terbaca: lebih dari itu bisa sampai ke batasnya di komputer yang lambat. */
+  for (let i = 0; i < 100; i++) { hp.kirim('V', banyak); if (i % 20 === 19) await beku.sampai(`dibaca >= ${i - 10}`); }
+  harap('jendela yang membaca terus tidak diputus', await beku.sampai('dibaca >= 99', 15000) && await beku.nilai('ws?.readyState === 1'), [await beku.nilai('[dibaca, ws?.readyState]'), d.kejadian.slice(-3)]);
   const sebelumBeku = memori();
   hp.pesan.length = 0;
   await beku.nilai('setTimeout(() => { for (const t = Date.now(); Date.now() - t < 5000;); }, 0); true');
