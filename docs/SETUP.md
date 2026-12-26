@@ -44,7 +44,11 @@ Click the top right corner of the screen, where the network and volume icons are
 opens Quick Settings, with the **Tsunagu-Pad** button in it. The arrow beside it opens
 everything else.
 
-<img src="media/buttons.png" width="860" alt="The panel in both directions, with a number beside every button">
+<img src="media/buttons.png" width="860" alt="The panel while it waits, with an iPad connected, and the page behind More, with a number beside every button">
+
+On the left the panel is waiting for a device. On the right an iPad is connected, so its
+card takes the place of the QR code; below that is the page behind **More**. The **‹** at
+the top of a page goes back.
 
 | | Button | What it does |
 |---:|---|---|
@@ -59,10 +63,13 @@ everything else.
 | 9 | **Direct hotspot** | For when the two devices share no Wi-Fi |
 | 10 | **More** | Opens the rest |
 | 11 | **Control the iPad** | This computer's mouse and keyboard work on the iPad |
-| 12 | **Ready at sign-in** | Switches itself on when you log in |
-| 13 | **Review files before saving** | Holds incoming files until you have looked at them |
-| 14 | **Create a new access code** | The old QR code stops working |
-| 15 | **Forget trusted devices** | Every device has to be allowed again |
+| 12 | **Connect another device** | Shows the QR code again |
+| 13 | **Full screen** | The other device's picture fills this screen |
+| 14 | **Ready at sign-in** | Switches itself on when you log in |
+| 15 | **Review files before saving** | Holds incoming files until you have looked at them |
+| 16 | **Set hotspot name and password…** | For the direct hotspot (9) |
+| 17 | **Create a new access code** | The old QR code stops working |
+| 18 | **Forget trusted devices** | Every device has to be allowed again |
 
 On the iPad, tap the small bar at the top of the picture:
 
@@ -107,7 +114,7 @@ Jetson another address; reserve a fixed one for it in the router.
 
 Both have Tsunagu-Pad.
 
-1. On the Jetson: **Ubuntu to iPad** (3), switched on (1), and **Ready at sign-in** (12).
+1. On the Jetson: **Ubuntu to iPad** (3), switched on (1), and **Ready at sign-in** (14).
 2. On the laptop: **Phone/iPad to Ubuntu** (4), switched on (1).
 3. Connect the USB-C port of the Jetson to the laptop.
 
@@ -139,9 +146,9 @@ the page with it, but still has to wait until you press **Allow** on the compute
 
 If a real code ended up in a screenshot, a video, or a stream:
 
-1. Open **More** (10) and press **Create a new access code** (14). The old code stops
+1. Open **More** (10) and press **Create a new access code** (17). The old code stops
    working at once.
-2. Press **Forget trusted devices** (15) if you allowed a device you do not know.
+2. Press **Forget trusted devices** (18) if you allowed a device you do not know.
 3. Scan the new code with your own devices. If the sign-in screen is on
    the iPad too, run `sudo tsunagupad-login-setup enable` again so it takes the new code.
 

@@ -43,7 +43,11 @@ gnome-extensions enable tsunagu-pad@local
 Klik pojok kanan atas layar, tempat ikon jaringan dan suara. Di situ ada Pengaturan Cepat
 dengan tombol **Tsunagu-Pad**. Panah di sebelahnya membuka yang lain.
 
-<img src="media/buttons.png" width="860" alt="Panel dalam dua arah, dengan nomor di sebelah setiap tombol">
+<img src="media/buttons.png" width="860" alt="Panel selagi menunggu, panel dengan iPad yang tersambung, dan halaman di balik More, dengan nomor di sebelah setiap tombol">
+
+Di kiri, panel sedang menunggu perangkat. Di kanan, iPad sudah tersambung, jadi kartunya
+menggantikan kode QR; di bawahnya halaman di balik **More** (Lainnya). Tanda **‹** di atas
+halaman itu untuk kembali.
 
 Gambarnya berbahasa Inggris. Di sistem berbahasa Indonesia tulisannya berbahasa Indonesia,
 dan letaknya sama.
@@ -61,10 +65,13 @@ dan letaknya sama.
 | 9 | **Direct hotspot** (Hotspot langsung) | Bila kedua perangkat tidak berada di Wi-Fi yang sama |
 | 10 | **More** (Lainnya) | Membuka sisanya |
 | 11 | **Control the iPad** (Kendalikan iPad) | Mouse dan keyboard komputer ini dipakai di iPad |
-| 12 | **Ready at sign-in** (Siap sejak login) | Menyala sendiri sesudah Anda masuk |
-| 13 | **Review files before saving** (Tinjau berkas sebelum disimpan) | Menahan berkas yang masuk sampai Anda melihat isinya |
-| 14 | **Create a new access code** (Buat kode akses baru) | Kode QR yang lama tidak berlaku lagi |
-| 15 | **Forget trusted devices** (Lupakan perangkat tepercaya) | Semua perangkat harus diizinkan lagi |
+| 12 | **Connect another device** (Sambungkan perangkat lain) | Menampilkan lagi kode QR-nya |
+| 13 | **Full screen** (Layar penuh) | Gambar perangkat itu memenuhi layar ini |
+| 14 | **Ready at sign-in** (Siap sejak login) | Menyala sendiri sesudah Anda masuk |
+| 15 | **Review files before saving** (Tinjau berkas sebelum disimpan) | Menahan berkas yang masuk sampai Anda melihat isinya |
+| 16 | **Set hotspot name and password…** (Atur nama dan kata sandi hotspot…) | Untuk hotspot langsung (9) |
+| 17 | **Create a new access code** (Buat kode akses baru) | Kode QR yang lama tidak berlaku lagi |
+| 18 | **Forget trusted devices** (Lupakan perangkat tepercaya) | Semua perangkat harus diizinkan lagi |
 
 Di iPad, ketuk bilah kecil di tepi atas gambarnya:
 
@@ -110,7 +117,7 @@ Jetson alamat yang baru; pesankan alamat tetap untuknya di router.
 
 Keduanya dipasangi Tsunagu-Pad.
 
-1. Di Jetson: **Ubuntu to iPad** (3), nyalakan (1), dan nyalakan **Ready at sign-in** (12).
+1. Di Jetson: **Ubuntu to iPad** (3), nyalakan (1), dan nyalakan **Ready at sign-in** (14).
 2. Di laptop: **Phone/iPad to Ubuntu** (4), nyalakan (1).
 3. Hubungkan port USB-C Jetson ke laptop.
 
@@ -143,9 +150,9 @@ bisa membuka halamannya, tetapi tetap harus menunggu Anda menekan **Allow** di k
 
 Bila kode sungguhan terlanjur ada di tangkapan layar, video, atau siaran:
 
-1. Buka **More** (10), lalu tekan **Create a new access code** (14). Kode lama langsung
+1. Buka **More** (10), lalu tekan **Create a new access code** (17). Kode lama langsung
    tidak berlaku.
-2. Tekan **Forget trusted devices** (15) bila ada perangkat asing yang terlanjur diizinkan.
+2. Tekan **Forget trusted devices** (18) bila ada perangkat asing yang terlanjur diizinkan.
 3. Pindai kode baru dengan perangkat Anda sendiri. Bila layar login juga
    tampil di iPad, jalankan lagi `sudo tsunagupad-login-setup enable` supaya memakai kode baru.
 

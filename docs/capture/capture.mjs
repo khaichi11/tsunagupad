@@ -581,10 +581,11 @@ exec '${program}' "$@"
     js(`t._ipadSupported = true; t._sync(); t._monitorMenu.nilai.text = 'Built-in display'; t._qrRows = '${rows}'; t._qr.setRows(t._qrRows);
       const each = (a) => { if (a.text?.includes('#k=')) a.text = a.text.replace(/:\\d+\\/#k=\\S+/, ':8765/#k=••••••••'); a.get_children().forEach(each); }; each(t.menu.actor); return 1;`);
     await tunggu(300);
-    /* Takes the picture; where() gives the place of any part of the panel in it. */
-    const take = async (file) => {
-      const [x, y, w, h] = js(`const b = Main.panel.statusArea.quickSettings.menu.box, [x, y] = b.get_transformed_position(); return [x, y, b.width, b.height].map(Math.round);`);
-      const box = [x - 14, y - 8, w + 28, h + 22];
+    /* Takes the picture, of all of Quick Settings or of one part; where() gives the place of
+     * anything in it. */
+    const take = async (file, part = '') => {
+      const [x, y, w, h] = js(`const b = ${part || 'Main.panel.statusArea.quickSettings.menu.box'}, [x, y] = b.get_transformed_position(); return [x, y, b.width, b.height].map(Math.round);`);
+      const box = part ? [x, y, w, h] : [x - 14, y - 8, w + 28, h + 22];
       await desktopShot(gnome, file, box);
       return { width: box[2], height: box[3], where: (part) => js(`const a = ${part}, [x, y] = a.get_transformed_position(); return [x - ${box[0]}, y - ${box[1]}, a.width, a.height].map(Math.round);`) };
     };
@@ -598,36 +599,45 @@ exec '${program}' "$@"
 
 const panel = () => withPanel('share', async ({ js, take }) => {
   console.log(js(`const all = (a) => [a.visible && a.text ? a.text : '', ...a.get_children().filter((c) => c.visible).flatMap(all)]; return all(t.menu.actor).filter(Boolean);`));
-  await take(path.join(work, 'panel.png'));
+  const { width, height } = await take(path.join(work, 'panel.png'));
+  console.log(JSON.stringify({ width, height }));
   await card('panel.png', path.join(work, 'panel.png'), 436, 660, 'height:614px;clip-path:inset(8px 13px 13px 13px round 33px)');
 });
 
-/* The same panel with a number beside every button, and the menu on the iPad: for SETUP.md. */
+/* The same panel with a number beside every button, for SETUP.md: on the left while it waits;
+ * on the right with an iPad connected, and the page behind More below that. */
 async function buttons() {
-  const row = (item) => `t.${item}.get_parent() ? t.${item} : t.${item}.actor`, parts = [];
-  const mark = (side, marks, { width, height, where }) => parts.push({ side, width, height, marks: marks.map(([n, edge, part]) => { const [x, y, w, h] = where(part); return [n, edge, y + h / 2, x + w]; }) });
-  const file = (side) => path.join(work, `${side}.png`);
+  const row = (item) => `t.${item}.get_parent() ? t.${item} : t.${item}.actor`, MENU = 't.menu.box', all = {};
+  const mark = (name, marks, { width, height, where }) => { all[name] = { width, height, marks: marks.map(([n, edge, part]) => { const [x, y, w, h] = where(part); return [n, edge, y + h / 2, x + w]; }) }; };
+  const file = (name) => path.join(work, `${name}.png`);
   await withPanel('share', async ({ take }) => {
     mark('share', [[1, 'left', 't'], [2, 'beside', 't'], [3, 'left', 't._modeControl'], [4, 'right', 't._modeControl'], [5, 'left', 't._qrButton'], [6, 'right', 't._sendButton'],
       [7, 'left', row('_monitorMenu')], [8, 'left', row('_kualitasMenu')], [9, 'left', row('_hotspotSwitch')], [10, 'left', row('_lainMenu')]], await take(file('share')));
   });
   await withPanel('receive', async ({ js, take }) => {
-    js('t._lainMenu.menu.open(false); return 1;');
+    js("t._sumber.airplay = {nama: 'iPad', lewat: 'wifi', tampil: true}; t._sync(); return 1;");
     await tunggu(800);
-    const more = (n) => `t._lainMenu.menu._getMenuItems().filter((i) => i.visible)[${n}]`;
-    mark('receive', [[11, 'left', row('_ipadItem')], [12, 'left', more(0)], [13, 'left', more(1)], [14, 'left', more(-2).replace('[-2]', '.at(-2)')], [15, 'left', more(-1).replace('[-1]', '.at(-1)')]], await take(file('receive')));
+    mark('ipad', [[11, 'left', 't._ipadItem'], [12, 'left', row('_kodeMenu')]], await take(file('ipad'), MENU));
+    js('t._buka(t._lainMenu); return 1;');
+    await tunggu(800);
+    const more = (n) => `t._lainMenu.menu._getMenuItems().filter((i) => i.visible).at(${n})`;
+    mark('more', [[13, 'left', more(0)], [14, 'left', more(1)], [15, 'left', more(2)], [16, 'left', more(-3)], [17, 'left', more(-2)], [18, 'left', more(-1)]], await take(file('more'), MENU));
   });
   const browser = await bukaPeramban();
   try {
-    const page = await browser.halaman('about:blank'), GAP = 44, high = Math.max(...parts.map((p) => p.height));
-    let x = 0;
-    const html = parts.map((p) => { const at = x + GAP; x = at + p.width + GAP;
-      return `<img src="data:image/png;base64,${fs.readFileSync(file(p.side)).toString('base64')}" style="left:${at}px;width:${p.width}px">` + p.marks.map(([n, edge, y, end]) => `<b style="left:${at + { left: 14 - GAP, right: p.width - 8, beside: end + 10 }[edge]}px;top:${y - 15}px">${n}</b>`).join(''); }).join('');
-    await size(page, x, high, 2);
+    const page = await browser.halaman('about:blank'), GAP = 44, { share, ipad, more } = all;
+    const right = GAP + share.width + 2 * GAP, high = Math.max(share.height, 9 + ipad.height + 16 + more.height + 15);
+    const html = [['share', GAP, 0, 14], ['ipad', right, 9, 0], ['more', right, high - 15 - more.height, 0]].map(([name, x, y, edge]) => {
+      const p = all[name], place = { left: edge - GAP, right: p.width - edge + 6 };
+      return `<img class="${name}" src="data:image/png;base64,${fs.readFileSync(file(name)).toString('base64')}" style="left:${x}px;top:${y}px;width:${p.width}px">` +
+        p.marks.map(([n, at, middle, end]) => `<b style="left:${x + (place[at] ?? end + 10)}px;top:${y + middle - 15}px">${n}</b>`).join('');
+    }).join('');
+    await size(page, right + ipad.width + 8, high, 2);
     await page.kirim('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-    await page.nilai(`document.documentElement.innerHTML = ${JSON.stringify(`<style>body{margin:0}img{position:absolute;top:0;clip-path:inset(9px 15px 15px 15px round 38px)}b{position:absolute;width:30px;height:30px;border-radius:15px;background:#12907e;color:#fff;font:600 16px/30px Inter,sans-serif;text-align:center}</style>${html}`)}; true`);
+    await page.nilai(`document.documentElement.innerHTML = ${JSON.stringify(`<style>body{margin:0}img{position:absolute;clip-path:inset(0 round 26px)}.share{clip-path:inset(9px 15px 15px 15px round 38px)}b{position:absolute;width:30px;height:30px;border-radius:15px;background:#12907e;color:#fff;font:600 16px/30px Inter,sans-serif;text-align:center}</style>${html}`)}; true`);
     await tunggu(500);
     await shot(page, path.join(media, 'buttons.png'));
+    console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([n, p]) => [n, [p.width, p.height]]))), high);
   } finally {
     await browser.tutup();
   }

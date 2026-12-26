@@ -4,8 +4,8 @@
 
 **Fixed**
 
-- The Ubuntu panel is much shorter: every choice opens as its own page, a connected device
-  takes the place of the QR code, and nothing lies on top of anything else.
+- The Ubuntu panel is shorter and nothing in it overlaps: every choice opens as its own page,
+  and a connected device takes the place of the QR code.
 - An iPad that was already connected as a speaker could not be controlled, because Ubuntu
   took that for the mouse and keyboard. Now the two are told apart.
 - The iPad no longer comes back by itself after you disconnect it in the laptop's Bluetooth

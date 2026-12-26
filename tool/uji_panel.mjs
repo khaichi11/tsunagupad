@@ -258,14 +258,19 @@ try {
   await tunggu(400);
   js('t.menu.open(false);');
   await sampai('t.menu.isOpen && t._outputs.length > 0');
-  /* Tepi bawah QR dan menunya harus di dalam layar; isi yang tidak muat digulirkan. */
-  const letak = async (nama, kode) => {
+  /* Tepi bawah QR dan menunya harus di dalam layar; isi yang tidak muat digulirkan, dengan
+   * batang gulir di samping isinya. Tidak ada tulisan yang terpotong. */
+  const letak = async (nama, kode, jumlahQr = 1) => {
     js(`${kode} t._sync(); return 1;`);
     await tunggu(600);
-    const r = js(`const qr = [t._qr, t._hotspotQr].filter((q) => q.mapped); const [, y] = qr[0]?.get_transformed_position() ?? [0, 1e6];
+    const r = js(`const qr = [t._qr, t._hotspotQr].filter((q) => q.mapped); const [, y] = qr[0]?.get_transformed_position() ?? [0, 0];
       const [, my] = t.menu.actor.get_transformed_position(), tinggi = Main.layoutManager.primaryMonitor.height;
-      return {qr: qr.length, bawahQr: Math.round(y + (qr[0]?.height ?? 0)), bawahMenu: Math.round(my + t.menu.actor.height), tinggi};`);
-    harap(nama, r.qr === 1 && r.bawahQr <= r.tinggi && r.bawahMenu <= r.tinggi, r);
+      const batang = t._gulir.get_children().find((a) => a.mapped && a.constructor.name.includes('ScrollBar') && a.height > a.width);
+      const potong = (a) => [a.mapped && a.clutter_text?.get_layout().is_ellipsized() ? a.text : '', ...a.get_children().flatMap(potong)].filter(Boolean);
+      return {qr: qr.length, bawahQr: Math.round(y + (qr[0]?.height ?? 0)), bawahMenu: Math.round(my + t.menu.actor.height), tinggi, menu: Math.round(t.menu.actor.height),
+        tertutup: batang ? Math.max(0, Math.round(t._isi.actor.allocation.x2 - batang.allocation.x1)) : 0, potong: potong(t._gulir)};`);
+    harap(nama, r.qr === jumlahQr && r.bawahQr <= r.tinggi && r.bawahMenu <= r.tinggi && r.tertutup === 0 && r.potong.length === 0, r);
+    return r;
   };
   js(`t._doRefreshHotspot = async () => {}; t._hotspotQr.setRows(t._qrRows); t._hotspotText = 'uji'; return 1;`);
   await letak('satu QR terlihat', '');
@@ -278,9 +283,28 @@ try {
   harap('jalur alamatnya ditulis', js('return t._infoLabel.text;').split('\n').length === 3 && js('return t._jalur.length === t._urls.length;') === true, js('return [t._infoLabel.text.split("#")[0], t._jalur];'));
 
   harap('iPad tersambung: jalurnya di tombol', kabarHp([{ event: 'client', state: 'connected', addr: '10.1.2.9', lewat: 'wifi' }, { event: 'stats', fps: '60', delay: '9' }]) === 'iPad · Wi-Fi');
-  await letak('satu QR terlihat saat iPad tersambung', '');
+  const depan = await letak('sudah tersambung: QR-nya menyingkir', '', 0);
   harap('dan di panel', penanda().map((b) => b.join('|')).join() === 'iPad|Tersambung, 60 fps|Wi-Fi|true', penanda());
+  harap('dan bisa dibuka lagi', js('return t._kodeMenu.visible && t._sendButton.mapped;') === true);
+  await letak('halaman kode: satu QR', 't._kodeMenu.activate();');
+  harap('halaman kode menggantikan yang lain', js('return t._kembaliItem.label.text === t._kodeMenu.label.text && !t._modeControl.mapped && !t._sendButton.mapped;') === true);
   harap('iPad terputus', kabarHp([{ event: 'client', state: 'disconnected', addr: '10.1.2.9' }]) === 'Menunggu iPad…' && penanda().length === 0, penanda());
+
+  /* ---------- halaman pilihan ----------
+   * Pilihan menggantikan isi panel, jadi panel tidak memanjang dan tidak ada yang bertumpuk. */
+  harap('kode kembali ke halaman depan sesudah semuanya terputus', js('return t._halaman === null && t._qr.mapped && t._modeControl.mapped;') === true);
+  for (const nama of ['_lainMenu', '_kualitasMenu', '_monitorMenu']) {
+    const r = await letak(`halaman ${nama} muat`, `t.${nama}.activate();`, 0);
+    harap(`halaman ${nama} sendirian`, js(`return t._kembaliItem.label.text === t.${nama}.label.text && !t._modeControl.mapped && !t._hotspotSwitch.mapped
+      && t.${nama}.menu._getMenuItems().some((i) => i.mapped);`) === true && r.menu < depan.menu + 120, [r.menu, depan.menu]);
+    js('t._kembaliItem.activate(); return 1;');
+  }
+  js('t._buka(t._lainMenu, {type: () => imports.gi.Clutter.EventType.KEY_PRESS}); return 1;');
+  harap('dibuka dengan papan ketik: tombol kembali yang terpilih', js('return global.stage.key_focus === t._kembaliItem;') === true);
+  const sakelar = js('const awal = t._autoSwitch.state; t._autoSwitch.activate(); const ganti = t._autoSwitch.state; t._autoSwitch.activate(); return [awal, ganti, t._autoSwitch.state, t.menu.isOpen, t._halaman === t._lainMenu];');
+  harap('mengubah sakelar tidak menutup panel', sakelar.join() === 'true,false,true,true,true', sakelar);
+  js('t.menu.close(false); t.menu.open(false); return 1;');
+  harap('dibuka lagi: halaman depan', js('return t._halaman === null && t._modeControl.visible && t._atas.actor.visible && !t._lainMenu.menu.actor.visible;') === true);
 
   /* ---------- pilihan dengan penjelasannya ---------- */
   const pilihan = (menu) => js(`return t.${menu}.menu._getMenuItems().filter((i) => i.label_actor).map((i) =>

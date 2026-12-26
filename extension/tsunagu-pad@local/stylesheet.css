@@ -1,7 +1,8 @@
 /* Tsunagu-Pad, gaya panel Quick Settings.
- * Bentuk dan warna mengikuti kontrol iOS: segmen abu-abu, kapsul bertinta aksen,
- * dan kartu bersudut bulat. Aksen mengikuti warna aksen sistem (GNOME 47+);
- * versi lama memakai biru iOS sebagai cadangan.
+ * Bentuk dan warna mengikuti kontrol iOS: segmen abu-abu, tombol kapsul, dan kartu
+ * bersudut bulat. Satu tombol utama berisi warna aksen sistem (GNOME 47+); versi lama
+ * memakai biru iOS. Tulisannya selalu putih: warna aksen yang redup di atas panel gelap
+ * terlihat seperti tombol yang mati.
  * SPDX-License-Identifier: MIT
  */
 
@@ -54,12 +55,17 @@
   icon-size: 20px;
 }
 
+.tsunagupad-perangkat-ikon,
+.tsunagupad-perangkat-nama {
+  color: #ffffff;
+}
+
 .tsunagupad-perangkat-nama {
   font-weight: 600;
 }
 
-.tsunagupad-perangkat-ket {
-  text-align: left;
+.tsunagupad-perangkat .tsunagupad-perangkat-ket {
+  padding: 0;
 }
 
 .tsunagupad-jalur {
@@ -93,28 +99,18 @@
   margin-right: 0;
 }
 
-/* Baris yang dibuka dan isinya: dua kotak bersudut bulat dengan celah. Tema menyambungnya
- * jadi satu, dan tema dengan baris berbentuk kapsul (WhiteSur) membuat sambungannya patah,
- * karena itu bentuknya ditetapkan di sini dan harus menang dari !important milik tema. */
-.quick-toggle-menu.tsunagupad-menu .popup-menu-item,
-.quick-toggle-menu.tsunagupad-menu .popup-menu-item:checked {
+/* Tema dengan baris berbentuk kapsul (WhiteSur) memotong sudut baris yang tinggi, karena itu
+ * bentuknya ditetapkan di sini dan harus menang dari !important milik tema. */
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item {
   border-radius: 12px !important;
 }
 
-.quick-toggle-menu.tsunagupad-menu .popup-sub-menu {
-  margin: 4px 0;
-  padding: 4px;
-  border: none !important;
-  border-radius: 14px !important;
-  background-color: rgba(118, 118, 128, 0.18) !important;
+/* Judul halaman, sekaligus tombol kembalinya */
+.quick-toggle-menu.tsunagupad-menu .tsunagupad-kembali {
+  font-weight: 700;
 }
 
-.quick-toggle-menu.tsunagupad-menu .popup-sub-menu .popup-menu-item {
-  margin: 0;
-  border-radius: 10px !important;
-}
-
-/* Pilihan dengan penjelasannya, di dalam baris yang dibuka */
+/* Pilihan dengan penjelasannya */
 .tsunagupad-pilihan {
   padding-top: 6px;
   padding-bottom: 6px;
@@ -149,28 +145,53 @@
   padding: 0 8px;
 }
 
-/* Kapsul bertinta aksen, seperti tombol teks iOS */
-.tsunagupad-pill {
-  padding: 5px 10px;
-  border-radius: 9999px;
-  border: none;
-  color: #0a84ff;
-  background-color: rgba(10, 132, 255, 0.18);
-  font-weight: 600;
+/* Tombol kapsul; yang utama berisi warna aksen */
+.tsunagupad-aksi {
+  spacing: 8px;
 }
 
 .tsunagupad-pill {
-  color: -st-accent-color;
-  background-color: st-transparentize(-st-accent-color, 0.82);
+  padding: 6px 10px;
+  border-radius: 9999px;
+  border: none;
+  color: #ffffff;
+  background-color: rgba(118, 118, 128, 0.36);
+  font-weight: 600;
 }
 
 .tsunagupad-pill:hover,
 .tsunagupad-pill:focus {
-  background-color: st-transparentize(-st-accent-color, 0.7);
+  background-color: rgba(118, 118, 128, 0.52);
 }
 
 .tsunagupad-pill:active {
-  background-color: st-transparentize(-st-accent-color, 0.58);
+  background-color: rgba(118, 118, 128, 0.68);
+}
+
+.tsunagupad-pill-utama {
+  background-color: #0a84ff;
+}
+
+.tsunagupad-pill-utama {
+  background-color: -st-accent-color;
+}
+
+.tsunagupad-pill-utama:hover,
+.tsunagupad-pill-utama:focus {
+  background-color: #3d9dff;
+}
+
+.tsunagupad-pill-utama:hover,
+.tsunagupad-pill-utama:focus {
+  background-color: st-lighten(-st-accent-color, 7%);
+}
+
+.tsunagupad-pill-utama:active {
+  background-color: #0070e0;
+}
+
+.tsunagupad-pill-utama:active {
+  background-color: st-darken(-st-accent-color, 7%);
 }
 
 .tsunagupad-pill-box {
@@ -181,11 +202,17 @@
   icon-size: 14px;
 }
 
-.quick-toggle-menu .popup-menu-item.tsunagupad-link,
-.quick-toggle-menu .popup-menu-item.tsunagupad-link:hover,
-.quick-toggle-menu .popup-menu-item.tsunagupad-link:focus {
-  color: #0a84ff !important;
-  color: -st-accent-color !important;
+/* Yang menunggu pengguna: berkas yang ditahan, jendela yang sempat ditutup */
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item.tsunagupad-link {
+  margin: 3px 4px;
+  color: #ffffff !important;
+  background-color: rgba(118, 118, 128, 0.36);
+  font-weight: 600;
+}
+
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item.tsunagupad-link:hover,
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item.tsunagupad-link:focus {
+  background-color: rgba(118, 118, 128, 0.52);
 }
 
 /* Dialog hotspot: lembar bersudut bulat dengan kolom isian abu-abu */
