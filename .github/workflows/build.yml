@@ -313,7 +313,7 @@ jobs:
           # GitHub menyalakan mode uji tanda tangan; tanpa mode itu dibuktikan di
           # komputer sungguhan.)
           '--- catatan display-install ---'
-          Get-Content "$env:ProgramData\TsunaguPad\display-install.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramFiles\Tsunagu-Pad\drivers\display-install.log" -ErrorAction SilentlyContinue
           '--- setupapi (tsunagupaddisplay) ---'
           Select-String -Path "$env:windir\INF\setupapi.dev.log" -Pattern 'tsunagupaddisplay|TsunaguPadDisplay' -ErrorAction SilentlyContinue |
             Select-Object -Last 40 | ForEach-Object { $_.Line }
@@ -439,6 +439,50 @@ jobs:
         run: |
           node tool/uji_tray.mjs "$env:ProgramFiles\Tsunagu-Pad\bin"
           exit $LASTEXITCODE
+      - name: Uji layanan layar login (folder milik orang lain, sakelar, berhenti)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $exe = "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          $data = "$env:ProgramData\TsunaguPad"
+          function Keadaan { & $exe service status | ConvertFrom-Json }
+          function Tunggu($nilai) {
+            for ($i = 0; $i -lt 40 -and (Keadaan).share -ne $nilai; $i++) { Start-Sleep -Milliseconds 250 }
+            (Keadaan).share -eq $nilai
+          }
+          # Siapa saja boleh membuat folder di ProgramData. Yang lebih dulu dibuat orang lain, dengan
+          # kode aksesnya sendiri di dalamnya, tidak boleh dipakai layanan yang berjalan sebagai SYSTEM.
+          & $exe service stop
+          if (Test-Path $data) { Remove-Item -Recurse -Force $data }
+          New-Item -ItemType Directory "$data\session\tsunagupad" | Out-Null
+          Set-Content "$data\session\tsunagupad\token" 'kodepenyusup' -NoNewline
+          Set-Content "$data\enabled" ''
+          icacls $data /setowner Guest /T /Q
+          & $exe service start
+          Start-Sleep -Seconds 2
+          if ((Keadaan).share -ne 'stopped') { throw "layanan memakai folder buatan orang lain" }
+          & $exe service enable
+          if ($LASTEXITCODE -ne 0) { throw "service enable: kode $LASTEXITCODE" }
+          foreach ($f in $data, "$data\session", "$data\session\tsunagupad") {
+            $acl = Get-Acl $f
+            "$f : $($acl.Owner)"
+            if ($acl.Owner -ne 'BUILTIN\Administrators') { throw "pemilik $f : $($acl.Owner)" }
+          }
+          if ((Get-Acl "$data\session").Access.IdentityReference.Value -contains 'BUILTIN\Users') { throw "folder sesi terbaca pengguna biasa" }
+          if ((Get-Content "$data\session\tsunagupad\token" -Raw).Trim() -ne (Get-Content "$env:LOCALAPPDATA\tsunagupad\token" -Raw).Trim()) { throw "kode aksesnya bukan milik pengguna" }
+          $jalan = Tunggu 'running'
+          Start-Sleep -Seconds 4
+          Get-Content "$data\session\tsunagupad\session.log" -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace '#k=\w+', '#k=...' }
+          if (-not $jalan -or (Keadaan).share -ne 'running') { throw "berbagi layar tidak dijalankan layanan" }
+          # Sakelarnya ditanya berkali-kali berturut-turut: pipanya tidak boleh sempat hilang.
+          for ($i = 0; $i -lt 40; $i++) { if ((Keadaan).running -ne 'yes') { throw "layanan tidak menjawab pada tanya ke-$i" } }
+          & $exe off
+          if ($LASTEXITCODE -ne 0) { throw "off: kode $LASTEXITCODE" }
+          Start-Sleep -Seconds 4
+          if ((Keadaan).share -ne 'stopped') { throw "menyala lagi sesudah dimatikan" }
+          & $exe service disable
+          if (Test-Path "$data\session\tsunagupad\token") { throw "kode aksesnya tertinggal" }
+          Remove-Item -Recurse -Force "$data.asing-*" -ErrorAction SilentlyContinue
       - name: Uji layar kedua (monitor virtual disambungkan lalu dilepas)
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
@@ -517,6 +561,24 @@ jobs:
           if (pnputil /enum-drivers | Select-String 'tsunagupaddisplay') { throw "paket driver layar kedua masih ada" }
           if (Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPublisher | Where-Object Subject -like '*Tsunagu-Pad Display Driver*') { throw "sertifikat driver masih ada" }
           if (Get-NetFirewallRule -DisplayName 'Tsunagu-Pad*' -ErrorAction SilentlyContinue) { throw "aturan firewall masih ada" }
+      - name: Folder pemasangan pilihan sendiri (isi folder itu tidak tersentuh)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/windows/*-setup.exe | Select-Object -First 1).FullName
+          $folder = "$env:RUNNER_TEMP\uji folder"
+          New-Item -ItemType Directory -Force "$folder\drivers", "$folder\bin" | Out-Null
+          Set-Content "$folder\drivers\penting.txt" 'jangan hilang'
+          Set-Content "$folder\bin\penting.txt" 'jangan hilang'
+          foreach ($kali in 'pertama', 'memperbarui tanpa /D') {
+            $arg = '/S /NODISPLAY /NOSERVICE /NOPATH'
+            if ($kali -eq 'pertama') { $arg += " /D=$folder" }
+            Start-Process -Wait -FilePath $setup -ArgumentList $arg
+            if (-not (Test-Path "$folder\Tsunagu-Pad\bin\tsunagupad.exe")) { throw "$kali : programnya tidak di folder yang dipilih" }
+            if (Test-Path "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe") { throw "$kali : terpasang di folder bawaan" }
+          }
+          Start-Process -Wait -FilePath "$folder\Tsunagu-Pad\uninstall.exe" -ArgumentList '/S', "_?=$folder\Tsunagu-Pad"
+          if (Test-Path "$folder\Tsunagu-Pad\bin") { throw "programnya masih ada" }
+          foreach ($f in 'drivers', 'bin') { if (-not (Test-Path "$folder\$f\penting.txt")) { throw "$f\penting.txt ikut terhapus" } }
       - uses: actions/upload-artifact@v7
         with:
           name: tsunagupad-windows

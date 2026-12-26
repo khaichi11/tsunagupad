@@ -107,11 +107,12 @@ void win_follow_input_desktop(gboolean force)
 
 static void send_inputs(INPUT *in, UINT n)
 {
-    if (SendInput(n, in, sizeof *in) == n)
+    UINT masuk = SendInput(n, in, sizeof *in);
+    if (masuk >= n)
         return;
     /* Gagal biasanya karena desktop baru saja berganti (mis. layar kunci). */
     win_follow_input_desktop(TRUE);
-    SendInput(n, in, sizeof *in);
+    SendInput(n - masuk, in + masuk, sizeof *in);
 }
 
 /* ---------- koordinat ---------- */
@@ -167,6 +168,8 @@ static void mouse_move(int x, int y)
 /* Nomor tombol gaya X seperti versi Linux: 1 kiri, 2 tengah, 3 kanan. */
 static void mouse_button(guint b, gboolean down)
 {
+    if (b != 2 && GetSystemMetrics(SM_SWAPBUTTON))      /* mouse kidal: SendInput memakai tombol fisiknya */
+        b = 4 - b;
     INPUT in;
     memset(&in, 0, sizeof in);
     in.type = INPUT_MOUSE;
@@ -220,6 +223,7 @@ static void handle_mouse(Input *in, JsonObject *o)
  * diteruskan dengan resolusi penuh, bukan dibulatkan per klik. Ctrl+roda
  * untuk zoom tetap tepat satu klik (120). */
 #define WHEEL_STEP 24
+#define GULIR_MAKS 100.0       /* klik roda dalam satu pesan */
 
 static void wheel(Input *in, double *acc, gboolean horizontal)
 {
@@ -234,8 +238,8 @@ static void wheel(Input *in, double *acc, gboolean horizontal)
 static void scroll_event(Input *in, JsonObject *o)
 {
     pointer_to(in, o);
-    in->scroll_y += json_object_get_double_member_with_default(o, "dy", 0) * WHEEL_DELTA;
-    in->scroll_x += json_object_get_double_member_with_default(o, "dx", 0) * WHEEL_DELTA;
+    in->scroll_y += CLAMP(json_object_get_double_member_with_default(o, "dy", 0), -GULIR_MAKS, GULIR_MAKS) * WHEEL_DELTA;
+    in->scroll_x += CLAMP(json_object_get_double_member_with_default(o, "dx", 0), -GULIR_MAKS, GULIR_MAKS) * WHEEL_DELTA;
     wheel(in, &in->scroll_y, FALSE);
     wheel(in, &in->scroll_x, TRUE);
 }

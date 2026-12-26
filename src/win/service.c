@@ -37,9 +37,9 @@
  * mengirim perintah. Klien dari jaringan (SMB) ditolak lewat bendera pipa. */
 #define PIPE_SDDL L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
 /* Folder data: pengguna boleh membaca, hanya SYSTEM/Administrators yang menulis. */
-#define DATA_SDDL L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GRGX;;;BU)"
+#define DATA_SDDL L"O:BAD:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GRGX;;;BU)"
 /* Folder sesi (kode akses dan log berisi alamat): pengguna biasa tidak boleh masuk. */
-#define SESSION_SDDL L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)"
+#define SESSION_SDDL L"O:BAD:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)"
 
 /* ---------- lokasi ---------- */
 
@@ -65,22 +65,48 @@ static char *session_file(const char *name)
     return path;
 }
 
+static gboolean milik_sistem(wchar_t *path)
+{
+    PSID pemilik = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    gboolean ya = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &pemilik, NULL, NULL,
+                                        NULL, &sd) == ERROR_SUCCESS &&
+                  (IsWellKnownSid(pemilik, WinBuiltinAdministratorsSid) || IsWellKnownSid(pemilik, WinLocalSystemSid));
+    if (sd)
+        LocalFree(sd);
+    return ya;
+}
+
+/* Siapa saja boleh membuat folder di ProgramData, dan pemilik folder bisa mengubah izinnya kapan
+ * saja. Folder yang bukan buatan SYSTEM atau Administrators disingkirkan, bukan dipakai: isinya
+ * menentukan siapa yang boleh mengendalikan layar login. */
 static gboolean make_dir_with_acl(const char *path, const wchar_t *sddl)
 {
-    g_mkdir_with_parents(path, 0700);
     PSECURITY_DESCRIPTOR sd = NULL;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
         return FALSE;
-    BOOL present = FALSE, defaulted = FALSE;
-    PACL dacl = NULL;
-    GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted);
+    SECURITY_ATTRIBUTES sa = { sizeof sa, sd, FALSE };
     wchar_t *wpath = win_utf16(path);
-    DWORD r = SetNamedSecurityInfoW(wpath, SE_FILE_OBJECT,
-                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                                    NULL, NULL, dacl, NULL);
+    gboolean ok = CreateDirectoryW(wpath, &sa);
+    if (!ok && GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (milik_sistem(wpath)) {
+            BOOL present = FALSE, defaulted = FALSE;
+            PACL dacl = NULL;
+            GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted);
+            ok = SetNamedSecurityInfoW(wpath, SE_FILE_OBJECT,
+                                       DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                       NULL, NULL, dacl, NULL) == ERROR_SUCCESS;
+        } else {
+            char *lain = g_strdup_printf("%s.asing-%08x", path, g_random_int());
+            wchar_t *wlain = win_utf16(lain);
+            ok = MoveFileW(wpath, wlain) && CreateDirectoryW(wpath, &sa);
+            g_free(wlain);
+            g_free(lain);
+        }
+    }
     g_free(wpath);
     LocalFree(sd);
-    return r == ERROR_SUCCESS;
+    return ok;
 }
 
 static gboolean secure_dirs(void)
@@ -88,8 +114,8 @@ static gboolean secure_dirs(void)
     char *root = data_path(NULL);
     char *home = session_config_home();
     char *inner = g_build_filename(home, "tsunagupad", NULL);
-    gboolean ok = make_dir_with_acl(root, DATA_SDDL) && make_dir_with_acl(home, SESSION_SDDL);
-    g_mkdir_with_parents(inner, 0700);
+    gboolean ok = make_dir_with_acl(root, DATA_SDDL) && make_dir_with_acl(home, SESSION_SDDL) &&
+                  make_dir_with_acl(inner, SESSION_SDDL);
     g_free(root);
     g_free(home);
     g_free(inner);
@@ -208,6 +234,7 @@ static GPtrArray *filter_args(const char *line, char **why)
 static SERVICE_STATUS_HANDLE status_handle;
 static SERVICE_STATUS svc_status;
 static HANDLE stop_event, wake_event;
+static gboolean folder_aman;
 static CRITICAL_SECTION lock;
 static HANDLE child;
 static DWORD child_pid, child_session = (DWORD) -1;
@@ -223,7 +250,7 @@ static void report(DWORD state)
     svc_status.dwControlsAccepted = state == SERVICE_RUNNING
         ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE : 0;
     svc_status.dwWin32ExitCode = NO_ERROR;
-    svc_status.dwWaitHint = state == SERVICE_RUNNING ? 0 : 5000;
+    svc_status.dwWaitHint = state == SERVICE_RUNNING ? 0 : state == SERVICE_STOP_PENDING ? 15000 : 5000;
     SetServiceStatus(status_handle, &svc_status);
 }
 
@@ -371,7 +398,7 @@ static void reconcile(void)
     }
 
     DWORD session = WTSGetActiveConsoleSessionId();
-    gboolean want = (manual || is_enabled()) && !suppressed && session != 0xFFFFFFFF;
+    gboolean want = folder_aman && (manual || is_enabled()) && !suppressed && session != 0xFFFFFFFF;
     if (child && (!want || child_session != session))
         stop_child();
     if (want && !child && g_get_monotonic_time() >= restart_at) {
@@ -395,6 +422,7 @@ static char *handle_command(const char *line)
     }
     if (g_str_equal(line, "reload")) {
         EnterCriticalSection(&lock);
+        folder_aman = secure_dirs();    /* bisa baru diperbaiki sejak layanan ini mulai */
         suppressed = FALSE;
         restart_at = 0;
         LeaveCriticalSection(&lock);
@@ -413,7 +441,7 @@ static char *handle_command(const char *line)
         char *token_path = session_file("token");
         gboolean have_token = g_file_test(token_path, G_FILE_TEST_EXISTS);
         g_free(token_path);
-        if (!have_token)
+        if (!have_token || !folder_aman)
             return g_strdup("error Nyalakan dulu \"iPad aktif di sesi berikutnya\" dari panel "
                             "Tsunagu-Pad (butuh administrator), supaya layanan punya kode aksesnya.");
         char *why = NULL;
@@ -451,42 +479,48 @@ static char *handle_command(const char *line)
     return g_strdup("error perintah tidak dikenal");
 }
 
+static void layani(HANDLE pipe)
+{
+    char buf[1025];
+    DWORD got = 0;
+    if (!ReadFile(pipe, buf, sizeof buf - 1, &got, NULL) || !got)
+        return;
+    buf[got] = '\0';
+    g_strchomp(buf);
+    char *reply = g_utf8_validate(buf, -1, NULL) ? handle_command(buf) : g_strdup("error teks");
+    DWORD written;
+    WriteFile(pipe, reply, (DWORD) strlen(reply), &written, NULL);
+    FlushFileBuffers(pipe);
+    g_free(reply);
+}
+
 static DWORD WINAPI pipe_thread(LPVOID unused)
 {
     PSECURITY_DESCRIPTOR sd = NULL;
     ConvertStringSecurityDescriptorToSecurityDescriptorW(PIPE_SDDL, SDDL_REVISION_1, &sd, NULL);
     SECURITY_ATTRIBUTES sa = { sizeof sa, sd, FALSE };
-    for (;;) {
-        HANDLE pipe = CreateNamedPipeW(PIPE_NAME, PIPE_ACCESS_DUPLEX,
-                                       PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
-                                       PIPE_REJECT_REMOTE_CLIENTS,
-                                       1, 4096, 4096, 0, &sa);
+    /* Satu pipa dipakai terus: bila dibuat ulang tiap permintaan, klien yang datang di antaranya
+     * mengira layanannya tidak berjalan. */
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    DWORD jeda = 0;
+    while (WaitForSingleObject(stop_event, jeda) != WAIT_OBJECT_0) {
+        jeda = 0;
         if (pipe == INVALID_HANDLE_VALUE) {
-            if (WaitForSingleObject(stop_event, 1000) == WAIT_OBJECT_0)
-                break;
+            pipe = CreateNamedPipeW(PIPE_NAME, PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
+                                    PIPE_REJECT_REMOTE_CLIENTS,
+                                    1, 4096, 4096, 0, &sa);
+            if (pipe == INVALID_HANDLE_VALUE)
+                jeda = 1000;
             continue;
         }
-        BOOL connected = ConnectNamedPipe(pipe, NULL) || GetLastError() == ERROR_PIPE_CONNECTED;
-        if (WaitForSingleObject(stop_event, 0) == WAIT_OBJECT_0) {
-            CloseHandle(pipe);
-            break;
-        }
-        if (connected) {
-            char buf[1025];
-            DWORD got = 0;
-            if (ReadFile(pipe, buf, sizeof buf - 1, &got, NULL) && got > 0) {
-                buf[got] = '\0';
-                g_strchomp(buf);
-                char *reply = g_utf8_validate(buf, -1, NULL) ? handle_command(buf) : g_strdup("error teks");
-                DWORD written;
-                WriteFile(pipe, reply, (DWORD) strlen(reply), &written, NULL);
-                FlushFileBuffers(pipe);
-                g_free(reply);
-            }
-            DisconnectNamedPipe(pipe);
-        }
-        CloseHandle(pipe);
+        if ((ConnectNamedPipe(pipe, NULL) || GetLastError() == ERROR_PIPE_CONNECTED) &&
+            WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0)
+            layani(pipe);
+        DisconnectNamedPipe(pipe);
     }
+    if (pipe != INVALID_HANDLE_VALUE)
+        CloseHandle(pipe);
     if (sd)
         LocalFree(sd);
     return 0;
@@ -526,7 +560,7 @@ static void WINAPI service_main(DWORD argc, LPWSTR *argv)
     InitializeCriticalSection(&lock);
     stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
     wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
-    secure_dirs();
+    folder_aman = secure_dirs();
     HANDLE pipe = CreateThread(NULL, 0, pipe_thread, NULL, 0, NULL);
     report(SERVICE_RUNNING);
 
@@ -558,11 +592,16 @@ gboolean win_service_request(const char *command, char **reply, GError **error)
 {
     HANDLE pipe = INVALID_HANDLE_VALUE;
     for (int tries = 0; tries < 20 && pipe == INVALID_HANDLE_VALUE; tries++) {
-        pipe = CreateFileW(PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+        /* Layanannya hanya boleh mengenali pemanggil, tidak bertindak atas namanya. */
+        pipe = CreateFileW(PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                           SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
         if (pipe == INVALID_HANDLE_VALUE) {
-            if (GetLastError() != ERROR_PIPE_BUSY && tries > 3)
+            if (GetLastError() == ERROR_PIPE_BUSY)
+                WaitNamedPipeW(PIPE_NAME, 500);
+            else if (tries < 10)
+                Sleep(100);             /* layanannya baru saja dinyalakan */
+            else
                 break;
-            WaitNamedPipeW(PIPE_NAME, 500);
         }
     }
     if (pipe == INVALID_HANDLE_VALUE) {

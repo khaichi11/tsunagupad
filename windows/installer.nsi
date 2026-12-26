@@ -35,7 +35,6 @@ SetCompressor /SOLID lzma
 Name "${APP}"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\${APP}"
-InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 BrandingText "${APP} ${VERSION}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=0 "ProductName" "${APP}"
@@ -67,6 +66,7 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "MIT License"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "$(LicenseFile)"
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FolderSendiri
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -151,7 +151,9 @@ Section "$(SecCoreName)" SecCore
 
   SetOutPath "$INSTDIR"
   ; Sisa versi sebelumnya (plugin yang sudah tidak dipakai, driver lama) dibersihkan dulu.
+  RMDir /r "$INSTDIR\bin"
   RMDir /r "$INSTDIR\lib"
+  RMDir /r "$INSTDIR\libexec"
   RMDir /r "$INSTDIR\share"
   RMDir /r "$INSTDIR\drivers"
   File /r "${STAGE}\*"
@@ -247,6 +249,14 @@ Function .onInit
     MessageBox MB_ICONSTOP "$(MsgNeed64)"
     Abort
   ${EndIf}
+  ; InstallDirRegKey dibaca NSIS dari registri 32-bit, padahal folder pemasangan yang dulu
+  ; tercatat di yang 64-bit. Folder dari /D= tetap didahulukan.
+  ReadRegStr $R0 HKLM "${UNINST_KEY}" "InstallLocation"
+  ${If} $INSTDIR == "$PROGRAMFILES64\${APP}"
+  ${AndIf} $R0 != ""
+    StrCpy $INSTDIR $R0
+  ${EndIf}
+  Call FolderSendiri
   ; Pemasangan tanpa tampilan bisa melewati komponen: /S /NODISPLAY /NOSERVICE /NOPATH
   ; (/NOVDD dari versi lama masih diterima dan tidak berpengaruh).
   ${GetParameters} $R0
@@ -266,6 +276,21 @@ Function .onInit
   ${GetOptions} $R0 "/NOPATH" $R1
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SecPath}
+  ${EndIf}
+FunctionEnd
+
+; Isi folder pemasangan dibersihkan saat memperbarui dan menghapus, jadi folder itu harus milik
+; Tsunagu-Pad sendiri: memilih D:\ berarti D:\Tsunagu-Pad, bukan mengosongkan D:\drivers.
+Function FolderSendiri
+  ${GetFileName} "$INSTDIR" $R9
+  ${If} $R9 != "${APP}"
+  ${AndIfNot} ${FileExists} "$INSTDIR\bin\tsunagupad.exe"
+    StrCpy $R9 "$INSTDIR" 1 -1
+    ${If} $R9 == "\"
+      StrCpy $INSTDIR "$INSTDIR${APP}"
+    ${Else}
+      StrCpy $INSTDIR "$INSTDIR\${APP}"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 

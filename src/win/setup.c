@@ -93,14 +93,18 @@ static GArray *read_modes(void)
     return modes;
 }
 
-/* Menulis daftar ukuran: yang sudah ada, ukuran bawaan, lalu tambahan. */
+/* Menulis daftar ukuran: bawaan, tambahan, lalu yang sudah ada. Drivernya membaca 64 yang
+ * pertama, jadi yang tersisih adalah ukuran tambahan yang sudah lama. */
 static gboolean write_modes(int extra_w, int extra_h, GError **error)
 {
-    GArray *modes = read_modes();
+    GArray *modes = g_array_new(FALSE, FALSE, sizeof(int)), *lama = read_modes();
     for (guint i = 0; i < G_N_ELEMENTS(default_modes); i++)
         add_mode(modes, default_modes[i][0], default_modes[i][1]);
     if (extra_w > 0)
         add_mode(modes, extra_w, extra_h);
+    for (guint i = 0; i < lama->len; i += 2)
+        add_mode(modes, g_array_index(lama, int, i), g_array_index(lama, int, i + 1));
+    g_array_free(lama, TRUE);
     GString *list = g_string_new(NULL);
     for (guint i = 0; i < modes->len && i < 2 * 64; i += 2) {
         g_string_append_printf(list, "%dx%d", g_array_index(modes, int, i), g_array_index(modes, int, i + 1));
@@ -384,11 +388,19 @@ static int path_edit(const char *dir, gboolean add)
         return 1;
     }
     DWORD type = REG_EXPAND_SZ, size = 0;
-    RegQueryValueExW(key, L"Path", NULL, &type, NULL, &size);
+    LONG baca = RegQueryValueExW(key, L"Path", NULL, &type, NULL, &size);
     wchar_t *value = g_malloc0(size + 2 * sizeof(wchar_t));
-    RegQueryValueExW(key, L"Path", NULL, &type, (BYTE *) value, &size);
+    if (baca == ERROR_SUCCESS)
+        baca = RegQueryValueExW(key, L"Path", NULL, &type, (BYTE *) value, &size);
     char *current = win_utf8(value);
     g_free(value);
+    /* PATH milik seluruh komputer: bila isinya tidak terbaca utuh, tidak ditulis apa pun. */
+    if ((baca != ERROR_SUCCESS && baca != ERROR_FILE_NOT_FOUND) || !current) {
+        g_printerr("PATH sistem tidak terbaca; tidak diubah.\n");
+        RegCloseKey(key);
+        g_free(current);
+        return 1;
+    }
 
     char **parts = g_strsplit(current, ";", -1);
     GString *out = g_string_new(NULL);
@@ -409,6 +421,13 @@ static int path_edit(const char *dir, gboolean add)
         if (out->len)
             g_string_append_c(out, ';');
         g_string_append(out, dir);
+    }
+    if (add == present) {               /* sudah sesuai */
+        RegCloseKey(key);
+        g_string_free(out, TRUE);
+        g_strfreev(parts);
+        g_free(current);
+        return 0;
     }
     wchar_t *wout = win_utf16(out->str);
     LONG r = RegSetValueExW(key, L"Path", 0, type == REG_SZ ? REG_SZ : REG_EXPAND_SZ, (const BYTE *) wout,

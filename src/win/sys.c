@@ -889,6 +889,13 @@ int win_cmd_off(void)
     if (!win_signal_quit(pid, 5000) && win_service_installed()) {
         /* Proses milik layanan (SYSTEM) hanya bisa dihentikan oleh layanannya. */
         win_service_request("share-off", NULL, NULL);
+        for (int i = 0; i < 50 && running_share() == pid; i++)
+            Sleep(100);
+    }
+    if (running_share() == pid) {
+        g_printerr("Tsunagu-Pad belum bisa dihentikan; prosesnya milik pengguna lain. "
+                   "Hentikan dari akun itu, atau jalankan perintah ini sebagai administrator.\n");
+        return 1;
     }
     g_print("Tsunagu-Pad dihentikan.\n");
     return 0;

@@ -29,9 +29,9 @@ $env:PSModulePath = @("$env:ProgramFiles\WindowsPowerShell\Modules",
                       "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules") -join ';'
 Import-Module Microsoft.PowerShell.Security, PKI
 
-# Catatan pemasangan, untuk dilihat bila layar kedua tidak muncul.
-$log = Join-Path $env:ProgramData 'TsunaguPad\display-install.log'
-New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+# Catatan pemasangan, untuk dilihat bila layar kedua tidak muncul. Ditaruh di folder program:
+# folder di ProgramData bisa lebih dulu dibuat pengguna lain.
+$log = Join-Path (Split-Path $DriverDir) 'display-install.log'
 Start-Transcript -Path $log -Force | Out-Null
 $code = 1
 try {
