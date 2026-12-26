@@ -1490,6 +1490,18 @@ static void usage(void)
 #endif
 }
 
+/* exit() menunggu utas yang masih mencari nama iPad di jaringan, sampai lima detik. Semuanya
+ * sudah dibereskan, jadi langsung keluar. */
+static int keluar(int kode)
+{
+    fflush(stdout);
+    fflush(stderr);
+#ifndef G_OS_WIN32
+    _exit(kode);
+#endif
+    return kode;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef G_OS_WIN32
@@ -1519,9 +1531,9 @@ int main(int argc, char **argv)
     }
 #endif
     if (g_str_equal(cmd, "share"))
-        return cmd_share(argc - 1, argv + 1);
+        return keluar(cmd_share(argc - 1, argv + 1));
     if (g_str_equal(cmd, "receive"))
-        return cmd_receive(argc - 1, argv + 1);
+        return keluar(cmd_receive(argc - 1, argv + 1));
 #ifdef G_OS_WIN32
     if (g_str_equal(cmd, "on"))
         return win_cmd_on(argc - 1, argv + 1);

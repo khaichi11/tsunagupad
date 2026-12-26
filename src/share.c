@@ -289,6 +289,20 @@ static void on_deep_element_added(GstBin *bin, GstBin *sub_bin, GstElement *elem
     tune_rtx(element);
 }
 
+/* libnice meminta router membuka port ke internet lewat UPnP. iPad ada di jaringan yang sama,
+ * jadi itu tidak perlu. */
+static void tanpa_upnp(GObject *ice)
+{
+    GObject *agen = NULL;
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(ice), "agent"))
+        g_object_get(ice, "agent", &agen, NULL);
+    if (!agen)
+        return;
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(agen), "upnp"))
+        g_object_set(agen, "upnp", FALSE, NULL);
+    g_object_unref(agen);
+}
+
 /* ---------- negosiasi WebRTC ---------- */
 
 static void on_offer_created(GstPromise *promise, gpointer data)
@@ -1228,6 +1242,7 @@ gboolean share_start(App *app, GError **error)
     g_object_get(app->webrtc, "ice-agent", &ice, NULL);
     if (ice) {
         g_object_set(ice, "min-rtp-port", RTP_PORT_MIN, "max-rtp-port", RTP_PORT_MAX, NULL);
+        tanpa_upnp(ice);
         g_object_unref(ice);
     }
 
