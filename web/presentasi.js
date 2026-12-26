@@ -32,7 +32,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-22';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-23';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 /* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
@@ -491,6 +491,7 @@ function connect() {
       /* Laptop belum punya cadangan: kirim punya HP. */
       setTimeout(() => { if (!terimaCadangan && teks) kirimVersi(); }, 400);
       terimaCadangan = false;
+      kirimCoretan();
     } else if (msg.type === 'offer') {
       terimaOffer(msg.sdp, msg.n).catch((e) => console.error(e));
     } else if (msg.type === 'ice') {
@@ -1172,6 +1173,20 @@ $('btn-mode-lihat').onclick = () => aturMode('lihat');
 $('btn-mode-coret').onclick = () => aturMode('coret');
 $('btn-mode-sentuh').onclick = () => aturMode('sentuh');
 
+/* Laptop menghapus coretan HP yang putus. Begitu tersambung lagi dikirim ulang, supaya
+ * layar laptop sama dengan yang tampil di sini; coretan yang sangat panjang dijarangkan. */
+function kirimCoretan() {
+  if (!goresan.length) return;
+  const jarang = Math.ceil(goresan.reduce((n, g) => n + g.titik.length, 0) / 3000);
+  send({ type: 'gambar', aksi: 'hapus' });
+  for (const g of goresan) {
+    g.titik.forEach(([x, y], i) => {
+      if (i === 0) send({ type: 'gambar', aksi: 'mulai', x, y, warna: g.warna, tebal: g.tebal });
+      else if (i % jarang === 0 || i === g.titik.length - 1) send({ type: 'gambar', aksi: 'titik', x, y });
+    });
+  }
+}
+
 function hapusCoretan() {
   goresan = [];
   sedangGores = null;
@@ -1246,7 +1261,8 @@ document.addEventListener('visibilitychange', () => {
 
 /* Keyboard eksternal di HP/iPad juga bisa dipakai. */
 document.addEventListener('keydown', (e) => {
-  if (!$('editor').hidden) return;
+  /* Yang sedang diketik di kolom isian bukan perintah slide; tombol yang tertahan cukup sekali. */
+  if (!$('editor').hidden || e.repeat || e.target.closest?.('input, textarea, select')) return;
   if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); $('btn-maju').click(); }
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); $('btn-mundur').click(); }
 });
@@ -1298,7 +1314,7 @@ function tampilVersi() {
     const b = document.createElement('button');
     b.className = x.id === vs.aktif ? 'aktif' : '';
     const jumlah = urai(x.teks || '', false).length;
-    b.innerHTML = `<span class="no">${x.id === vs.aktif ? '●' : ''}</span><span>${esc(x.nama)}</span><span class="jumlah">${jumlah} slide</span>`;
+    b.innerHTML = `<span class="no">${x.id === vs.aktif ? '●' : ''}</span><span>${esc(String(x.nama ?? ''))}</span><span class="jumlah">${jumlah} slide</span>`;
     b.onclick = () => { pilihVersi(x.id); $('versi').hidden = true; };
     el.appendChild(b);
   });

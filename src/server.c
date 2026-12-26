@@ -103,7 +103,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-22"
+#define VERSI_WEB_PRESENTASI "presentasi-23"
 
 static char *contekan_path(const char *name)
 {
@@ -477,6 +477,20 @@ static void kabel_lepas(Client *c)
     g_object_unref(k);
 }
 
+/* Coretan di atas semua jendela laptop milik HP yang menggambarnya. HP yang putus sebentar
+ * mengirimnya lagi begitu kembali; yang tidak kembali tidak meninggalkannya di layar. */
+#define CORETAN_SISA 5      /* detik */
+static gboolean coretan_ada;
+static guint coretan_timer;
+
+static gboolean coretan_hapus(gpointer data)
+{
+    coretan_timer = 0;
+    coretan_ada = FALSE;
+    tsunagu_event("gambar", "aksi", "hapus", NULL);
+    return G_SOURCE_REMOVE;
+}
+
 /* Lepas klien aktif: hentikan stream dan lepaskan tombol yang masih ditekan. */
 static void drop_active(App *app)
 {
@@ -484,6 +498,8 @@ static void drop_active(App *app)
     if (!c)
         return;
     app->client = NULL;
+    if (coretan_ada && !coretan_timer)
+        coretan_timer = g_timeout_add_seconds(CORETAN_SISA, coretan_hapus, NULL);
     idle_inhibit_set(FALSE);
     share_stop(app);
     kabel_lepas(c);
@@ -569,6 +585,13 @@ gboolean server_kirim_berkas(App *app, const char *path, GError **error)
         return berkas_kirim(berkas_klien(c), path, berkas_hasil, NULL, error);
     }
     return localsend_kirim(app->localsend, path, error);
+}
+
+/* Jam HP dalam ms. Angka yang tidak masuk akal dijepit: selisihnya tetap muat, dan yang disimpan
+ * tetap JSON yang bisa dibaca lagi. */
+static gint64 jam_hp(JsonObject *o, const char *nama)
+{
+    return (gint64) CLAMP(json_object_get_double_member_with_default(o, nama, 0), 0.0, 1e15);
 }
 
 /* ---------- gambar contekan ----------
@@ -723,7 +746,7 @@ static void save_gambar(JsonObject *o)
             g_list_free(keys);
         }
         json_builder_set_member_name(b, nama);
-        json_builder_add_double_value(b, json_object_get_double_member_with_default(o, "t", 0));
+        json_builder_add_double_value(b, jam_hp(o, "t"));
         json_builder_end_object(b);
         JsonNode *root = json_builder_get_root(b);
         char *text = json_to_string(root, TRUE);
@@ -783,7 +806,7 @@ static void save_contekan_versi(JsonObject *o)
     g_mkdir_with_parents(dir, 0700);
     char *pd = contekan_path("contekan_versi.json"), *pw = contekan_path("contekan_versi.waktu");
     char waktu[G_ASCII_DTOSTR_BUF_SIZE];
-    g_ascii_dtostr(waktu, sizeof waktu, json_object_get_double_member_with_default(o, "t", 0));
+    g_ascii_dtostr(waktu, sizeof waktu, jam_hp(o, "t"));
     g_file_set_contents_full(pd, data, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
     g_file_set_contents_full(pw, waktu, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
     g_free(pd);
@@ -826,7 +849,7 @@ static void save_contekan(JsonObject *o)
     g_mkdir_with_parents(dir, 0700);
     char *pt = contekan_path("contekan.txt"), *pw = contekan_path("contekan.waktu");
     char waktu[G_ASCII_DTOSTR_BUF_SIZE];
-    g_ascii_dtostr(waktu, sizeof waktu, json_object_get_double_member_with_default(o, "t", 0));
+    g_ascii_dtostr(waktu, sizeof waktu, jam_hp(o, "t"));
     g_file_set_contents_full(pt, text, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
     g_file_set_contents_full(pw, waktu, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
     g_free(dir);
@@ -912,8 +935,7 @@ static void handle_tombol(Client *c, JsonObject *o)
 {
     App *app = c->app;
     gint64 now = g_get_real_time() / 1000;
-    gint64 t = (gint64) json_object_get_double_member_with_default(o, "t", 0);
-    gint64 umur = now - (t + c->beda_jam);
+    gint64 umur = now - (jam_hp(o, "t") + c->beda_jam);
     JsonArray *arr = json_object_has_member(o, "kode") ? json_object_get_array_member(o, "kode") : NULL;
     const char *target = json_object_get_string_member_with_default(o, "target", NULL);
     const char *hasil;
@@ -992,6 +1014,10 @@ static void handle_gambar(Client *c, JsonObject *o)
     const char *w = json_object_get_string_member_with_default(o, "warna", "");
     if (w && strlen(w) == 7 && w[0] == '#' && strspn(w + 1, "0123456789abcdefABCDEF") == 6)
         g_strlcpy(warna, w, sizeof warna);
+    if (coretan_timer)
+        g_source_remove(coretan_timer);
+    coretan_timer = 0;
+    coretan_ada = !g_str_equal(aksi, "hapus");
     tsunagu_event("gambar", "aksi", aksi, "x", x, "y", y, "warna", warna, "tebal", tebal, NULL);
 }
 
@@ -1442,7 +1468,7 @@ static void handle_hello(Client *c, JsonObject *o)
     const char *nama = json_object_get_string_member_with_default(o, "nama", "");
     c->nama = g_utf8_make_valid(nama ? nama : "", MIN(strlen(nama ? nama : ""), 60));
     if (json_object_has_member(o, "jam")) {
-        c->beda_jam = g_get_real_time() / 1000 - (gint64) json_object_get_double_member_with_default(o, "jam", 0);
+        c->beda_jam = g_get_real_time() / 1000 - jam_hp(o, "jam");
         c->punya_jam = TRUE;
     }
     c->pratinjau = json_object_get_boolean_member_with_default(o, "pratinjau", FALSE);
@@ -1597,7 +1623,7 @@ static void handle_message(Client *c, JsonObject *o)
         json_builder_set_member_name(b, "type");
         json_builder_add_string_value(b, "pong");
         json_builder_set_member_name(b, "t");
-        json_builder_add_double_value(b, json_object_get_double_member_with_default(o, "t", 0));
+        json_builder_add_double_value(b, CLAMP(json_object_get_double_member_with_default(o, "t", 0), 0.0, 1e15));
         json_builder_end_object(b);
         send_builder(c, b);
         g_object_unref(b);

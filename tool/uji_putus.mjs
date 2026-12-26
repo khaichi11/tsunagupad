@@ -73,17 +73,49 @@ try {
 
   d = jalankan(program, ['share', '--test-source', '--encoder', 'cpu', '--no-input', '--no-localsend']);
   await d.sampai((k) => k.event === 'ready');
-  const kembali = async (nama, alamat, tampil) => {
+  const kembali = async (nama, alamat, tampil, awalnya = async () => {}, akhirnya = async () => {}) => {
     const lewat = await perantaraBaru();
     const h = await peramban.halaman(`http://127.0.0.1:${lewat.port}/${alamat}#k=${kode()}`, AWAL);
     harap(`${nama} tersambung`, await h.sampai(tampil, 20000), await h.nilai('document.body.innerText.slice(0, 200)'));
+    await awalnya(h);
     d.kejadian.length = 0;
     const mulai = Date.now();
     lewat.bekukan();
     const lagi = await d.sampai((k) => k.event === 'client' && k.state === 'connected', 20000);
     harap(`${nama} tersambung lagi sendiri`, lagi && await h.sampai(tampil, 10000), `${Date.now() - mulai} ms`);
     harap(`tidak ada galat di ${nama}`, h.catatan.length === 0, h.catatan);
+    await akhirnya(h);
     await h.tutup();
+  };
+
+  /* Coretan HP tampil di atas semua jendela laptop: harus sama dengan yang di HP, dan hilang bersamanya. */
+  const coretan = () => d.kejadian.filter((k) => k.event === 'gambar').map((k) => k.aksi).join(' ');
+  const mencoret = async (h) => {
+    await h.nilai(`goresan = [{ warna: '#112233', tebal: 6, titik: [[.1, .1], [.2, .2], [.3, .3]] },
+      { warna: '#ff3b30', tebal: 14, titik: [[.5, .5]] }]; kirimCoretan()`);
+    harap('coretan dari HP sampai', await d.sampai((k) => k.aksi === 'mulai' && k.tebal === '14'), coretan());
+
+    /* Keyboard luar: spasi di kolom isian tetap spasi, di luar kolom memajukan slide sekali saja. */
+    const tombol = async (type, key, lain = {}) => h.kirim('Input.dispatchKeyEvent', { type, key, code: key === ' ' ? 'Space' : key,
+      windowsVirtualKeyCode: key === ' ' ? 32 : 39, ...(type === 'keyDown' && key === ' ' ? { text: ' ' } : {}), ...lain });
+    await h.nilai(`{ window.maju = 0; $('btn-maju').addEventListener('click', () => { maju++; }); $('menu').hidden = false;
+      $('sasaran').value = 'google'; $('sasaran').focus(); $('sasaran').setSelectionRange(6, 6); }`);
+    await tombol('keyDown', ' ');
+    await tombol('keyUp', ' ');
+    harap('spasi di kolom jendela sasaran tidak memajukan slide', await h.nilai('maju === 0 && $("sasaran").value === "google "'),
+      await h.nilai('[maju, $("sasaran").value, document.activeElement.id]'));
+    await h.nilai('$("sasaran").blur(); $("menu").hidden = true');
+    await tombol('keyDown', 'ArrowRight');
+    for (let i = 0; i < 5; i++) { await tombol('keyDown', 'ArrowRight', { autoRepeat: true }); await tunggu(100); }
+    await tombol('keyUp', 'ArrowRight');
+    harap('panah kanan yang ditahan memajukan slide sekali', await h.nilai('maju') === 1, await h.nilai('maju'));
+  };
+  const coretanIkut = async (h) => {
+    await tunggu(6000);
+    harap('coretan yang sama tampil lagi sesudah tersambung', coretan() === 'hapus mulai titik titik mulai', coretan());
+    d.kejadian.length = 0;
+    await h.nilai('document.location = "about:blank"');
+    harap('coretan hilang dari layar laptop bila HP-nya pergi', await d.sampai((k) => k.event === 'gambar' && k.aksi === 'hapus', 9000), d.kejadian);
   };
   await kembali('layar iPad', '', 'ready && kabel && kabel.hidup && kabel.frame > 3 && overlay.hidden');
 
