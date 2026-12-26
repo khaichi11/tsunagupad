@@ -577,6 +577,13 @@ jobs:
           if (-not $selesai -or $p.ExitCode -eq 0) { throw "tetap berjalan walau port-nya terpakai" }
           if (-not (Select-String -Path second3.log -Pattern 'Port 18767 sedang dipakai' -Quiet)) { throw "alasannya tidak dijelaskan" }
           if ((& $exe monitors) -match '"virtual":true') { throw "monitor virtual tertinggal sesudah gagal mulai" }
+      - name: Uji Windows ke iPad ujung ke ujung (layar sungguhan, monitor utama dan layar tambahan)
+        if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          node tool/uji_layar_windows.mjs "$env:ProgramFiles\Tsunagu-Pad\bin\tsunagupad.exe"
+          exit $LASTEXITCODE
       - name: Uji penerima AirPlay (tetap jalan dan bisa ditemukan lewat mDNS)
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
