@@ -182,6 +182,21 @@ jobs:
       - name: Uji layar dan kendali iPad dalam satu jendela (UxPlay, BlueZ, dan iPad tiruan)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_ipad.mjs "$PWD/build/tsunagupad"
+      # Yang tiruan hanya radio dan iPad-nya; di laptop pengguna pun BlueZ dan kernelnya seperti ini.
+      - name: Uji kendali iPad dengan BlueZ dan kernel yang asli
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends bluez python3-pip python3-cryptography python3-typing-extensions
+          sudo systemctl mask --now bluetooth
+          sudo modprobe hci_vhci || sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || true
+          if ! sudo modprobe hci_vhci; then
+            echo "::notice::Kernel mesin ini tanpa hci_vhci; uji dengan BlueZ yang asli dilewati"
+            exit 0
+          fi
+          python3 -m pip install --quiet --target build/py --no-deps --require-hashes -r tool/uji_bluez.txt
+          cc -O1 -g -Wall -Isrc $(pkg-config --cflags gio-unix-2.0) -o build/uji_bthid \
+            tool/uji_bthid.c src/bthid.c src/bthid_laporan.c $(pkg-config --libs gio-unix-2.0)
+          sudo PYTHONPATH=build/py python3 tool/uji_bluez.py build/uji_bthid
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: |

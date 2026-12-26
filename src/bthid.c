@@ -124,13 +124,15 @@ struct _Bthid {
     char *perangkat, *nama;         /* iPad yang sedang tersambung */
     char *tamu, *nama_tamu;         /* sudah menyambung, belum berlangganan laporannya */
     gint64 tamu_sejak;
+    gboolean tamu_dilihat, tamu_terpasang;
     gboolean tamu_lama;             /* sudah dipasangkan sejak sebelum menyambung */
-    gboolean tamu_terpasang;
     guint tamu_timer, ganda_timer;
     gboolean diumumkan_ulang;
+    gboolean ganda_nanti;           /* iPad pergi sebelum layanannya sempat dipasang ulang */
     gint64 ditolak_sejak;           /* perangkat yang pergi lagi seketika tanpa memasangkan */
     GDBusMethodInvocation *tanya;   /* pemasangan yang menunggu jawaban pengguna */
     gboolean terpasang, rusak;
+    gboolean kuno;                  /* BlueZ sebelum 5.85 */
     guint istirahat_timer;
 };
 
@@ -358,12 +360,32 @@ static void pasang_ulang(Bthid *b)
     panggil(b, b->adaptor, "org.bluez.GattManager1", "UnregisterApplication", g_variant_new("(o)", AKAR), pasang_lagi);
 }
 
-static gboolean ganda(gpointer data)
+static gboolean ganda_dicek(gpointer data)
 {
     Bthid *b = data;
     b->ganda_timer = 0;
-    pasang_ulang(b);
+    if (!b->langganan)          /* iPad tidak mengikuti layanan yang dipasang ulang */
+        b->kabar(BTHID_LUPA, b->nama ? b->nama : "iPad", b->user);
     return G_SOURCE_REMOVE;
+}
+
+static gboolean ganda(gpointer data)
+{
+    Bthid *b = data;
+    pasang_ulang(b);
+    b->ganda_nanti = FALSE;
+    b->ganda_timer = g_timeout_add(TUNGGU_BARU, ganda_dicek, b);
+    return G_SOURCE_REMOVE;
+}
+
+/* Layanannya dipasang ulang selagi iPad tersambung. iPad dibiarkan selesai dulu dengan yang
+ * sekarang. */
+static void ganda_tunggu(Bthid *b)
+{
+    if (b->ganda_timer)
+        g_source_remove(b->ganda_timer);
+    b->ganda_nanti = TRUE;
+    b->ganda_timer = g_timeout_add(1500, ganda, b);
 }
 
 static gboolean tamu_dicek(gpointer data)
@@ -382,18 +404,23 @@ static gboolean tamu_dicek(gpointer data)
 static void tamu_dapat(Bthid *b, GVariant *v, GError *e)
 {
     const char *nama, *jenis = "";
-    gboolean terpasang = FALSE;
+    gboolean terpasang = FALSE, terikat = FALSE;
     GVariant *sifat = sifat_perangkat(v, &nama);
     if (b->tamu && !b->perangkat) {
         if (sifat) {
             g_variant_lookup(sifat, "Icon", "&s", &jenis);
             g_variant_lookup(sifat, "Paired", "b", &terpasang);
+            g_variant_lookup(sifat, "Bonded", "b", &terikat);
         }
         if (!sifat || g_str_has_prefix(jenis, "audio-") || g_str_has_prefix(jenis, "input-")) {
             tamu_pergi(b);              /* headset, mouse, dan sejenisnya milik laptop ini */
         } else {
             g_free(b->nama_tamu);
             b->nama_tamu = g_strdup(nama);
+            /* Sesudah laptop dinyalakan ulang, Paired baru benar begitu sambungannya dienkripsi. */
+            if (!b->tamu_dilihat)
+                b->tamu_lama = terpasang || terikat;
+            b->tamu_dilihat = TRUE;
             b->tamu_terpasang = terpasang;
             if (terpasang)
                 mulai_tahan(b, sifat);
@@ -406,15 +433,14 @@ static void tamu_dapat(Bthid *b, GVariant *v, GError *e)
     g_clear_pointer(&sifat, g_variant_unref);
 }
 
-static void tamu_datang(Bthid *b, const char *path, gboolean baru_dipasangkan)
+static void tamu_datang(Bthid *b, const char *path)
 {
     if (g_strcmp0(b->tamu, path) != 0) {
         tamu_pergi(b);
         b->tamu = g_strdup(path);
         b->tamu_sejak = g_get_monotonic_time();
-        b->tamu_terpasang = FALSE;
+        b->tamu_dilihat = b->tamu_terpasang = b->tamu_lama = FALSE;
     }
-    b->tamu_lama = !baru_dipasangkan;
     sifatnya(b, path, tamu_dapat);
 }
 
@@ -442,6 +468,8 @@ static void tersambung(Bthid *b, const char *perangkat)
         return;
     }
     iklankan(b, FALSE);
+    if (b->ganda_nanti)
+        ganda_tunggu(b);
     sifatnya(b, perangkat, perangkat_dapat);
 }
 
@@ -471,7 +499,7 @@ static void menyambung(Bthid *b, const char *path)
     if (g_hash_table_contains(b->pelanggan, path))
         tersambung(b, path);
     else if (b->iklan)
-        tamu_datang(b, path, FALSE);
+        tamu_datang(b, path);
 }
 
 /* Perangkat yang belum dikenal dikabarkan sebagai objek baru yang sudah tersambung. */
@@ -512,7 +540,7 @@ static void bluez_berubah(GDBusConnection *c, const char *pengirim, const char *
                 b->kabar(lupa ? BTHID_LUPA : BTHID_MENUNGGU, lupa ? "iPad" : NAMA_IKLAN, b->user);
         }
     } else if (g_variant_lookup(sifat, "Paired", "b", &ada) && ada && g_strcmp0(b->tamu, path) == 0) {
-        tamu_datang(b, path, TRUE);
+        tamu_datang(b, path);
     }
     g_variant_unref(sifat);
 }
@@ -624,19 +652,17 @@ static void unsur_panggil(GDBusConnection *c, const char *pengirim, const char *
         g_dbus_method_invocation_return_dbus_error(inv, "org.bluez.Error.NotSupported", "NotSupported");
         if (u->laporan && g_variant_lookup(opsi, "device", "&o", &perangkat)) {
             guint bit = 1u << u->laporan;
-            if (b->langganan & bit && g_hash_table_contains(b->pelanggan, perangkat)) {
-                /* Dipasangkan ulang: BlueZ masih menyimpan langganannya yang lama dan mengirim
-                 * tiap laporan dua kali, sampai layanannya dipasang ulang. iPad dibiarkan
-                 * selesai dulu dengan yang sekarang. */
-                tersambung(b, perangkat);
-                if (b->ganda_timer)
-                    g_source_remove(b->ganda_timer);
-                b->ganda_timer = g_timeout_add(1500, ganda, b);
-            } else {
-                g_hash_table_add(b->pelanggan, g_strdup(perangkat));
-                b->langganan |= bit;
-                tersambung(b, perangkat);
-            }
+            /* Dipasangkan ulang: BlueZ masih menyimpan langganannya yang lama dan mengirim
+             * tiap laporan dua kali. */
+            gboolean lagi = b->langganan & bit && g_hash_table_contains(b->pelanggan, perangkat);
+            /* Baru dipasangkan: BlueZ sebelum 5.85 mencatat langganan ini pada alamat sementara
+             * iPad, dan menghapusnya begitu iPad kembali dengan alamat lain. */
+            gboolean sementara = b->kuno && b->tamu && !b->tamu_lama;
+            g_hash_table_add(b->pelanggan, g_strdup(perangkat));
+            b->langganan |= bit;
+            tersambung(b, perangkat);
+            if (lagi || sementara)      /* dua-duanya beres bila layanannya dipasang ulang */
+                ganda_tunggu(b);
         }
         g_variant_unref(opsi);
     } else {
@@ -769,8 +795,8 @@ static void menyala(Bthid *b, GVariant *v, GError *e)
             g_variant_new("(os)", AKAR "/agen", "DisplayYesNo"), agen_siap);
 }
 
-/* Adaptor pertama yang bisa beriklan sebagai perangkat BLE. */
-static char *pilih_adaptor(GVariant *objek, gboolean *nyala, char **alias, AlamatL2 *alamat)
+/* Adaptor pertama yang bisa beriklan sebagai perangkat BLE, dan sifat-sifatnya. */
+static char *pilih_adaptor(GVariant *objek, GVariant **sifat)
 {
     char *hasil = NULL;
     GVariantIter i;
@@ -781,18 +807,13 @@ static char *pilih_adaptor(GVariant *objek, gboolean *nyala, char **alias, Alama
         GVariant *a = g_variant_lookup_value(isi, "org.bluez.Adapter1", G_VARIANT_TYPE_VARDICT);
         GVariant *g = g_variant_lookup_value(isi, "org.bluez.GattManager1", NULL);
         GVariant *k = g_variant_lookup_value(isi, "org.bluez.LEAdvertisingManager1", NULL);
-        gboolean on = FALSE;
         if (a && g && k && !hasil) {
             const char **peran = NULL;
-            g_variant_lookup(a, "Powered", "b", &on);
             /* BlueZ lama tidak menyebut perannya. */
             if (!g_variant_lookup(a, "Roles", "^a&s", &peran) || g_strv_contains(peran, "peripheral")) {
                 hasil = g_strdup(path);
-                *nyala = on;
-                if (alias)
-                    g_variant_lookup(a, "Alias", "s", alias);
-                if (alamat)
-                    baca_alamat(a, alamat);
+                if (sifat)
+                    *sifat = g_variant_ref(a);
             }
             g_free(peran);
         }
@@ -808,10 +829,22 @@ static char *pilih_adaptor(GVariant *objek, gboolean *nyala, char **alias, Alama
 static void objek_dapat(Bthid *b, GVariant *v, GError *e)
 {
     gboolean nyala = FALSE;
-    b->adaptor = v ? pilih_adaptor(v, &nyala, &b->alias, &b->ini) : NULL;
-    if (!b->adaptor)
+    GVariant *sifat = NULL;
+    const char *model;
+    guint versi;
+    b->adaptor = v ? pilih_adaptor(v, &sifat) : NULL;
+    if (!b->adaptor) {
         gagal(b, "tidak-ada", e);
-    else if (nyala)
+        return;
+    }
+    g_variant_lookup(sifat, "Powered", "b", &nyala);
+    g_variant_lookup(sifat, "Alias", "s", &b->alias);
+    baca_alamat(sifat, &b->ini);
+    /* Di sini BlueZ menyebut versinya, 5.72 sebagai 0548. */
+    if (g_variant_lookup(sifat, "Modalias", "&s", &model) && sscanf(model, "usb:v1D6Bp0246d%4x", &versi) == 1)
+        b->kuno = versi < 0x0555;
+    g_variant_unref(sifat);
+    if (nyala)
         menyala(b, NULL, NULL);
     else
         panggil(b, b->adaptor, "org.freedesktop.DBus.Properties", "Set",
@@ -836,8 +869,7 @@ gboolean bthid_ada(void)
         return FALSE;
     GVariant *v = g_dbus_connection_call_sync(c, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", NULL,
                                               NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 1500, NULL, NULL);
-    gboolean nyala = FALSE;
-    char *a = v ? pilih_adaptor(v, &nyala, NULL, NULL) : NULL;
+    char *a = v ? pilih_adaptor(v, NULL) : NULL;
     gboolean ada = a != NULL;
     g_free(a);
     g_clear_pointer(&v, g_variant_unref);
