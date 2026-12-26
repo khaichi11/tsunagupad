@@ -1039,7 +1039,8 @@ static int cmd_receive(char **argv)
     win_stop_stale_receive();
     win_stop_stale_share(port);
 #else
-    stop_stale(match_lama, &(Lama) { .port = port, .airplay = airplay.nama });
+    /* Tanpa AirPlay di sini, UxPlay bernama sama itu milik program lain yang sedang dipakai. */
+    stop_stale(match_lama, &(Lama) { .port = port, .airplay = no_airplay ? NULL : airplay.nama });
 #endif
 
     app.token = load_token(reset_token);
