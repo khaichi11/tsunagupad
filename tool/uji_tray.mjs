@@ -222,8 +222,8 @@ try {
   harap('berbagi layar menyala dari panel', await sampai(terbuka, 40000));
   peramban = await bukaPeramban();
   const h = await peramban.halaman(`http://127.0.0.1:8765/presentasi.html#k=${kode()}`);
-  harap('halaman presentasi tersambung', await sampai(async () => await h.nilai('siap')
-    || (jawab('Tsunagu-Pad: izinkan perangkat?', 6, 1), await h.nilai('siap')), 40000), await h.nilai(`$('pesan').textContent`));
+  harap('halaman presentasi tersambung', await sampai(async () => await h.sampai('siap', 1500)
+    || (jawab('Tsunagu-Pad: izinkan perangkat?', 6, 1), false), 40000), await h.nilai(`$('pesan').textContent`));
   const TITIK = [[.4, .5], [.6, .5], [.5, .3], [.2, .8]];      // jauh dari pemberitahuan di kanan bawah
   const semula = warnaLayar(TITIK, '');
   harap('layarnya bisa dibaca', /^(lain|hitam)(,(lain|hitam)){3}$/.test(semula), semula);
