@@ -128,7 +128,8 @@ if [[ $hotspot_was_active -eq 1 ]]; then
     systemctl start tsunagupad-hotspot.service || warn "Hotspot gagal menyala ulang: journalctl -u tsunagupad-hotspot"
 fi
 
-if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+# Tanpa pipa: grep -q yang berhenti lebih dulu membuat ufw gagal, dan pipefail melewati semua ini.
+if command -v ufw >/dev/null && [[ $(ufw status) == *"Status: active"* ]]; then
     say "Membuka port di firewall (UFW), hanya untuk jaringan lokal dan Tailscale"
     # Versi lama membuka port untuk alamat mana pun; aturan itu diganti dengan
     # aturan yang hanya menerima jaringan privat, link-local, dan Tailscale

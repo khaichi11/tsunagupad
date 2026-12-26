@@ -258,6 +258,9 @@ jobs:
             udevadm info -q property /dev/uinput | grep '^TAGS=.*:uaccess:'
           fi
           test "$(sudo stat -c %G:%a /etc/tsunagupad/hotspot.conf)" = sudo:640
+          # Kata sandi hotspot tidak boleh tertinggal sesudah paketnya dihapus bersih.
+          sudo apt-get purge -y tsunagupad
+          test ! -e /etc/tsunagupad
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.nama }}

@@ -88,7 +88,7 @@ Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libgstreamer1.0-0,
  gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-pipewire,
  pipewire, xdg-desktop-portal, xdg-desktop-portal-gnome
 Recommends: gstreamer1.0-vaapi, gstreamer1.0-plugins-ugly, gstreamer1.0-libav,
- network-manager, iw, hostapd, dnsmasq, uxplay, avahi-daemon, bluez
+ network-manager, iw, iptables, hostapd, dnsmasq-base, uxplay, avahi-daemon, bluez
 Section: utils
 Priority: optional
 Homepage: https://github.com/khaichi11/tsunagupad
@@ -164,6 +164,19 @@ fi
 exit 0
 PRE
 chmod 755 "$root/DEBIAN/prerm"
+
+cat > "$root/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+# Berisi kata sandi Wi-Fi. Dibiarkan bila pemasangan lewat install.sh masih memakainya.
+if [ "$1" = purge ] && [ ! -e /usr/local/lib/tsunagupad/hotspot-config ]; then
+    rm -f /etc/tsunagupad/hotspot.conf
+    rmdir /etc/tsunagupad 2>/dev/null || true
+fi
+systemctl daemon-reload 2>/dev/null || true
+exit 0
+POSTRM
+chmod 755 "$root/DEBIAN/postrm"
 
 say "Mengemas"
 dpkg-deb --build --root-owner-group "$root" "$deb" >/dev/null
