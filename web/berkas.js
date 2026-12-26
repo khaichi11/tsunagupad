@@ -170,9 +170,11 @@ const TsunaguBerkas = (() => {
       it.jalan = 0;
       it.boleh = false;
       it.akhir = undefined;
+      const id = it.id;
       this.berubah(it);
       this.#unggah(it).then((sebab) => {
-        if (this.keluar !== it) return;       // sambungannya putus; sudah diantrekan lagi
+        /* Sambungannya putus; sudah diantrekan lagi, dan mungkin sudah dikirim ulang dengan nomor lain. */
+        if (this.keluar !== it || it.id !== id) return;
         this.keluar = null;
         if (sebab === null) {
           it.file = null;
@@ -186,13 +188,16 @@ const TsunaguBerkas = (() => {
 
     /* null bila berhasil, atau sebab gagalnya. */
     async #unggah(it) {
-      const hidup = () => this.keluar === it && it.akhir === undefined;
+      /* Pembacaan berkas bisa selesai sesudah sambungannya putus dan berkasnya dikirim ulang:
+       * kiriman yang lama berhenti di situ, tidak ikut mengisi yang baru. */
+      const id = it.id;
+      const hidup = () => this.keluar === it && it.id === id && it.akhir === undefined;
       const sampai = async (syarat) => {
         while (hidup() && !syarat()) await new Promise((ok) => { it.bangun = ok; });
-        it.bangun = null;
+        if (it.id === id) it.bangun = null;
         return hidup();
       };
-      this.#json(TAWAR, it.id, { nama: it.nama, ukuran: it.ukuran });
+      this.#json(TAWAR, id, { nama: it.nama, ukuran: it.ukuran });
       if (await sampai(() => it.boleh)) {
         try {
           let lanjut = it.file.slice(0, BLOK).arrayBuffer();
@@ -204,16 +209,16 @@ const TsunaguBerkas = (() => {
             for (let o = 0; o < blok.length; o += POTONG) {
               const p = blok.subarray(o, o + POTONG);
               if (!await sampai(() => kirim + p.length - it.jalan <= JENDELA)) break;
-              this.#pesan(ISI, it.id, p);
+              this.#pesan(ISI, id, p);
               kirim += p.length;
             }
           }
         } catch (e) {
-          if (hidup()) this.#pesan(BATAL, it.id, new Uint8Array(0));
+          if (hidup()) this.#pesan(BATAL, id, new Uint8Array(0));
           return e.message || 'Berkas tidak bisa dibaca';
         }
         if (hidup()) {
-          this.#pesan(HABIS, it.id, new Uint8Array(0));
+          this.#pesan(HABIS, id, new Uint8Array(0));
           await sampai(() => false);
         }
       }

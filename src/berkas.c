@@ -149,7 +149,7 @@ char *berkas_nama_aman(const char *nama)
     for (char *p = s; *p;) {
         gunichar c = g_utf8_get_char(p);
         char *lanjut = g_utf8_next_char(p);
-        if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069))
+        if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) || c == 0x200E || c == 0x200F || c == 0x061C)
             *isi++ = '_';
         else
             while (p < lanjut)
@@ -160,28 +160,27 @@ char *berkas_nama_aman(const char *nama)
     for (char *p = s; *p; p++)
         if ((guchar) *p < 0x20 || *p == 0x7f || strchr("\\/:*?\"<>|", *p))
             *p = '_';
-    char *awal = s;
+    gsize len = strlen(s);
+    /* Yang terlalu panjang dipotong dari depan supaya akhirannya tetap ada. */
+    char *awal = len > 180 ? g_utf8_find_next_char(s + len - 180, NULL) : s;
     while (*awal == '.' || *awal == ' ')
         awal++;
-    gsize len = strlen(awal);
-    if (len > 180) {                /* sisakan akhirannya */
-        awal = g_utf8_find_next_char(awal + len - 180, NULL);
-        len = strlen(awal);
-    }
+    len = strlen(awal);
     while (len && (awal[len - 1] == ' ' || awal[len - 1] == '.'))
         awal[--len] = '\0';
     char *hasil = g_strdup(len ? awal : "berkas");
     g_free(s);
-    static const char *const dilarang[] = { "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4",
-                                            "lpt1", "lpt2", "lpt3", "lpt4", "desktop.ini" };
+    /* Nama perangkat keras di Windows, dengan akhiran apa pun, dan pengatur tampilan folder. */
+    static const char *const dilarang[] = { "con", "prn", "aux", "nul", "conin$", "conout$", NULL };
     char *pokok = g_ascii_strdown(hasil, strcspn(hasil, "."));
-    for (guint i = 0; i < G_N_ELEMENTS(dilarang); i++)
-        if (g_str_equal(pokok, dilarang[i]) || g_ascii_strcasecmp(hasil, dilarang[i]) == 0) {
-            char *baru = g_strconcat("_", hasil, NULL);
-            g_free(hasil);
-            hasil = baru;
-            break;
-        }
+    g_strchomp(pokok);
+    const char *nomor = g_str_has_prefix(pokok, "com") || g_str_has_prefix(pokok, "lpt") ? pokok + 3 : "";
+    if (g_strv_contains(dilarang, pokok) || g_ascii_strcasecmp(hasil, "desktop.ini") == 0 ||
+        (g_ascii_isdigit(*nomor) && !nomor[1]) || g_str_equal(nomor, "¹") || g_str_equal(nomor, "²") || g_str_equal(nomor, "³")) {
+        char *baru = g_strconcat("_", hasil, NULL);
+        g_free(hasil);
+        hasil = baru;
+    }
     g_free(pokok);
     return hasil;
 }
@@ -620,7 +619,7 @@ gboolean berkas_kirim(Berkas *b, const char *path, BerkasHasil hasil, gpointer u
     Keluar *k = g_new0(Keluar, 1);
     k->b = b;
     k->id = NOMOR_AWAL + ++b->nomor;
-    k->nama = g_path_get_basename(path);
+    k->nama = g_filename_display_basename(path);
     k->in = G_INPUT_STREAM(in);
     k->hasil = hasil;
     k->user = user;

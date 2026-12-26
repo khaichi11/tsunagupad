@@ -15,6 +15,7 @@ import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { bersihkan, izinkan, jalankan, rumah } from './daemon.mjs';
 import { hex, hpJaringan, kirimBerkas, kirimSebagian, rahasia, sidik, terimaBerkas } from './hp_tiruan.mjs';
 import { harap, lulus, portBebas, tunggu } from './peramban.mjs';
@@ -39,8 +40,40 @@ if (!portKosong) {
   process.exit(2);
 }
 
+/* Sambungan putus selagi halaman masih membaca berkasnya: kiriman yang lama tidak boleh ikut mengisi
+ * kiriman ulangnya. Pembacaan yang lambat ditiru, karena di peramban waktunya tidak bisa diatur. */
+async function unggahUlang() {
+  const kotak = vm.createContext({ TextEncoder, TextDecoder, Uint8Array, DataView, Blob, document: { documentElement: { lang: 'id' } } });
+  vm.runInContext(`${fs.readFileSync(path.join(sini, '..', 'web', 'berkas.js'), 'utf8')}\nthis.T = TsunaguBerkas;`, kotak);
+  const isi = randomBytes(1500000), sampaiDi = { 1: [], 2: [] }, habis = [];
+  const terima = (id) => {
+    const b = Buffer.alloc(13);
+    b[0] = 4;
+    b.writeUInt32LE(id, 1);
+    b.writeUInt32LE(sampaiDi[id].reduce((n, x) => n + x.length, 0), 5);
+    berkas.pesan(new Uint8Array(b));
+  };
+  const berkas = new kotak.T.Berkas((p) => {
+    const id = Buffer.from(p).readUInt32LE(2);
+    if (p[1] === 2) { sampaiDi[id].push(Buffer.from(p.subarray(6))); setImmediate(terima, id); }
+    if (p[1] === 3) habis.push(id);
+  }, () => {});
+  berkas.tambah([{ name: 'a.bin', size: isi.length, slice: (a, b) => ({
+    arrayBuffer: () => tunggu(100).then(() => new Uint8Array(isi.subarray(a, b)).buffer) }) }]);
+  berkas.tersambung();
+  terima(1);
+  await tunggu(30);
+  berkas.putus();
+  berkas.tersambung();
+  terima(2);
+  await tunggu(800);
+  harap('berkas yang dikirim ulang tidak tercampur kiriman yang terputus', habis.join() === '2' && Buffer.concat(sampaiDi[2]).equals(isi),
+    [habis, sampaiDi[1].length, sampaiDi[2].length, Buffer.concat(sampaiDi[2]).length]);
+}
+
 let d = null, bisu = null, perangkat = null;
 try {
+  await unggahUlang();
   let tambahan = {};
   if (linux) {
     const so = path.join(rumah, 'disk_lambat.so');
