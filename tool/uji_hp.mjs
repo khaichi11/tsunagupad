@@ -228,9 +228,25 @@ try {
   harap('fotonya tampil sebelum disimpan', await i.sampai(`document.querySelector('dialog.berkas-lihat img')?.naturalWidth === 64`, 5000), await i.nilai(`document.querySelector('dialog')?.innerText`));
   harap('tombol simpannya menunjuk berkas itu', await i.nilai(`document.querySelector('dialog a.utama').download`) === 'coretan.png');
   await i.nilai(`document.querySelector('dialog .tutup').click(); true`);
+  await i.nilai(`$('btn-lang').click(); true`);
+  harap('mengganti bahasa tidak menutupi layarnya', await i.nilai('overlay.hidden && document.documentElement.lang') === 'id', await i.nilai('$("status").textContent'));
   harap('tidak ada galat di halaman iPad', i.catatan.length === 0, i.catatan);
   await i.tutup();
   harap('share berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
+
+  /* ---------- iPad dalam mode hemat daya ---------- */
+  /* Safari baru memutar videonya sesudah layarnya diketuk. */
+  d = jalankan(program, ['share', '--test-source', '--encoder', 'cpu', '--no-input', '--no-localsend', '--no-cable']);
+  await d.sampai((k) => k.event === 'ready');
+  const hemat = await peramban.halaman(`http://127.0.0.1:${port}/#k=${kode()}`, `${AWAL}
+    const putar = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { return window.diketuk ? putar.call(this) : Promise.reject(new DOMException('hemat daya', 'NotAllowedError')); };
+    document.addEventListener('DOMContentLoaded', () => { document.getElementById('video').autoplay = false; });`);
+  const diminta = await hemat.sampai(`!overlay.hidden && !$('btn-action').hidden && video.srcObject && $('status').textContent`, 20000);
+  await hemat.nilai(`window.diketuk = true; $('btn-action').click(); true`);
+  harap('layarnya tampil sesudah diketuk', diminta && await hemat.sampai('overlay.hidden && !video.paused', 10000), [diminta, await hemat.nilai('[overlay.hidden, video.paused]')]);
+  await hemat.tutup();
+  await d.berhenti();
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {

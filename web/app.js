@@ -202,7 +202,11 @@ function hideOverlay() {
   if (overlayMode !== 'hidden') tampilJalur();
   overlay.hidden = true;
   overlayMode = 'hidden';
+  overlayState = null;        // mengganti bahasa tidak memunculkannya lagi
 }
+
+/* Tertutup hanya karena gambarnya belum berjalan, termasuk yang menunggu diketuk. */
+const menungguGambar = () => overlayMode === 'wait' || overlayState?.button === 'play';
 
 const standalone = navigator.standalone ||
   matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
@@ -420,16 +424,18 @@ function closePeer() {
   $('kabel').hidden = true;
 }
 
+/* Dalam mode hemat daya, Safari baru memutar video sesudah layarnya diketuk. */
 function playVideo() {
-  video.play().catch(() => showKey('tap_to_play', { button: 'play' }));
+  const sumber = video.srcObject;
+  video.play().catch(() => { if (sumber && video.srcObject === sumber && video.paused) showKey('tap_to_play', { button: 'play' }); });
 }
 
 video.addEventListener('playing', () => {
-  if (overlayMode === 'wait') hideOverlay();
+  if (menungguGambar()) hideOverlay();
 });
 
 $('btn-action').addEventListener('click', () => {
-  if (ws && ws.readyState === WebSocket.OPEN && video.srcObject && video.paused) playVideo();
+  if (overlayState?.button === 'play' && ws?.readyState === WebSocket.OPEN && video.srcObject) playVideo();
   else connect();
 });
 
@@ -479,7 +485,7 @@ async function pollStats() {
 
     if (frames > 0) {
       frozenTicks = 0;
-      if (overlayMode === 'wait' && !video.paused) hideOverlay();
+      if (menungguGambar() && !video.paused) hideOverlay();
     } else if (pc.connectionState === 'connected' && ++frozenTicks === 2) {
       send({ type: 'keyframe' });
     }
@@ -1075,6 +1081,7 @@ document.addEventListener('visibilitychange', () => {
   }
   const healthy = ws && ws.readyState === WebSocket.OPEN && (kabel ? kabel.hidup : pc && pc.connectionState === 'connected');
   if (!healthy) connect();
+  else if (pc && video.paused) playVideo();
 });
 
 applyLanguage();
