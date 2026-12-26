@@ -162,6 +162,7 @@ function terapkan(k) {
 const gambar = new TsunaguGambar(kanvas, {
   tampil: () => { if (kanvas.hidden) { kanvas.hidden = false; segarkan(); } },
   minta: () => kirim('R'),
+  terima: () => kirim('A'),
   tidakBisa: () => { if (!tua) { tua = true; kirim('X'); segarkan(); } },
 }, { sabar: true });
 

@@ -49,7 +49,7 @@ void rtp_free(Rtp *r)
 
 static void nal(Rtp *r, const guint8 *d, gsize n)
 {
-    if (!n || r->isi->len + n > MAKS_GAMBAR)
+    if (!n || r->isi->len + r->kepala->len + n > MAKS_GAMBAR)
         return;
     int jenis = d[0] & 31;
     if (jenis == NAL_BATAS)
@@ -230,7 +230,7 @@ static gboolean ukuran_sps(const guint8 *d, gsize n, int *w, int *h)
         atas = ue(&b);
         bawah = ue(&b);
     }
-    gboolean ok = b.i <= m * 8 && lebar <= 1024 && tinggi <= 1024;
+    gboolean ok = b.i <= m * 8 && lebar <= 1024 && tinggi <= 1024 && MAX(MAX(kiri, kanan), MAX(atas, bawah)) <= 16384;
     g_free(bersih);
     if (!ok)
         return FALSE;

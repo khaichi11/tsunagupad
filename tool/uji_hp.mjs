@@ -138,6 +138,26 @@ try {
   let hidup = true;
   for (let i = 0; i < 40 && hidup; i++) { await tunggu(150); hidup = await fetch(`http://127.0.0.1:${portJendela}/json`).then(() => true, () => false); }
   harap('jendela menutup sendiri saat HP berhenti berbagi', !hidup);
+
+  /* ---------- jendela yang membeku ----------
+   * Gambar yang tidak dibaca halamannya tidak boleh menumpuk di memori program ini. */
+  const banyak = Buffer.concat([Buffer.alloc(5), Buffer.alloc(1 << 20, 7)]);
+  const memori = () => (process.platform === 'linux' ? Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${d.p.pid}/status`, 'utf8'))[1]) / 1024 : 0);
+  hp.info(true);
+  await kirimGambar(hp);
+  const beku = await halamanTerbuka(portJendela, '/hp.html');
+  await beku.sampai('gambar.setelan !== null');
+  await beku.nilai('gambar.setelan = null; window.awalByte = statistik.byte; window.dibaca = 0; gambar.saat.terima = ((asli) => () => { dibaca++; asli(); })(gambar.saat.terima); true');
+  for (let i = 0; i < 100; i++) { hp.kirim('V', banyak); if (i % 10 === 9) await tunggu(60); }
+  harap('jendela yang membaca terus tidak diputus', await beku.sampai('dibaca >= 99', 15000) && await beku.nilai('ws?.readyState === 1'), await beku.nilai('[dibaca, ws?.readyState]'));
+  const sebelumBeku = memori();
+  hp.pesan.length = 0;
+  await beku.nilai('setTimeout(() => { for (const t = Date.now(); Date.now() - t < 5000;); }, 0); true');
+  await tunggu(200);
+  let paling = 0;
+  for (let i = 0; i < 100; i++) { hp.kirim('V', banyak); if (i % 5 === 4) { await tunggu(40); paling = Math.max(paling, memori() - sebelumBeku); } }
+  harap('jendela yang membeku dilepas, HP disuruh berhenti mengirim', await hp.sampai((m) => m.jenis === 'P', 8000), d.kejadian.slice(-3));
+  harap('gambar untuknya tidak menumpuk', paling < 90 && memori() - sebelumBeku < 40, `paling banyak ${paling.toFixed(0)} MB, sesudahnya ${(memori() - sebelumBeku).toFixed(0)} MB`);
   d.kejadian.length = 0;
   hp.tutup();
   harap('kejadian putus', await d.sampai((k) => k.event === 'hp' && k.state === 'putus'));

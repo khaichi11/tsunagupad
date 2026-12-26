@@ -44,6 +44,7 @@ typedef struct {
 } Port;
 
 enum { ID_SENTUH = 1, ID_PAPAN = 2, ID_MEDIA = 3 };
+enum { TERSAMBUNG, HILANG, RUSAK };     /* rusak: HP-nya masih ada, tetapi alirannya tidak bisa dibaca lagi */
 #define JARI 5
 
 struct _Aoa {
@@ -62,7 +63,7 @@ struct _Aoa {
     GHashTable *port;               /* letak colokan -> Port */
     Port *dipakai;                  /* colokan aksesori yang sedang terbuka */
     gint64 dibuka;
-    gint putus;
+    gint putus;                     /* HILANG atau RUSAK; juga diisi thread utama */
     struct libusb_transfer *masuk[MASUK_N];
     int masuk_jalan;
     guint8 kepala[4];
@@ -75,6 +76,7 @@ struct _Aoa {
     libusb_device_handle *h;
     guint8 ep_in, ep_out;
     gboolean hid;
+    GHashTable *keluar;             /* kiriman yang belum selesai */
 
     /* hanya thread utama */
     struct { gboolean turun; guint16 x, y; } jari[JARI];
@@ -128,6 +130,14 @@ typedef struct {
     char *teks;
 } Kabar;
 
+static void papan_kosongkan(Aoa *a)
+{
+    if (a->papan_timer)
+        g_source_remove(a->papan_timer);
+    a->papan_timer = 0;
+    g_queue_clear_full(&a->papan_antre, g_free);
+}
+
 static gboolean kabar_jalan(gpointer data)
 {
     Kabar *k = data;
@@ -138,6 +148,7 @@ static gboolean kabar_jalan(gpointer data)
         memset(a->jari, 0, sizeof a->jari);
         memset(a->papan, 0, sizeof a->papan);
         a->papan_siap = 0;
+        papan_kosongkan(a);
         a->cb.siap(k->teks, k->hid, a->user);
     } else if (k->apa == K_PESAN) {
         a->cb.pesan(k->jenis, k->isi, a->user);
@@ -150,13 +161,14 @@ selesai:
     g_clear_pointer(&k->isi, g_bytes_unref);
     g_free(k->teks);
     g_free(k);
+    g_atomic_rc_box_release(a);
     return G_SOURCE_REMOVE;
 }
 
 static Kabar *kabar_new(Aoa *a, int apa, const char *teks)
 {
     Kabar *k = g_new0(Kabar, 1);
-    k->a = a;
+    k->a = g_atomic_rc_box_acquire(a);  /* kabarnya bisa masih mengantre saat aoa_free */
     k->gen = g_atomic_int_get(&a->gen);
     k->apa = apa;
     k->teks = g_strdup(teks);
@@ -342,7 +354,7 @@ static void LIBUSB_CALL masuk_selesai(struct libusb_transfer *t)
             return;
     }
     a->masuk_jalan--;
-    g_atomic_int_set(&a->putus, TRUE);
+    g_atomic_int_compare_and_exchange(&a->putus, TERSAMBUNG, t->status == LIBUSB_TRANSFER_NO_DEVICE ? HILANG : RUSAK);
 }
 
 /* ---------- membuka dan menutup aksesori ---------- */
@@ -404,7 +416,7 @@ static int buka_aksesori(Aoa *a, libusb_device *dev)
 
     a->kepala_n = 0;
     g_clear_pointer(&a->pesan, g_free);
-    g_atomic_int_set(&a->putus, FALSE);
+    g_atomic_int_set(&a->putus, TERSAMBUNG);
     g_atomic_int_inc(&a->gen);
     g_mutex_lock(&a->gembok);
     a->h = h;
@@ -426,32 +438,43 @@ static int buka_aksesori(Aoa *a, libusb_device *dev)
         if (libusb_submit_transfer(t) == 0)
             a->masuk_jalan++;
         else
-            g_atomic_int_set(&a->putus, TRUE);
+            g_atomic_int_set(&a->putus, RUSAK);
     }
     return 0;
+}
+
+static gboolean keluar_ada(Aoa *a, gboolean batalkan)
+{
+    GHashTableIter it;
+    gpointer t;
+    g_mutex_lock(&a->gembok);
+    guint n = g_hash_table_size(a->keluar);
+    g_hash_table_iter_init(&it, a->keluar);
+    while (batalkan && g_hash_table_iter_next(&it, &t, NULL))
+        libusb_cancel_transfer(t);
+    g_mutex_unlock(&a->gembok);
+    return n > 0;
 }
 
 static void tutup(Aoa *a, gboolean reset)
 {
     if (!a->h)
         return;
-    for (int i = 0; i < MASUK_N; i++)
-        libusb_cancel_transfer(a->masuk[i]);
-    for (int i = 0; i < 100 && a->masuk_jalan > 0; i++) {
-        struct timeval tv = { 0, 20000 };
-        libusb_handle_events_timeout_completed(a->ctx, &tv, NULL);
-    }
-    if (g_get_monotonic_time() - a->dibuka > 3 * DETIK)
-        a->dipakai->pantul = 0;     /* sempat dipakai; colokan berikutnya mulai dari awal */
     g_atomic_int_inc(&a->gen);
     g_mutex_lock(&a->gembok);
     libusb_device_handle *h = a->h;
     a->h = NULL;
     g_mutex_unlock(&a->gembok);
-    /* Kiriman yang belum selesai dibatalkan libusb saat ditutup; callback-nya masih
-     * harus diproses supaya penyangganya dibebaskan. */
-    struct timeval tv = { 0, 50000 };
-    libusb_handle_events_timeout_completed(a->ctx, &tv, NULL);
+    for (int i = 0; i < MASUK_N; i++)
+        libusb_cancel_transfer(a->masuk[i]);
+    /* Laporan terakhir (jari dilepas) diberi waktu sampai, sesudah itu dibatalkan. libusb tidak
+     * mengabari kiriman yang masih jalan saat ditutup, jadi semuanya ditunggu selesai dulu. */
+    for (int i = 0; i < 100 && (keluar_ada(a, i == 5) || a->masuk_jalan > 0); i++) {
+        struct timeval tv = { 0, 20000 };
+        libusb_handle_events_timeout_completed(a->ctx, &tv, NULL);
+    }
+    if (g_get_monotonic_time() - a->dibuka > 3 * DETIK)
+        a->dipakai->pantul = 0;     /* sempat dipakai; colokan berikutnya mulai dari awal */
     if (reset)
         libusb_reset_device(h);
     libusb_close(h);
@@ -509,7 +532,7 @@ static void cari(Aoa *a)
         else if (r == LIBUSB_ERROR_ACCESS)
             antar(kabar_new(a, K_GALAT, "HP tertancap, tetapi Linux belum mengizinkan akses USB-nya. "
                                         "Pasang aturan udev Tsunagu-Pad (jalankan install.sh), lalu colokkan lagi."));
-        else if (r != 0)
+        else if (r != 0 && r != LIBUSB_ERROR_NO_DEVICE)         /* sudah pergi lagi: bukan galat */
             antar(kabar_new(a, K_GALAT, "HP tertancap, tetapi tidak menjawab lewat USB. Cabut lalu colokkan lagi, "
                                         "atau coba kabel lain (sebagian kabel hanya untuk mengisi daya)."));
     }
@@ -526,7 +549,7 @@ static int LIBUSB_CALL pada_hotplug(libusb_context *ctx, libusb_device *dev, lib
         g_hash_table_remove(a->dicoba, kunci_alamat(dev));
         g_mutex_lock(&a->gembok);
         if (a->h && libusb_get_device(a->h) == dev)
-            g_atomic_int_set(&a->putus, TRUE);
+            g_atomic_int_set(&a->putus, HILANG);
         g_mutex_unlock(&a->gembok);
     }
     g_atomic_int_set(&a->periksa, TRUE);
@@ -547,7 +570,8 @@ static gpointer jalan(gpointer data)
         struct timeval tv = { a->periksa_lagi && !a->h ? 0 : 2, a->periksa_lagi && !a->h ? 100000 : 0 };
         libusb_handle_events_timeout_completed(a->ctx, &tv, NULL);
         if (a->h && g_atomic_int_get(&a->putus)) {
-            tutup(a, FALSE);
+            /* Direset supaya HP kembali ke mode biasa dan diminta lagi tanpa mencabut kabel. */
+            tutup(a, g_atomic_int_get(&a->putus) == RUSAK);
             g_atomic_int_set(&a->periksa, TRUE);
         }
     }
@@ -557,21 +581,32 @@ static gpointer jalan(gpointer data)
 
 /* ---------- mengirim (thread utama) ---------- */
 
-static void LIBUSB_CALL keluar_selesai(struct libusb_transfer *t)
+static void keluar_bebas(struct libusb_transfer *t)
 {
-    Aoa *a = t->user_data;
-    if (t->status == LIBUSB_TRANSFER_NO_DEVICE)
-        g_atomic_int_set(&a->putus, TRUE);
     g_free(t->buffer);
     libusb_free_transfer(t);
 }
 
-static void kirim_transfer(Aoa *a, struct libusb_transfer *t)
+static void LIBUSB_CALL keluar_selesai(struct libusb_transfer *t)
+{
+    Aoa *a = t->user_data;
+    if (t->status == LIBUSB_TRANSFER_NO_DEVICE)
+        g_atomic_int_set(&a->putus, HILANG);
+    g_mutex_lock(&a->gembok);
+    g_hash_table_remove(a->keluar, t);
+    g_mutex_unlock(&a->gembok);
+    keluar_bebas(t);
+}
+
+/* Dipanggil dengan gembok terkunci. */
+static gboolean kirim_transfer(Aoa *a, struct libusb_transfer *t)
 {
     if (libusb_submit_transfer(t) != 0) {
-        g_free(t->buffer);
-        libusb_free_transfer(t);
+        keluar_bebas(t);
+        return FALSE;
     }
+    g_hash_table_add(a->keluar, t);
+    return TRUE;
 }
 
 void aoa_kirim(Aoa *a, guint8 jenis, const void *isi, gsize n)
@@ -592,7 +627,10 @@ void aoa_kirim(Aoa *a, guint8 jenis, const void *isi, gsize n)
         gsize k = MIN(PAKET, total - o);
         struct libusb_transfer *t = libusb_alloc_transfer(0);
         libusb_fill_bulk_transfer(t, a->h, a->ep_out, g_memdup2(b + o, k), (int) k, keluar_selesai, a, 0);
-        kirim_transfer(a, t);
+        if (!kirim_transfer(a, t)) {
+            g_atomic_int_compare_and_exchange(&a->putus, TERSAMBUNG, RUSAK);    /* pesannya terpotong */
+            break;
+        }
     }
     g_mutex_unlock(&a->gembok);
     g_free(b);
@@ -723,12 +761,13 @@ Aoa *aoa_new(const AoaCb *cb, gpointer user, GError **error)
             libusb_exit(ctx);
         return NULL;
     }
-    Aoa *a = g_new0(Aoa, 1);
+    Aoa *a = g_atomic_rc_box_new0(Aoa);
     a->ctx = ctx;
     a->cb = *cb;
     a->user = user;
     a->dicoba = g_hash_table_new(NULL, NULL);
     a->port = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    a->keluar = g_hash_table_new(NULL, NULL);
     g_mutex_init(&a->gembok);
     g_queue_init(&a->papan_antre);
     for (int i = 0; i < MASUK_N; i++) {
@@ -751,20 +790,16 @@ void aoa_free(Aoa *a)
     libusb_interrupt_event_handler(a->ctx);
     g_thread_join(a->benang);
     libusb_hotplug_deregister_callback(a->ctx, a->hotplug);
-    if (a->papan_timer)
-        g_source_remove(a->papan_timer);
-    g_queue_clear_full(&a->papan_antre, g_free);
+    papan_kosongkan(a);
     for (int i = 0; i < MASUK_N; i++) {
         g_free(a->masuk[i]->buffer);
         libusb_free_transfer(a->masuk[i]);
     }
-    /* Kabar yang masih mengantre di thread utama memegang penunjuk ini. */
-    while (g_main_context_iteration(NULL, FALSE))
-        ;
     libusb_exit(a->ctx);
     g_hash_table_destroy(a->dicoba);
     g_hash_table_destroy(a->port);
+    g_hash_table_destroy(a->keluar);
     g_free(a->pesan);
     g_mutex_clear(&a->gembok);
-    g_free(a);
+    g_atomic_rc_box_release(a);
 }

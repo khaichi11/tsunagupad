@@ -12,6 +12,7 @@
  *     U  coba lagi sesudah gagal
  *     R  gambarnya rusak; mulai lagi dari gambar utuh
  *     X  browser ini tidak bisa menampilkan gambarnya
+ *     A  sudah menerima KABAR_TERIMA byte pesan V lagi (src/hp.h)
  * Program -> halaman: JSON {"t":"ipad","state","teks","alias","airplay","layar","bisa","kunci"},
  * dan gambarnya sebagai pesan K dan V seperti di src/hp.h.
  * SPDX-License-Identifier: MIT

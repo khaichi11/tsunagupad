@@ -8,7 +8,8 @@
  *   uji -> sini: 'C' colok, isi 1 byte: m = HP biasa (MTP), t = sedang tethering, a = mode aksesori
  *                'X' cabut, 'D' data dari aplikasi di HP
  *   sini -> uji: 'T' teks aksesori [indeks][teks], 'S' diminta masuk mode aksesori, 'B' data untuk aplikasi,
- *                'H' permintaan HID [nomor permintaan][nilai u16][indeks u16][isi], 'R' direset
+ *                'H' permintaan HID [nomor permintaan][nilai u16][indeks u16][isi], 'R' direset,
+ *                'L' selesai [kiriman yang tidak dibebaskan u32]
  * SPDX-License-Identifier: MIT
  */
 #define _GNU_SOURCE
@@ -50,6 +51,7 @@ static struct {
     void *cb_data;
     struct libusb_transfer *antre[ANTRE];
     int n;
+    uint32_t hidup;             /* kiriman yang dibuat dan belum dibebaskan */
     uint8_t *data;              /* data dari HP yang belum dibaca */
     size_t data_n;
     uint8_t *masuk;             /* potongan pesan dari soket */
@@ -100,6 +102,7 @@ int libusb_init(libusb_context **ctx)
 
 void libusb_exit(libusb_context *ctx)
 {
+    ke_uji('L', &U.hidup, sizeof U.hidup);
     close(U.soket);
     U.soket = -1;
 }
@@ -276,11 +279,13 @@ int libusb_control_transfer(libusb_device_handle *h, uint8_t tipe, uint8_t req, 
 
 struct libusb_transfer *libusb_alloc_transfer(int iso)
 {
+    __atomic_add_fetch(&U.hidup, 1, __ATOMIC_SEQ_CST);
     return calloc(1, sizeof(struct libusb_transfer));
 }
 
 void libusb_free_transfer(struct libusb_transfer *t)
 {
+    __atomic_sub_fetch(&U.hidup, 1, __ATOMIC_SEQ_CST);
     free(t);
 }
 
@@ -324,25 +329,17 @@ int libusb_cancel_transfer(struct libusb_transfer *t)
     return ada ? 0 : LIBUSB_ERROR_NOT_FOUND;
 }
 
+/* Seperti libusb sungguhan: kiriman yang masih jalan dilupakan tanpa mengabari pemiliknya. */
 void libusb_close(libusb_device_handle *h)
 {
     pthread_mutex_lock(&U.gembok);
     int n = 0;
-    struct libusb_transfer *batal[ANTRE];
-    for (int i = 0; i < U.n;) {
-        if (U.antre[i]->dev_handle == h) {
-            batal[n++] = U.antre[i];
-            memmove(U.antre + i, U.antre + i + 1, sizeof *U.antre * (size_t) (--U.n - i));
-        } else {
-            i++;
-        }
-    }
+    for (int i = 0; i < U.n; i++)
+        if (U.antre[i]->dev_handle != h)
+            U.antre[n++] = U.antre[i];
+    U.n = n;
     lepas_ref(h->dev);
     pthread_mutex_unlock(&U.gembok);
-    for (int i = 0; i < n; i++) {
-        batal[i]->status = LIBUSB_TRANSFER_CANCELLED;
-        batal[i]->callback(batal[i]);
-    }
     free(h);
 }
 

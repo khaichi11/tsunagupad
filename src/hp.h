@@ -17,6 +17,8 @@
  *     X  teks UTF-8 untuk diketik
  *     B  kode tombol Android (KEYCODE_*)
  *     D  usage HID keyboard, turun (hanya dari halaman penampil; lewat USB)
+ *   halaman penampil -> program ini
+ *     A  halamannya sudah menerima KABAR_TERIMA byte pesan V lagi
  *   dua arah
  *     F  berkas (src/berkas.c)
  *     C  teks untuk papan klip
@@ -26,6 +28,12 @@
 #pragma once
 
 #include "tsunagupad.h"
+
+/* Halaman yang membeku (mis. dibekukan browser untuk menghemat baterai) tidak membaca lagi,
+ * dan gambar yang terus dikirim kepadanya menumpuk di memori. Yang belum diterima dihitung,
+ * juga untuk layar iPad (src/ipad.c); lewat dari batas, sambungannya diputus. */
+#define KABAR_TERIMA   (1024 * 1024)            /* sama dengan TSUNAGU_KABAR di web/gambar.js */
+#define MAKS_TUNGGAKAN (64 * 1024 * 1024)
 
 Hp *hp_new(App *app, gboolean usb, gboolean jendela);
 void hp_free(Hp *hp);

@@ -20,9 +20,12 @@ for (let i = 0; i < KLIP.length;) {
 const [PARAM, ...GAMBAR] = potongan;
 
 /* Perangkat ini; rahasianya bisa didaftarkan sebagai perangkat yang pernah diizinkan. */
-export const rahasia = webcrypto.getRandomValues(new Uint8Array(32));
 export const hex = (b) => Buffer.from(b).toString('hex');
-export const sidik = hex(T.sha256(rahasia));
+export const perangkatBaru = () => {
+  const rahasia = webcrypto.getRandomValues(new Uint8Array(32));
+  return { rahasia, sidik: hex(T.sha256(rahasia)) };
+};
+export const { rahasia, sidik } = perangkatBaru();
 
 function hpBaru(kirimMentah) {
   const pesan = [];
@@ -50,7 +53,7 @@ function hpBaru(kirimMentah) {
 }
 
 /* Lewat Wi-Fi. tundaKunci: jaringan lambat, kunci perangkat baru datang sesudah sekian ms. */
-export async function hpJaringan(tuju = port, tundaKunci = 0) {
+export async function hpJaringan(tuju = port, tundaKunci = 0, milik = { rahasia, sidik }) {
   const ws = new WebSocket(`ws://127.0.0.1:${tuju}/ws`);
   ws.binaryType = 'arraybuffer';
   let kanal = null;
@@ -62,13 +65,13 @@ export async function hpJaringan(tuju = port, tundaKunci = 0) {
       const m = JSON.parse(e.data);
       if (m.type !== 'challenge') return;
       kanal = new T.Channel(kode(), m.nonce);
-      ws.send(JSON.stringify({ ...kanal.hello, mode: 'hp', nama: 'HP Uji', pid: sidik, pproof: kanal.buktiPerangkat(rahasia) }));
+      ws.send(JSON.stringify({ ...kanal.hello, mode: 'hp', nama: 'HP Uji', pid: milik.sidik, pproof: kanal.buktiPerangkat(milik.rahasia) }));
       return;
     }
     const isi = Buffer.from(kanal.openBytes(e.data));
     hp.masuk(isi);
     if (isi[0] === 123 && JSON.parse(isi).type === 'menunggu_izin')
-      setTimeout(() => hp.kirim('', JSON.stringify({ type: 'daftar', secret: Buffer.from(rahasia).toString('base64') })), tundaKunci);
+      setTimeout(() => hp.kirim('', JSON.stringify({ type: 'daftar', secret: Buffer.from(milik.rahasia).toString('base64') })), tundaKunci);
   };
   ws.onclose = (e) => { hp.kodeTutup = e.code; };
   await hp.sampai((m) => m.jenis === '{' && ['welcome', 'menunggu_izin'].includes(m.isi.type), 5000);
@@ -93,8 +96,10 @@ export function hpKabel(alamat) {
   Object.assign(hp, { usb: [], hid: [], teks: [], menolak: false });
   hp.colok = (jenis = 'm') => { aliran = Buffer.alloc(0); usb('C', Buffer.from(jenis)); };
   hp.cabut = () => usb('X');
+  hp.mentah = (b) => usb('D', b);
   const dariUsb = (jenis, d) => {
-    if (jenis === 'T') hp.teks[d[0]] = d.subarray(1, -1).toString();
+    if (jenis === 'L') hp.sisa = d.readUInt32LE(0);
+    else if (jenis === 'T') hp.teks[d[0]] = d.subarray(1, -1).toString();
     else if (jenis === 'H') hp.hid.push({ minta: d[0], nilai: d.readUInt16LE(1), indeks: d.readUInt16LE(3), isi: Buffer.from(d.subarray(5)) });
     else if (jenis === 'B') {
       aliran = Buffer.concat([aliran, d]);

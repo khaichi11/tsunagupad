@@ -9,9 +9,13 @@
 /* eslint-disable-next-line no-unused-vars */
 const TSUNAGU_GERAK = 'onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove';
 
+/* Tiap sekian byte gambar yang diterima, programnya dikabari (KABAR_TERIMA di src/hp.h). */
+const TSUNAGU_KABAR = 1024 * 1024;
+
 /* eslint-disable-next-line no-unused-vars */
 class TsunaguGambar {
   /* saat: { tampil(): gambar baru tergambar, minta(): perlu gambar utuh,
+   *         terima(): sudah menerima TSUNAGU_KABAR byte lagi,
    *         tidakBisa(): browser ini tidak bisa menampilkannya }
    * sabar: pengirimnya jarang mengirim gambar utuh (iPad), jadi tidak ada gambar yang boleh
    *        dilompati; bila tertinggal, yang di antaranya hanya tidak digambar. */
@@ -28,6 +32,7 @@ class TsunaguGambar {
     this.galat = [];
     this.tergambar = 0;
     this.diminta = 0;
+    this.belum = 0;             // byte yang belum dikabarkan
     this.statistik = { frame: 0, byte: 0, buang: 0 };
   }
 
@@ -43,6 +48,8 @@ class TsunaguGambar {
 
   /* Pesan V: tanda gambar utuh, 4 byte waktu, lalu gambarnya. */
   bingkai(d) {
+    this.belum += d.length;
+    while (this.belum >= TSUNAGU_KABAR) { this.belum -= TSUNAGU_KABAR; this.saat.terima(); }
     if (!this.setelan) return;
     const utuh = (d[0] & 1) === 1;
     this.statistik.byte += d.length;
@@ -163,7 +170,7 @@ class TsunaguGambar {
     let p = 24;
     const u = (n) => { p += n; return parseInt(b.slice(p - n, p), 2); };
     const ue = () => { let n = 0; while (b[p + n] === '0') n++; p += n; return u(n + 1) - 1; };
-    const lewati = (n) => { while (n-- > 0) ue(); };
+    const lewati = (n) => { while (n-- > 0 && p < b.length) ue(); };
     const tulis = (v) => { const s = (v + 1).toString(2); return '0'.repeat(s.length - 1) + s; };
     lewati(1);
     if ([100, 110, 122, 244, 44, 83, 86, 118, 128].includes(isi[0])) {

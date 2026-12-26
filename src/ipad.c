@@ -12,6 +12,7 @@
 #include "airplay.h"
 #include "bthid.h"
 #include "crypto.h"
+#include "hp.h"
 #include "ipad.h"
 #include "jendela.h"
 #include "rtp.h"
@@ -29,6 +30,7 @@ struct _Ipad {
     gboolean ditinggal;             /* halamannya ditutup selagi layar iPad tampil */
     Jendela *jendela;
     SoupWebsocketConnection *halaman;
+    gsize belum;                    /* byte gambar yang belum dikabarkan sampai di halaman */
     char rahasia[33], karcis[33];
     guint sepi_timer;
 
@@ -136,10 +138,16 @@ static void buka(Ipad *p)
 
 /* ---------- gambar dari UxPlay ---------- */
 
+static void on_tutup(SoupWebsocketConnection *conn, gpointer data);
+
 static void ke_halaman(Ipad *p, GBytes *pesan)
 {
-    if (halaman_ada(p))
-        soup_websocket_connection_send_message(p->halaman, SOUP_WEBSOCKET_DATA_BINARY, pesan);
+    if (!halaman_ada(p))
+        return;
+    soup_websocket_connection_send_message(p->halaman, SOUP_WEBSOCKET_DATA_BINARY, pesan);
+    p->belum += g_bytes_get_size(pesan);
+    if (p->belum > MAKS_TUNGGAKAN)
+        on_tutup(p->halaman, p);
 }
 
 static void susulan_buang(Ipad *p)
@@ -450,6 +458,8 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
         kirim_susulan(p);
     } else if (d[0] == 'X') {
         airplay_jendela_sendiri(p->app->airplay);
+    } else if (d[0] == 'A') {
+        p->belum -= MIN(p->belum, KABAR_TERIMA);
     } else if (!p->bt) {
         return;
     } else if (d[0] == 'N' && n == 1 + bthid_ukuran[BTHID_MOUSE]) {
@@ -489,6 +499,7 @@ void ipad_halaman(Ipad *p, SoupWebsocketConnection *conn)
 {
     halaman_lepas(p);
     p->halaman = g_object_ref(conn);
+    p->belum = 0;
     jendela_tampil(p->jendela);
     soup_websocket_connection_set_max_incoming_payload_size(conn, 64);
     g_signal_connect(conn, "message", G_CALLBACK(on_pesan), p);

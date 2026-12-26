@@ -186,6 +186,14 @@ try {
   await buka();
   harap('aplikasi dibuka lagi tanpa mencabut kabel', await j.nilai('statistik.frame > 5'));
 
+  /* Data yang tidak masuk akal: HP direset, lalu dipakai lagi tanpa mencabut kabel. */
+  hp.usb.length = hp.pesan.length = d.kejadian.length = 0;
+  hp.mentah(Buffer.alloc(64, 0xff));
+  harap('aliran rusak: HP direset lalu diminta lagi', await tungguSampai(() => hp.usb.some((x) => x.jenis === 'R') && minta(1)), hp.usb);
+  harap('dan dikenali lagi', await d.sampai((k) => k.event === 'hp' && k.state === 'tertancap', 6000), d.kejadian);
+  await buka();
+  harap('gambarnya kembali', await j.nilai('statistik.frame > 5 && pesan.hidden'));
+
   hp.cabut();
   await tunggu(300);
   hp.menolak = true;
@@ -205,6 +213,7 @@ try {
   harap(`terhenti: ${e.stack}`, false);
 } finally {
   harap('receive berhenti rapi', await d.berhenti() === 0);
+  harap('tidak ada kiriman USB yang tertinggal', await tungguSampai(() => hp.sisa !== undefined, 1000) && hp.sisa === 0, hp.sisa);
   hp.tutup();
 }
 await bersihkan();

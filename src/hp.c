@@ -22,6 +22,7 @@ typedef struct {
     Hp *hp;
     SoupWebsocketConnection *conn;
     guint32 kirim;              /* nomor berkas yang sedang dikirim halaman ini; 0 = tidak ada */
+    gsize belum;                /* byte pesan V yang belum dikabarkan sampai */
 } Penonton;
 
 /* Dari mana HP yang sedang dilayani datang. HP yang hanya mengisi daya boleh tetap
@@ -94,6 +95,8 @@ static void ke_hp(Hp *hp, guint8 jenis, const void *isi, gsize n)
     g_free(b);
 }
 
+static void on_penonton_tutup(SoupWebsocketConnection *conn, gpointer data);
+
 static void ke_penonton(Hp *hp, guint8 jenis, GBytes *isi)
 {
     if (!hp->penonton->len)
@@ -105,12 +108,17 @@ static void ke_penonton(Hp *hp, guint8 jenis, GBytes *isi)
     if (n)
         memcpy(b + 1, d, n);
     GBytes *p = g_bytes_new_take(b, 1 + n);
+    Penonton *beku = NULL;
     for (guint i = 0; i < hp->penonton->len; i++) {
         Penonton *w = hp->penonton->pdata[i];
         if (soup_websocket_connection_get_state(w->conn) == SOUP_WEBSOCKET_STATE_OPEN)
             soup_websocket_connection_send_message(w->conn, SOUP_WEBSOCKET_DATA_BINARY, p);
+        if (jenis == 'V' && (w->belum += n) > MAKS_TUNGGAKAN)
+            beku = w;
     }
     g_bytes_unref(p);
+    if (beku)
+        on_penonton_tutup(beku->conn, beku);
 }
 
 /* Keadaan sambungan untuk halaman penampil. */
@@ -159,7 +167,7 @@ void hp_jendela(Hp *hp)
     acak_hex(hp->karcis);
     char *url = g_strdup_printf("http://127.0.0.1:%u/hp.html#%s", hp->app->port, hp->karcis);
     GError *e = NULL;
-    int t = 860, l = hp->h > 0 ? CLAMP(t * hp->w / hp->h, 320, 1200) : 420;
+    int t = 860, l = hp->h > 0 ? (int) CLAMP((gint64) t * hp->w / hp->h, 320, 1200) : 420;
     hp->jendela = jendela_buka(url, "hp", l, t, NULL, jendela_selesai, hp, &e);
     if (!hp->jendela) {
         tsunagu_event("error", "message", e->message, NULL);
@@ -429,7 +437,9 @@ static void on_penonton_pesan(SoupWebsocketConnection *conn, gint type, GBytes *
         ke_hp(hp, jenis, d, n);
         return;
     }
-    if (!strchr("TGXBD", jenis))
+    if (jenis == 'A')
+        w->belum -= MIN(w->belum, KABAR_TERIMA);
+    if (!jenis || !strchr("TGXBD", jenis))
         return;
 #ifndef G_OS_WIN32
     if (kendali_hid(hp, jenis, d, n))
@@ -488,7 +498,8 @@ static void info_hp(Hp *hp, GBytes *isi)
         return;
     }
     g_free(hp->nama);
-    hp->nama = g_strndup(json_object_get_string_member_with_default(o, "nama", "Android"), 80);
+    const char *nama = json_object_get_string_member_with_default(o, "nama", NULL);
+    hp->nama = g_utf8_make_valid(nama ? nama : "Android", nama ? (gssize) MIN(strlen(nama), 80) : -1);
     hp->w = (int) json_object_get_int_member_with_default(o, "w", 0);
     hp->h = (int) json_object_get_int_member_with_default(o, "h", 0);
     hp->putar = (int) json_object_get_int_member_with_default(o, "rot", 0) & 3;
@@ -558,12 +569,13 @@ static void pesan_hp(Hp *hp, guint8 jenis, GBytes *isi)
     case 'V':
         ke_penonton(hp, 'V', isi);
         break;
-    case 'C': {
-        char *t = g_utf8_make_valid((const char *) d, (gssize) MIN(n, 1 << 20));
-        tsunagu_klip(t);
-        g_free(t);
+    case 'C':
+        if (n) {    /* yang kosong tidak menghapus isi papan klip komputer ini */
+            char *t = g_utf8_make_valid((const char *) d, (gssize) MIN(n, 1 << 20));
+            tsunagu_klip(t);
+            g_free(t);
+        }
         break;
-    }
     case 'F':
         if (n >= 5) {
             guint32 id;

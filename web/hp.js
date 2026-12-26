@@ -130,6 +130,7 @@ function info(o) {
 const gambar = new TsunaguGambar(kanvas, {
   tampil: () => { if (!pesan.hidden) tulis(''); },
   minta: () => kirim('R'),
+  terima: () => kirim('A'),
   tidakBisa: () => tulis(KATA.tua),
 });
 const statistik = gambar.statistik;
@@ -180,7 +181,7 @@ bidang.addEventListener(TSUNAGU_GERAK, (e) => {
 
 function angkat(e) {
   const j = jari.get(e.pointerId);
-  if (!j || (e.type === 'pointerup' && e.button !== 0)) return;
+  if (!j) return;                 // pointerup baru datang sesudah semua tombol mouse dilepas
   jari.delete(e.pointerId);
   clearTimeout(j.timer);
   sentuh(e.type === 'pointerup' ? 2 : 3, j.id, gambar.titik(e.clientX, e.clientY, true));
@@ -249,7 +250,7 @@ addEventListener('blur', lepasSemua);
 document.addEventListener('paste', (e) => {
   const t = e.clipboardData?.getData('text');
   if (e.clipboardData?.files.length) kirimBerkas(e.clipboardData.files);
-  else if (t) kirim(keadaan.kontrol ? 'X' : 'C', enc.encode(t));
+  else if (t) kirim(keadaan.kontrol ? 'X' : 'C', enc.encode(t.slice(0, 60000)));    // batas pesannya 256 KB (src/hp.c)
   e.preventDefault();
 });
 
