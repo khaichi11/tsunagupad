@@ -163,6 +163,13 @@ wait_beacon() {
     return 1
 }
 
+# dnsmasq terikat ke ifindex ap0, jadi ikut dimulai ulang tiap ap0 dibuat.
+start_dhcp() {
+    write_dnsmasq
+    dnsmasq --keep-in-foreground --conf-file="$RUN/dnsmasq.conf" &
+    DNSMASQ_PID=$!
+}
+
 start_ap() {
     stop_children
     ap_create
@@ -173,10 +180,7 @@ start_ap() {
         stop_children
         return 1
     fi
-    # dnsmasq terikat ke ifindex ap0, jadi ikut dimulai ulang tiap ap0 dibuat.
-    write_dnsmasq
-    dnsmasq --keep-in-foreground --conf-file="$RUN/dnsmasq.conf" &
-    DNSMASQ_PID=$!
+    start_dhcp
     AP_CHANNEL=$1
     AP_FREQ=$2
     log "Hotspot \"$SSID\" aktif di channel $1 ($2 MHz)."
@@ -318,6 +322,10 @@ main() {
             log "Hotspot berhenti; menyalakan ulang…"
             start_best && started=$SECONDS || log "$LAST_ERROR"
             continue
+        fi
+        if ! kill -0 "$DNSMASQ_PID" 2>/dev/null; then
+            log "Pembagi alamat (dnsmasq) berhenti; menyalakan ulang…"
+            start_dhcp
         fi
 
         up=$(uplink_channel)
