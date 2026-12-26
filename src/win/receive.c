@@ -151,16 +151,28 @@ gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer 
     return TRUE;
 }
 
-/* Konsolnya hanya dipakai program ini dan UxPlay, seperti saat dijalankan panel. */
+/* Konsolnya hanya dipakai program ini dan yang dijalankannya, seperti dari panel. */
 static gboolean konsol_sendiri(void)
 {
-    DWORD id[4], n = GetConsoleProcessList(id, G_N_ELEMENTS(id));
-    if (!n || n > G_N_ELEMENTS(id))
+    DWORD id[16], n = GetConsoleProcessList(id, G_N_ELEMENTS(id));
+    HANDLE snap = n && n <= G_N_ELEMENTS(id) ? CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) : INVALID_HANDLE_VALUE;
+    if (snap == INVALID_HANDLE_VALUE) {
+        g_printerr("UxPlay dihentikan tanpa pamit: %lu proses di konsol ini\n", (unsigned long) n);
         return FALSE;
-    for (DWORD i = 0; i < n; i++)
-        if (id[i] != GetCurrentProcessId() && id[i] != GetProcessId(child))
-            return FALSE;
-    return TRUE;
+    }
+    DWORD ini = GetCurrentProcessId();
+    char *asing = NULL;
+    PROCESSENTRY32W e = { .dwSize = sizeof e };
+    for (BOOL ok = Process32FirstW(snap, &e); ok && !asing; ok = Process32NextW(snap, &e))
+        for (DWORD i = 0; i < n; i++)
+            if (id[i] == e.th32ProcessID && id[i] != ini && e.th32ParentProcessID != ini)
+                asing = win_utf8(e.szExeFile);
+    CloseHandle(snap);
+    if (asing)
+        g_printerr("UxPlay dihentikan tanpa pamit: konsol ini juga dipakai %s\n", asing);
+    gboolean ya = !asing;
+    g_free(asing);
+    return ya;
 }
 
 /* pamit: UxPlay mengirim kabar mDNS supaya namanya langsung hilang dari daftar Screen
