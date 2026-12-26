@@ -492,7 +492,7 @@ function connect() {
       setTimeout(() => { if (!terimaCadangan && teks) kirimVersi(); }, 400);
       terimaCadangan = false;
     } else if (msg.type === 'offer') {
-      terimaOffer(msg.sdp).catch((e) => console.error(e));
+      terimaOffer(msg.sdp, msg.n).catch((e) => console.error(e));
     } else if (msg.type === 'ice') {
       if (pc && msg.candidate) pc.addIceCandidate({ candidate: msg.candidate, sdpMLineIndex: msg.sdpMLineIndex }).catch(() => {});
     } else if (msg.type === 'tombol') {
@@ -681,7 +681,7 @@ $('btn-slide-mundur').onclick = () => pindahSatu(() => tekan('ArrowLeft'));
 let pratinjau = store.get(K_PRATINJAU) !== '0';
 let pc = null;
 
-async function terimaOffer(sdp) {
+async function terimaOffer(sdp, n) {
   tutupPeer();
   const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
   pc = peer;
@@ -692,12 +692,12 @@ async function terimaOffer(sdp) {
   };
   peer.onicecandidate = (ev) => {
     if (ev.candidate && ev.candidate.candidate) {
-      send({ type: 'ice', candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
+      send({ type: 'ice', n, candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
     }
   };
   await peer.setRemoteDescription({ type: 'offer', sdp });
   await peer.setLocalDescription(await peer.createAnswer());
-  send({ type: 'answer', sdp: peer.localDescription.sdp });
+  if (pc === peer) send({ type: 'answer', n, sdp: peer.localDescription.sdp });
 }
 
 function tutupPeer() {

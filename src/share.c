@@ -16,6 +16,8 @@
 #define RTP_PORT_MIN 50000
 #define RTP_PORT_MAX 50100
 
+#define TUNGGU_GAMBAR 2500      /* layar yang belum memberi gambar apa pun disambungkan lagi, ms */
+
 /* GstWebRTCICEConnectionState */
 #define ICE_CONNECTED 2
 #define ICE_COMPLETED 3
@@ -33,6 +35,8 @@ typedef struct {
     App *app;
     guint id;
     GstElement *webrtc;
+    gint gambar;            /* 1 sesudah layar memberi gambar pertama */
+    gint kosong;            /* 1 sesudah layar memberi frame tanpa memori */
 } Session;
 
 static Session *current;
@@ -119,6 +123,10 @@ static gboolean post_dispatch(gpointer data)
     if (g_str_equal(p->type, "offer")) {
         json_builder_set_member_name(b, "sdp");
         json_builder_add_string_value(b, p->text);
+        json_builder_set_member_name(b, "n");
+        json_builder_add_int_value(b, p->s->id);
+        g_free(app->tawaran);
+        app->tawaran = g_strdup(p->text);
     } else if (g_str_equal(p->type, "ice")) {
         json_builder_set_member_name(b, "candidate");
         json_builder_add_string_value(b, p->text);
@@ -476,7 +484,7 @@ void share_pesan(App *app, const char *pesan, gboolean lanjut)
 
 void share_lanjut(App *app)
 {
-    if (!app->client || app->pipeline)
+    if (!app->client || app->pipeline || app->kabel)
         return;                     /* iPad sudah pergi, atau aliran sudah jalan lagi */
     GError *err = NULL;
     if (!share_start(app, &err)) {
@@ -615,16 +623,43 @@ static void meter_attach(GstElement *pipeline, const char *name, Meter *m)
  * klik di layar yang diam baru terlihat hampir setengah detik kemudian. Yang dibuang di sini
  * hanya frame kosong, dan kelebihan dari sumber yang mengabaikan batas itu. */
 typedef struct {
+    Session *s;
     gint64 lalu, jarak;
 } BatasLaju;
+
+static void batas_laju_free(gpointer data)
+{
+    BatasLaju *d = data;
+    session_unref(d->s);
+    g_free(d);
+}
+
+/* GNOME 46 (Ubuntu 24.04) kadang memasang memori frame sesudah PipeWire membagikannya. Frame
+ * dari sambungan itu kosong selamanya, kira-kira sekali dari dua belas sambungan, dan iPad
+ * terus menunggu. Layarnya disambungkan lagi dari awal. */
+static gboolean sambung_lagi(gpointer data)
+{
+    Session *s = data;
+    App *app = s->app;
+    if (session_alive(s) && (g_atomic_int_get(&s->kosong) || !g_atomic_int_get(&s->gambar)) && share_retry_allowed()) {
+        if (debug_enabled())
+            g_printerr("layar: gambarnya kosong atau tidak datang, disambungkan lagi\n");
+        share_stop(app);
+        share_lanjut(app);
+    }
+    return G_SOURCE_REMOVE;
+}
 
 static GstPadProbeReturn batas_laju(GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
     BatasLaju *d = data;
     GstBuffer *b = GST_PAD_PROBE_INFO_BUFFER(info);
     gint64 kini = g_get_monotonic_time();
+    if (b && !gst_buffer_n_memory(b) && g_atomic_int_compare_and_exchange(&d->s->kosong, 0, 1))
+        g_idle_add_full(G_PRIORITY_DEFAULT, sambung_lagi, session_ref(d->s), session_unref);
     if (!b || !gst_buffer_get_size(b) || kini - d->lalu < d->jarak)
         return GST_PAD_PROBE_DROP;
+    g_atomic_int_set(&d->s->gambar, 1);
     d->lalu = kini;
     return GST_PAD_PROBE_OK;
 }
@@ -668,19 +703,21 @@ static GstPadProbeReturn tanpa_ulang(GstPad *pad, GstPadProbeInfo *info, gpointe
         ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
 }
 
-static void atur_sumber(GstElement *pipeline, int fps, gboolean kabel)
+static void atur_sumber(Session *s, GstElement *pipeline, int fps, gboolean kabel)
 {
     GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "layar");
     if (!el)
         return;
+    g_timeout_add_full(G_PRIORITY_DEFAULT, TUNGGU_GAMBAR, sambung_lagi, session_ref(s), session_unref);
     GST_BASE_SRC_GET_CLASS(el)->get_times = tanpa_tunda;
     /* Pencampur VA mengambil frame terbaru sendiri; untuknya hanya frame kosong yang dibuang. */
     GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
     BatasLaju *d = g_new0(BatasLaju, 1);
+    d->s = session_ref(s);
     d->jarak = mix || kabel ? 0 : G_USEC_PER_SEC * 9 / 20 / MAX(1, fps);
     g_clear_object(&mix);
     GstPad *pad = gst_element_get_static_pad(el, "src");
-    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, batas_laju, d, g_free);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, batas_laju, d, batas_laju_free);
     /* Dicegat di pad sesudahnya: pad sumber sudah menandai dirinya sebelum probe-nya dipanggil. */
     GstPad *lanjut = gst_pad_get_peer(pad);
     if (lanjut)
@@ -1198,9 +1235,15 @@ gboolean share_start(App *app, GError **error)
     app->pay = gst_bin_get_by_name(GST_BIN(pipeline), "pay");
     app->enc = gst_bin_get_by_name(GST_BIN(pipeline), "enc");
     app->offer_sent = FALSE;
+    g_clear_pointer(&app->tawaran, g_free);
+    Session *s = g_atomic_rc_box_new0(Session);
+    s->app = app;
+    s->id = app->session;
+    s->webrtc = app->webrtc ? gst_object_ref(app->webrtc) : NULL;
+    current = s;
 #ifndef G_OS_WIN32
     tunggu_gambar_pertama(pipeline);
-    atur_sumber(pipeline, app->fps, kabel);
+    atur_sumber(s, pipeline, app->fps, kabel);
     if (app->virtmon) {
         GstElement *feedsrc = gst_bin_get_by_name(GST_BIN(pipeline), "feed");
         if (feedsrc) {
@@ -1226,11 +1269,6 @@ gboolean share_start(App *app, GError **error)
 
     }
 #endif
-    Session *s = g_atomic_rc_box_new0(Session);
-    s->app = app;
-    s->id = app->session;
-    s->webrtc = app->webrtc ? gst_object_ref(app->webrtc) : NULL;
-    current = s;
     GstBus *bus = gst_element_get_bus(pipeline);
     gst_bus_add_watch_full(bus, G_PRIORITY_DEFAULT, on_bus, session_ref(s), session_unref);
     gst_object_unref(bus);
@@ -1385,24 +1423,50 @@ void share_stop(App *app)
     tsunagu_event("stream", "state", "stopped", NULL);
 }
 
-void share_on_answer(App *app, const char *sdp)
+/* Jawaban dan alamat dari halaman membawa nomor tawarannya; 0 berarti halaman lama yang belum
+ * mengirim nomor. Yang masih di jalan waktu layarnya disambungkan lagi milik tawaran yang sudah
+ * tidak ada, dan akan merusak sambungan yang baru. */
+static gboolean nomor_cocok(App *app, gint64 nomor)
 {
-    if (!app->webrtc)
+    return app->webrtc && (!nomor || nomor == app->session);
+}
+
+/* Jawaban yang benar menyebut bagian media yang sama dengan tawarannya. Yang tidak dikenal
+ * disambungkan GStreamer dua kali, lalu memori yang masih dipakai dilepas. */
+static gboolean jawaban_cocok(const char *tawaran, const GstSDPMessage *jawaban)
+{
+    GstSDPMessage *t = NULL;
+    gboolean ok = gst_sdp_message_new_from_text(tawaran, &t) == GST_SDP_OK &&
+                  gst_sdp_message_medias_len(t) == gst_sdp_message_medias_len(jawaban);
+    for (guint i = 0; ok && i < gst_sdp_message_medias_len(t); i++)
+        ok = g_strcmp0(gst_sdp_media_get_attribute_val(gst_sdp_message_get_media(t, i), "mid"),
+                       gst_sdp_media_get_attribute_val(gst_sdp_message_get_media(jawaban, i), "mid")) == 0;
+    if (t)
+        gst_sdp_message_free(t);
+    return ok;
+}
+
+void share_on_answer(App *app, gint64 nomor, const char *sdp)
+{
+    if (!*sdp || !app->tawaran || !nomor_cocok(app, nomor))
         return;
     GstSDPMessage *msg = NULL;
-    if (gst_sdp_message_new_from_text(sdp, &msg) != GST_SDP_OK) {
+    if (gst_sdp_message_new_from_text(sdp, &msg) != GST_SDP_OK || !jawaban_cocok(app->tawaran, msg)) {
         tsunagu_event("error", "message", "Jawaban SDP dari iPad tidak valid", NULL);
+        if (msg)
+            gst_sdp_message_free(msg);
         return;
     }
+    g_clear_pointer(&app->tawaran, g_free);
     GstWebRTCSessionDescription *answer =
         gst_webrtc_session_description_new(GST_WEBRTC_SDP_TYPE_ANSWER, msg);
     g_signal_emit_by_name(app->webrtc, "set-remote-description", answer, NULL);
     gst_webrtc_session_description_free(answer);
 }
 
-void share_on_ice(App *app, int mline, const char *candidate)
+void share_on_ice(App *app, gint64 nomor, int mline, const char *candidate)
 {
-    if (app->webrtc)
+    if (nomor_cocok(app, nomor))
         g_signal_emit_by_name(app->webrtc, "add-ice-candidate", (guint) mline, candidate);
 }
 

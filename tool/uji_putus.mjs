@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bersihkan, izinkan, jalankan, kode, perantara, rumah } from './daemon.mjs';
+import { bersihkan, izinkan, jalankan, kode, perantara, port, rumah } from './daemon.mjs';
 import { hex, hpJaringan, kirimSebagian, rahasia, sidik } from './hp_tiruan.mjs';
 import { bukaPeramban, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
@@ -86,7 +86,25 @@ try {
     await h.tutup();
   };
   await kembali('layar iPad', '', 'ready && kabel && kabel.hidup && kabel.frame > 3 && overlay.hidden');
-  await kembali('mode presentasi', 'presentasi.html', 'siap && $("titik").classList.contains("ok")');
+
+  /* Sambungan hilang tepat saat halaman sedang menjawab tawaran video. Browser tidak pernah
+   * menyelesaikan jawaban dari sambungan video yang sudah ditutup, dan pesan sesudahnya tidak
+   * boleh ikut menunggu. */
+  const tengah = await peramban.halaman(`http://127.0.0.1:${port}/#k=${kode()}`, `${AWAL};
+    window.createImageBitmap = undefined;
+    { const asli = RTCPeerConnection.prototype.setRemoteDescription;
+      window.dijawab = 0;
+      RTCPeerConnection.prototype.setRemoteDescription = function (t) {
+        const janji = asli.call(this, t);
+        if (!window.dijawab++) ws.onclose({ code: 1006 });
+        return janji;
+      }; }`);
+  const gambarnya = 'dijawab > 1 && pc && pc.connectionState === "connected" && overlay.hidden';
+  harap('gambar tetap datang walau putus saat tawarannya sedang dijawab', await tengah.sampai(gambarnya, 15000),
+    await tengah.nilai('[dijawab, pc && pc.connectionState, $("status") && $("status").textContent, document.body.innerText.slice(0, 80)]'));
+  await tengah.tutup();
+
+  await kembali('mode presentasi', 'presentasi.html', 'siap && $("titik").classList.contains("ok")', mencoret, coretanIkut);
   harap('share berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);

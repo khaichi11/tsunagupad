@@ -99,6 +99,7 @@ typedef struct {
     GstElement *pipeline, *webrtc, *pay, *enc;
     Kabel *kabel;               /* terisi bila klien memakai jalur kabel, bukan WebRTC */
     gboolean offer_sent;
+    char *tawaran;              /* tawaran video yang sudah dikirim dan belum dijawab */
     int kbps_now;               /* bitrate encoder saat ini (adaptif) */
     guint stats_timer;
     gboolean layar_berubah;     /* ukuran layar berubah: keluar dengan kode 3, panel menyalakan ulang */
@@ -142,8 +143,8 @@ void server_minta_tujuan(const char *id, const char *ke, const char *isi);     /
 /* share.c */
 gboolean share_start(App *app, GError **error);
 void share_stop(App *app);
-void share_on_answer(App *app, const char *sdp);
-void share_on_ice(App *app, int mline, const char *candidate);
+void share_on_answer(App *app, gint64 nomor, const char *sdp);
+void share_on_ice(App *app, gint64 nomor, int mline, const char *candidate);
 void share_keyframe(App *app);
 void share_pesan(App *app, const char *pesan, gboolean lanjut);  /* tampil di layar iPad; lanjut: gambarnya akan datang lagi */
 void share_lanjut(App *app);                    /* nyalakan lagi untuk iPad yang masih tersambung */

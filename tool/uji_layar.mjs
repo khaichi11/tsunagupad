@@ -200,15 +200,19 @@ try {
     harap('ketikan sampai', await gnome.sampai(`Main.overview.searchEntry.text === 'halo ipad'`, 5000), gnome.js('return Main.overview.searchEntry.text;'));
     gnome.js('Main.overview.hide(); return 1;');
 
-    /* ---------- halaman ditutup dan dibuka berulang ---------- */
+    /* ---------- halaman ditutup dan dibuka berulang ----------
+     * Layarnya bergerak terus: di GNOME 46 itu yang membuat sambungan kesembilan mendapat frame
+     * kosong (lihat sambung_lagi di src/share.c). */
     let tampil = 0;
-    for (let i = 0; i < 4; i++) {
+    gnome.js(PASANG_JAM);
+    for (let i = 0; i < 12; i++) {
       await h.tutup();
       h = await buka();
       if (await h.sampai(TAMPIL, 10000)) tampil++;
       else console.log('    ', await keadaan(h), d.kejadian.slice(-3));
     }
-    harap('empat kali disambung ulang, selalu tampil', tampil === 4, tampil);
+    gnome.js('global.jam.destroy(); global.jam = null; return 1;');
+    harap('dua belas kali disambung ulang, selalu tampil', tampil === 12, tampil);
 
     /* ---------- layar dikunci ---------- */
     gnome.js(PASANG_KUNCI);

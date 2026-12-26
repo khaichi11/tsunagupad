@@ -12,6 +12,7 @@
 #include <glib-object.h>
 
 typedef struct _GstSDPMessage GstSDPMessage;
+typedef struct _GstSDPMedia GstSDPMedia;
 
 typedef enum {
     GST_SDP_OK = 0,
@@ -21,6 +22,9 @@ typedef enum {
 GstSDPResult gst_sdp_message_new_from_text(const gchar *text, GstSDPMessage **msg);
 gchar *gst_sdp_message_as_text(const GstSDPMessage *msg);
 GstSDPResult gst_sdp_message_free(GstSDPMessage *msg);
+guint gst_sdp_message_medias_len(const GstSDPMessage *msg);
+const GstSDPMedia *gst_sdp_message_get_media(const GstSDPMessage *msg, guint idx);
+const gchar *gst_sdp_media_get_attribute_val(const GstSDPMedia *media, const gchar *key);
 
 typedef enum {
     GST_WEBRTC_SDP_TYPE_OFFER = 1,

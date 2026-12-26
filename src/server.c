@@ -1611,11 +1611,12 @@ static void handle_message(Client *c, JsonObject *o)
         if (sdp && g_getenv("TSUNAGUPAD_DEBUG"))
             g_printerr("answer SDP:\n%s\n", sdp);
         if (sdp)
-            share_on_answer(app, sdp);
+            share_on_answer(app, json_object_get_int_member_with_default(o, "n", 0), sdp);
     } else if (g_str_equal(type, "ice")) {
         const char *cand = json_object_get_string_member_with_default(o, "candidate", NULL);
         if (cand && *cand)
-            share_on_ice(app, json_object_get_int_member_with_default(o, "sdpMLineIndex", 0), cand);
+            share_on_ice(app, json_object_get_int_member_with_default(o, "n", 0),
+                         json_object_get_int_member_with_default(o, "sdpMLineIndex", 0), cand);
     } else if (g_str_equal(type, "gambar")) {
         handle_gambar(c, o);
     } else if (g_str_equal(type, "tombol")) {

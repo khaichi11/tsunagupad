@@ -150,7 +150,6 @@ let ready = false;    // server sudah menerima jawaban (pesan "welcome" datang)
 let pc = null;
 let kabel = null;     // penerima jalur kabel USB-C (web/kabel.js); pengganti pc
 let info = null;
-let chain = Promise.resolve();
 let reconnectTimer = 0;
 let rtt = 0;
 
@@ -251,6 +250,9 @@ function connect() {
   channel = null;
   ready = false;
   let lastError = null;
+  /* Pesan diproses berurutan, dan urutannya milik sambungan ini saja: menutup sambungan video di
+     tengah jalan bisa membuat pesan yang sedang diproses tidak pernah selesai. */
+  let urutan = Promise.resolve();
   sock.onmessage = (ev) => {
     if (ws !== sock) return;
     denyut.kabar();
@@ -292,7 +294,7 @@ function connect() {
       ready = true;
       berkas.tersambung();
     }
-    chain = chain.then(() => onSignal(msg)).catch((err) => console.error(err));
+    urutan = urutan.then(() => (ws === sock ? onSignal(msg) : null)).catch((err) => console.error(err));
   };
   sock.onclose = (ev) => {
     if (ws !== sock) return;
@@ -329,7 +331,7 @@ async function onSignal(msg) {
       break;
     case 'offer':
       if (overlayMode === 'action') showKey('preparing', { spinner: true });
-      await acceptOffer(msg.sdp);
+      await acceptOffer(msg.sdp, msg.n);
       break;
     case 'ice':
       if (pc && msg.candidate) {
@@ -361,7 +363,7 @@ function mulaiKabel(tiket) {
   TsunaguNyala.perlu('kabel', true);
 }
 
-async function acceptOffer(sdp) {
+async function acceptOffer(sdp, n) {
   closePeer();
   const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
   pc = peer;
@@ -376,7 +378,7 @@ async function acceptOffer(sdp) {
   };
   peer.onicecandidate = (ev) => {
     if (ev.candidate && ev.candidate.candidate) {
-      send({ type: 'ice', candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
+      send({ type: 'ice', n, candidate: ev.candidate.candidate, sdpMLineIndex: ev.candidate.sdpMLineIndex ?? 0 });
     }
   };
   let pernah = false;
@@ -391,7 +393,7 @@ async function acceptOffer(sdp) {
 
   await peer.setRemoteDescription({ type: 'offer', sdp });
   await peer.setLocalDescription(await peer.createAnswer());
-  send({ type: 'answer', sdp: peer.localDescription.sdp });
+  if (pc === peer) send({ type: 'answer', n, sdp: peer.localDescription.sdp });
 }
 
 function closePeer() {
