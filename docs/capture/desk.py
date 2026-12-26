@@ -4,6 +4,7 @@ and rendered with Blender. Their screens are the captures that capture.mjs made.
     node docs/capture/capture.mjs plan                 # which capture is on which screen, per frame
     blender -b -P docs/capture/desk.py -- 1-420        # frames to render, or single ones: 60,200
     QUALITY=preview blender -b -P docs/capture/desk.py -- 60
+    blender -b -P docs/capture/desk.py -- save         # docs/capture/desk.blend, to open and look around
 
 Everything is built from simple shapes; there are no downloaded models or textures.
 SPDX-License-Identifier: MIT
@@ -662,6 +663,37 @@ sc.view_settings.exposure = 0.0
 out_dir = FILM / ("preview" if PREVIEW else "render")
 out_dir.mkdir(exist_ok=True)
 which = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else f"1-{PLAN['frames']}"
+
+
+def save(still):
+    """The whole scene as one file. A sequence cannot be packed, so each screen keeps one picture."""
+    for i in list(bpy.data.images):
+        if i.source == "SEQUENCE":
+            folder = Path(i.filepath).parent
+            i.source, i.filepath, i.name = "FILE", str(folder / f"{still:04d}.jpg"), folder.name + " screen"
+            i.pack()
+            i.filepath = f"//{folder.name}.jpg"
+    if FONT:
+        FONT.pack()
+    about = bpy.data.texts.new("About this file")
+    about.write("The desk of Tsunagu-Pad, https://github.com/khaichi11/tsunagupad\n\n"
+                "Modelled from scratch for this project: docs/capture/desk.py builds every object here from\n"
+                "simple shapes. No downloaded models, textures, or photos. The screens are captures of the\n"
+                "program itself, made by docs/capture/capture.mjs, which also draws the wallpaper.\n\n"
+                "Copyright (c) 2026 Tsunagu-Pad contributors. MIT License.\n"
+                "Letters on the keys: Inter, SIL Open Font License 1.1 (docs/capture/fonts/OFL-Inter.txt).\n")
+    for area in (a for s in bpy.data.screens for a in s.areas if a.type == "VIEW_3D"):
+        area.spaces.active.region_3d.view_perspective = "CAMERA"
+        area.spaces.active.shading.type = "MATERIAL"
+    sc.frame_start, sc.frame_end, r.fps, r.filepath = 1, PLAN["frames"], 30, "//"
+    sc.frame_set(still)
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).resolve().with_name("desk.blend")), compress=True)
+
+
+if which == "save":
+    save(PLAN["titles"][-1]["start"] + 30)
+    sys.exit()
 for part in which.split(","):
     a, _, b = part.partition("-")
     for n in range(int(a), int(b or a) + 1):

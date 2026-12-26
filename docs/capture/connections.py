@@ -2,9 +2,13 @@
 """Draws docs/media/connections-{light,dark}.svg: which device connects how. SPDX-License-Identifier: MIT
 
 Every connection is a pair of lines: the picture in one direction, touch, mouse, and keys in the
-other. Nothing crosses, and each line stops short of the devices."""
+other. Nothing crosses, and each line stops short of the devices. The two fonts are inside the
+drawing, so it looks the same everywhere: Poppins and Inter, SIL Open Font License (fonts/)."""
+import base64
 import math
 import os
+
+here = os.path.dirname(os.path.abspath(__file__))
 
 # name, way of connecting, where the words stand, path of the picture, path of the input
 LINKS = [
@@ -56,10 +60,16 @@ def hills(x, y, w, h, tones):
     return ''.join(out)
 
 
+def font(name, file, weight):
+    with open(os.path.join(here, 'fonts', file + '.woff2'), 'rb') as f:
+        return f'@font-face{{font-family:{name};font-weight:{weight};src:url(data:font/woff2;base64,{base64.b64encode(f.read()).decode()})}}'
+
+
 def svg(ink, soft, body, edge, picture, touch):
     day, dusk = ('#9cc4bf', '#5a9a96', '#2a686a'), ('#8a567a', '#51386a', '#231f45')
     style = ''.join(f'.p{i}{{offset-path:path("{a}");animation-delay:-{i * .5}s}}.t{i}{{offset-path:path("{b}");animation-delay:-{i * .5 + 1.1}s}}' for i, (_, _, _, a, b) in enumerate(LINKS))
     out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 560" font-family="Inter,-apple-system,Segoe UI,Ubuntu,Helvetica,Arial,sans-serif" font-size="16">',
+           f'<style>{font("Inter", "Inter", "100 900")}{font("Poppins", "Poppins-SemiBold", 600)}.name{{font-family:Poppins,Inter,sans-serif;font-weight:600}}</style>',
            '<title>How each device connects</title>',
            f'<style>.dot{{opacity:0;animation:go 2.6s ease-in-out infinite}}{style}.fan{{animation:turn 3s linear infinite;transform-origin:616px 453px}}'
            '@keyframes go{0%{offset-distance:0%;opacity:0}14%,86%{opacity:1}100%{offset-distance:100%;opacity:0}}@keyframes turn{to{transform:rotate(360deg)}}'
@@ -92,18 +102,18 @@ def svg(ink, soft, body, edge, picture, touch):
             '<g class="fan">' + ''.join(f'<path d="M616 453q4-15 13-13q-1 9-13 13z" fill="#4d565b" transform="rotate({k * 60} 616 453)"/>' for k in range(6)) + '<circle cx="616" cy="453" r="5" fill="#6a747a"/></g>',
             '<g fill="#d9dfe1"><circle cx="532" cy="501" r="2"/><circle cx="680" cy="420" r="2.500"/><circle cx="680" cy="498" r="2.500"/></g>']
 
-    out.append(f'<g fill="{ink}" font-weight="650" font-size="18" text-anchor="middle"><text x="152" y="64">iPad</text><text x="604" y="50">Ubuntu or Windows</text><text x="1092" y="54">Android phone</text><text x="606" y="536">Jetson</text></g>')
+    out.append(f'<g class="name" fill="{ink}" font-size="17.5" text-anchor="middle"><text x="152" y="64">iPad</text><text x="604" y="50">Ubuntu or Windows</text><text x="1092" y="54">Android phone</text><text x="606" y="536">Jetson</text></g>')
     for i, (what, how, (x, y, side), a, b) in enumerate(LINKS):
         for path, tone, dot in ((a, picture, f'p{i}'), (b, touch, f't{i}')):
             tx, ty, way = tip(path)
             out.append(f'<path d="{path}" fill="none" stroke="{tone}" stroke-width="2" stroke-opacity=".55"/><path d="M-9 -5.500L1 0L-9 5.500z" fill="{tone}" transform="translate({tx:g} {ty:g}) rotate({way})"/><circle class="dot {dot}" r="4.500" fill="{tone}"/>')
-        out.append(f'<text x="{x}" y="{y}" text-anchor="{side}" fill="{ink}" font-weight="600" font-size="17">{what}</text><text x="{x}" y="{y + 20}" text-anchor="{side}" fill="{soft}" font-size="15">{how}</text>')
+        out.append(f'<text x="{x}" y="{y}" text-anchor="{side}" fill="{ink}" class="name" font-size="16">{what}</text><text x="{x}" y="{y + 20}" text-anchor="{side}" fill="{soft}" font-size="15">{how}</text>')
     for y, tone, words in ((436, picture, 'Picture'), (466, touch, 'Touch, pencil, mouse, and keys')):
         out.append(f'<path d="M850 {y}h40" stroke="{tone}" stroke-width="3" stroke-linecap="round"/><text x="906" y="{y + 5}" fill="{soft}">{words}</text>')
     return '\n'.join(out + ['</svg>', ''])
 
 
-media = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'media')
+media = os.path.join(here, '..', 'media')
 for name, colours in {'light': ('#1b262b', '#56646b', '#23292c', '#3d464a', '#12907e', '#d8692b'), 'dark': ('#e9eef0', '#a4b1b7', '#2a3135', '#65727a', '#43d1ba', '#f59a63')}.items():
     with open(os.path.join(media, f'connections-{name}.svg'), 'w', encoding='utf-8') as f:
         f.write(svg(*colours))

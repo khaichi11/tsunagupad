@@ -41,6 +41,7 @@ const wall = (name) => path.join(acts, `${name}.png`);
 const DESK = (name = 'dawn') => [['org.gnome.desktop.background', 'picture-uri', `'${pathToFileURL(wall(name)).href}'`], ['org.gnome.desktop.background', 'picture-options', 'zoom'],
   ['org.gnome.desktop.notifications', 'show-banners', 'false'],
   ['org.gnome.desktop.interface', 'enable-hot-corners', 'false'],       // the mouse starts in that corner
+  ['org.gnome.mutter', 'edge-tiling', 'false'],                             // no orange preview when a window is dragged past an edge
   ['org.gnome.TextEditor', 'restore-session', 'false'], ['org.gnome.TextEditor', 'show-line-numbers', 'true']];
 
 /* One window on the wallpaper, with round corners and a shadow, for the README. */

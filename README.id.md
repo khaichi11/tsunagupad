@@ -42,6 +42,11 @@ Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
   <br><sub>Berkas ditahan sampai Anda melihatnya. Yang ini hanya berpura-pura menjadi faktur.</sub>
 </p>
 
+<sub>Isi layarnya tangkapan asli program ini di desktop uji: iPad-nya peramban seukuran iPad, HP-nya
+emulator, dan Jetson-nya desktop kedua. Mejanya kami modelkan sendiri dari nol: ini
+[berkas Blender](docs/capture/desk.blend) dan [skrip pembuatnya](docs/capture/desk.py). Animasinya
+tidak menunjukkan jeda yang sebenarnya.</sub>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/connections-dark.svg">
   <img src="docs/media/connections-light.svg" alt="Cara tiap perangkat tersambung ke komputer">

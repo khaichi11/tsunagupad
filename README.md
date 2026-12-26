@@ -46,8 +46,9 @@ Ubuntu and Windows, by cable or Wi-Fi. No account, no cloud, no USB debugging.
 
 <sub>The screens are captures of the program on hidden test desktops: the iPad is a browser of
 its size, the phone an emulator, and the Jetson a second desktop. The desk around them is
-modelled for this page and rendered with [Blender](docs/capture/desk.py), so the animation
-does not show the real delay. [Make them yourself](docs/capture/capture.mjs).</sub>
+our own, modelled from scratch for this page: here are the [Blender file](docs/capture/desk.blend)
+and [the script that builds it](docs/capture/desk.py). The animation does not show the real
+delay. [Make them yourself](docs/capture/capture.mjs).</sub>
 
 ## Quick start
 

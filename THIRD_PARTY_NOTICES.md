@@ -188,6 +188,22 @@ Pemasang Windows dibuat dari kode MIT yang sama, ditambah program dan pustaka di
 atas supaya tidak ada yang perlu diunduh saat memasang. Teks lisensinya dan
 alamat kode sumber persisnya ikut terpasang di folder `licenses`.
 
+## Pictures and fonts
+
+The desk in the README animation, the diagrams, the wallpapers, and the whiteboard were
+modelled and drawn for this project and are MIT like the code. The Blender file
+`docs/capture/desk.blend` and the script that builds every object in it,
+`docs/capture/desk.py`, are part of this repository. No downloaded models, textures, or
+photos were used, and the devices carry no logos. The screens are captures of this program
+running on GNOME and Android.
+
+| Font | License | Where |
+|---|---|---|
+| Poppins, Copyright 2020 The Poppins Project Authors | SIL Open Font License 1.1 | Titles in the animation, names in the diagrams |
+| Inter, Copyright 2020 The Inter Project Authors | SIL Open Font License 1.1 | Small text in both, and the letters on the keys in the Blender file |
+
+Both are the files that Google Fonts serves. Their licenses are in `docs/capture/fonts/`.
+
 ## Trademarks
 
 Apple, iPad, iPadOS, Safari, Apple Pencil, and AirPlay are trademarks of Apple
