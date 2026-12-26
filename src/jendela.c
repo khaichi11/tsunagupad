@@ -124,14 +124,16 @@ static char *folder_profil(const char *browser, const char *profil)
     const char *dasar = g_get_user_cache_dir();
     char *d;
 #ifndef G_OS_WIN32
-    /* Chromium dari snap hanya boleh menulis di foldernya sendiri. */
-    char *asli = g_file_read_link(browser, NULL);
+    /* Browser dari snap hanya boleh menulis di foldernya sendiri. Di Ubuntu, /usr/bin/firefox dan
+     * /usr/bin/chromium-browser hanyalah skrip yang menjalankan snap-nya. */
+    const char *nama = strstr(browser, "firefox") ? "firefox" : strstr(browser, "chromium") ? "chromium" : "";
+    char *asli = g_file_read_link(browser, NULL), *di_snap = g_build_filename("/snap/bin", nama, NULL);
     gboolean snap = g_str_has_prefix(browser, "/snap/") || (asli && strstr(asli, "snap")) ||
-                    (strstr(browser, "chromium") && g_file_test("/snap/bin/chromium", G_FILE_TEST_EXISTS));
+                    (*nama && g_file_test(di_snap, G_FILE_TEST_EXISTS));
     g_free(asli);
+    g_free(di_snap);
     if (snap) {
-        d = g_build_filename(g_get_home_dir(), "snap", strstr(browser, "firefox") ? "firefox" : "chromium", "common",
-                             "tsunagupad", profil, NULL);
+        d = g_build_filename(g_get_home_dir(), "snap", *nama ? nama : "chromium", "common", "tsunagupad", profil, NULL);
         g_mkdir_with_parents(d, 0700);
         return d;
     }
@@ -139,6 +141,27 @@ static char *folder_profil(const char *browser, const char *profil)
     d = g_build_filename(dasar, "tsunagupad", "jendela", profil, NULL);
     g_mkdir_with_parents(d, 0700);
     return d;
+}
+
+/* Profil Firefox yang baru menampilkan sambutan, kebijakan data, dan tawaran menjadi browser utama
+ * di tab lain, dan menahan gambar bergerak yang belum disentuh. */
+static void setelan_firefox(const char *folder)
+{
+    static const char isi[] =
+        "user_pref(\"browser.aboutwelcome.enabled\", false);\n"
+        "user_pref(\"browser.shell.checkDefaultBrowser\", false);\n"
+        "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n"
+        "user_pref(\"browser.sessionstore.resume_from_crash\", false);\n"
+        "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);\n"
+        "user_pref(\"datareporting.healthreport.uploadEnabled\", false);\n"
+        "user_pref(\"media.autoplay.default\", 0);\n"
+        "user_pref(\"signon.rememberSignons\", false);\n"
+        "user_pref(\"termsofuse.bypassNotification\", true);\n"
+        "user_pref(\"toolkit.telemetry.reportingpolicy.firstRun\", false);\n"
+        "user_pref(\"trailhead.firstrun.didSeeAboutWelcome\", true);\n";
+    char *path = g_build_filename(folder, "user.js", NULL);
+    g_file_set_contents(path, isi, -1, NULL);
+    g_free(path);
 }
 
 static gboolean giliran(gpointer data);
@@ -277,7 +300,8 @@ Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi
             "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
             "--disable-component-update", "--disable-background-networking", "--disable-default-apps",
             "--password-store=basic", "--autoplay-policy=no-user-gesture-required",
-            "--disable-features=Translate,MediaRouter,OptimizationHints",
+            /* Jendela yang diperkecil tidak boleh dibekukan: gambarnya terus datang. */
+            "--disable-features=Translate,MediaRouter,OptimizationHints,FreezingOnBatterySaver,InfiniteTabsFreezing",
 #ifndef G_OS_WIN32
             "--class=tsunagu-pad",
 #endif
@@ -286,19 +310,20 @@ Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi
             g_ptr_array_add(a, g_strdup(lain[i]));
         if (tambahan)
             g_ptr_array_add(a, g_strdup(tambahan));
-        const char *uji = g_getenv("TSUNAGUPAD_BROWSER_ARGS");
-        if (uji) {
-            char **t = g_strsplit(uji, " ", -1);
-            for (int i = 0; t[i]; i++)
-                g_ptr_array_add(a, g_strdup(t[i]));
-            g_strfreev(t);
-        }
     } else {
+        setelan_firefox(folder);
         g_ptr_array_add(a, g_strdup("--no-remote"));
         g_ptr_array_add(a, g_strdup("--profile"));
         g_ptr_array_add(a, g_strdup(folder));
         g_ptr_array_add(a, g_strdup("--new-window"));
         g_ptr_array_add(a, g_strdup(url));
+    }
+    const char *uji = g_getenv("TSUNAGUPAD_BROWSER_ARGS");
+    if (uji) {
+        char **t = g_strsplit(uji, " ", -1);
+        for (int i = 0; t[i]; i++)
+            g_ptr_array_add(a, g_strdup(t[i]));
+        g_strfreev(t);
     }
     g_ptr_array_add(a, NULL);
     g_free(browser);
