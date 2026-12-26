@@ -10,7 +10,10 @@ Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
 
 [Mulai cepat](#mulai-cepat) · [Langkah demi langkah](docs/SETUP.id.md) · [Panduan lengkap](docs/GUIDE.id.md) · [English](README.md)
 
-<img src="docs/media/tour.jpg" width="100%" alt="Meja dengan laptop, iPad, HP Android, dan Jetson. Tulisan di iPad muncul di laptop, sebuah jendela diseret ke iPad, tema gelap HP dinyalakan dengan mouse, dan desktop Jetson terbuka di iPad lalu di laptop">
+<picture>
+  <source type="image/avif" srcset="docs/media/tour.avif">
+  <img src="docs/media/tour.jpg" width="100%" alt="Meja dengan laptop, iPad, HP Android, dan Jetson. Tulisan di iPad muncul di laptop, sebuah jendela diseret ke iPad, tema gelap HP dinyalakan dengan mouse, dan desktop Jetson terbuka di iPad lalu di laptop">
+</picture>
 
 </div>
 

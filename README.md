@@ -15,13 +15,16 @@ Ubuntu and Windows, by cable or Wi-Fi. No account, no cloud, no USB debugging.
 
 [Quick start](#quick-start) · [Step by step](docs/SETUP.md) · [Guide](docs/GUIDE.md) · [Common problems](#common-problems) · [Bahasa Indonesia](README.id.md)
 
-<img src="docs/media/tour.jpg" width="100%" alt="A desk with a laptop, an iPad, an Android phone, and a Jetson. Writing on the iPad appears on the laptop, a window is dragged over to the iPad, the phone is switched to its dark theme with the mouse, and the desktop of the Jetson opens on the iPad and then on the laptop">
+<picture>
+  <source type="image/avif" srcset="docs/media/tour.avif">
+  <img src="docs/media/tour.jpg" width="100%" alt="A desk with a laptop, an iPad, an Android phone, and a Jetson. Writing on the iPad appears on the laptop, a window is dragged over to the iPad, the phone is switched to its dark theme with the mouse, and the desktop of the Jetson opens on the iPad and then on the laptop">
+</picture>
 
 </div>
 
 ## What you can do
 
-| | |
+| What | How |
 |---|---|
 | **A second monitor you can draw on** | Mirror a monitor to an iPad, or add the iPad as a real extra one. Touch, Apple Pencil with pressure and tilt, trackpad, and keyboard come back to the computer. Nothing to install: it opens in Safari. An Android phone or tablet can show the screen too, in Chrome. |
 | **Your Android phone in a window** | Plug in the USB cable, and see and control the phone. No USB debugging. Wi-Fi works too. |
