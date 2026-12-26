@@ -94,6 +94,33 @@ try {
   harap('jawabannya untuk perangkat yang benar', await asing[1].sampai((m) => m.isi.type === 'welcome', 6000) && !asing[0].pesan.some((m) => m.isi.type === 'welcome'),
     asing.map((a) => a.pesan.map((m) => m.isi.type)));
   asing.forEach((a) => a.tutup());
+
+  /* Yang bertanya pergi sebelum dijawab: yang antre dilupakan, yang tampil menutup sendiri. */
+  const pergi = [];
+  for (let i = 0; i < 3; i++) {
+    const milik = perangkatBaru();
+    pergi.push([await hpJaringan(undefined, 0, milik), milik.sidik]);
+    await sampai(`t._tanya.length === ${i + 1}`);
+  }
+  const antre = () => js('return t._tanya.map((x) => x.id);');
+  const semula = antre();
+  await sampai('t._dialog?.state === 0');
+  pergi[1][0].tutup();
+  await sampai('t._tanya.length === 2');
+  const tetap = js('return t._dialog?.state;') === 0 && antre()[0] === pergi[0][1];
+  js('t._ujiDialog = t._dialog;');
+  pergi[0][0].tutup();
+  const berganti = await sampai('t._tanya.length === 1 && t._dialog && t._dialog !== t._ujiDialog && t._dialog.state === 0') && antre()[0] === pergi[2][1];
+  /* Selagi menu aplikasi lain memegang mouse (X11), kotaknya belum bisa tampil: dicoba lagi. */
+  js(`const P = Object.getPrototypeOf(Object.getPrototypeOf(t._dialog)), asli = P.open; t._ujiCoba = 0;
+    P.open = function () { if (++t._ujiCoba < 3) return false; P.open = asli; return asli.call(this); };`);
+  pergi[2][0].tutup();
+  harap('kotaknya menutup sendiri saat yang bertanya pergi', semula.length === 3 && tetap && berganti && await sampai('!t._dialog && !t._tanya.length'),
+    [semula.length, tetap, berganti, antre()]);
+  const tertunda = await hpJaringan(undefined, 0, perangkatBaru());
+  harap('kotak yang belum bisa tampil dicoba lagi', await sampai('t._dialog?.state === 0') && js('return t._ujiCoba;') === 3, js('return t._ujiCoba;'));
+  tertunda.tutup();
+  await sampai('!t._dialog');
   hp.tutup();
   await sampai(`t.subtitle === 'Menunggu HP atau iPad…'`);
   hp = await hpJaringan();

@@ -121,8 +121,9 @@ try {
     return r;
   };
   const minta = (...isi) => buka(...isi).jawaban;
-  const tawarkan = (berkas) => minta('prepare-upload', Buffer.from(JSON.stringify({ info: saya(jari),
-    files: Object.fromEntries(berkas.map((b, i) => [`f${i}`, { id: `f${i}`, fileName: b.nama, size: b.isi.length, fileType: 'image/jpeg', sha256: b.sha }])) })));
+  const tawaran = (berkas) => ['prepare-upload', Buffer.from(JSON.stringify({ info: saya(jari),
+    files: Object.fromEntries(berkas.map((b, i) => [`f${i}`, { id: `f${i}`, fileName: b.nama, size: b.isi.length, fileType: 'image/jpeg', sha256: b.sha }])) }))];
+  const tawarkan = (berkas) => minta(...tawaran(berkas));
   const alamat = (sesi, i = 0) => `upload?sessionId=${sesi.sessionId}&fileId=f${i}&token=${sesi.files[`f${i}`]}`;
   const masuk = (nama) => d.sampai((k) => k.event === 'berkas' && k.state === 'diterima' && k.nama === nama, 30000);
   const utuh = (k, isi) => Boolean(k) && sha(fs.readFileSync(k.path)) === sha(isi);
@@ -142,6 +143,11 @@ try {
   harap('perangkat LocalSend baru ditanyakan dulu', tanya?.dari === 'iPad Uji' && tanya.isi.includes('foto.jpg'), tanya);
   d.panel('JawabKiriman', tanya.id, false);
   harap('yang ditolak dijawab 403', (await tawar).kode === 403, await tawar);
+  d.kejadian.length = 0;
+  const urung = buka(...tawaran([foto]));
+  tanya = await d.sampai((k) => k.event === 'kiriman');
+  urung.destroy();
+  harap('pertanyaannya ditutup saat pengirimnya batal', await d.sampai((k) => k.event === 'tanya' && k.state === 'selesai' && k.id === tanya?.id, 5000), d.kejadian);
   d.kejadian.length = 0;
   tawar = tawarkan([foto]);
   tanya = await d.sampai((k) => k.event === 'kiriman');

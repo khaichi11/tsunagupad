@@ -14,9 +14,11 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mstcpip.h>
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #endif
 
@@ -64,7 +66,7 @@ typedef struct {
     GHashTable *item;               /* fileId -> Item */
     SoupServerMessage *menunggu;    /* permintaan yang ditahan sampai pengguna menjawab */
     gulong putus_id;
-    guint timer;
+    guint timer, sisa;              /* detik sampai pertanyaannya dianggap ditolak */
     guint jalan;
     gboolean mati;
     gint64 terakhir;
@@ -497,6 +499,7 @@ static void lepas_tahanan(Sesi *s, guint status)
     if (!m)
         return;
     g_signal_handler_disconnect(m, s->putus_id);
+    server_tanya_selesai(s->id);
     if (status) {
         soup_server_message_set_status(m, status, NULL);
         soup_server_message_unpause(m);
@@ -579,9 +582,30 @@ void localsend_jawab(Localsend *l, const char *id, gboolean ya)
         sesi_tutup(s);
 }
 
-static gboolean jawab_habis(gpointer data)
+/* Pengirimnya sudah menutup sambungannya. libsoup tidak melihatnya selama permintaannya
+ * ditahan, padahal begitulah aplikasi LocalSend membatalkan kiriman yang belum dijawab. */
+static gboolean ditinggal(SoupServerMessage *m)
+{
+    GSocket *s = soup_server_message_get_socket(m);
+    if (!s)
+        return TRUE;
+#ifdef G_OS_WIN32
+    TCP_INFO_v0 info;
+    DWORD versi = 0, n;
+    return WSAIoctl(g_socket_get_fd(s), SIO_TCP_INFO, &versi, sizeof versi, &info, sizeof info, &n, NULL, NULL) == 0 &&
+           info.State != TCPSTATE_ESTABLISHED;
+#else
+    struct tcp_info info;
+    socklen_t n = sizeof info;
+    return getsockopt(g_socket_get_fd(s), IPPROTO_TCP, TCP_INFO, &info, &n) == 0 && info.tcpi_state != TCP_ESTABLISHED;
+#endif
+}
+
+static gboolean jawab_tunggu(gpointer data)
 {
     Sesi *s = data;
+    if (--s->sisa && !ditinggal(s->menunggu))
+        return G_SOURCE_CONTINUE;
     s->timer = 0;
     sesi_tutup(s);
     return G_SOURCE_REMOVE;
@@ -681,7 +705,8 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
         l->sesi = s;
         s->menunggu = g_object_ref(m);
         s->putus_id = g_signal_connect(m, "disconnected", G_CALLBACK(penanya_pergi), s);
-        s->timer = g_timeout_add_seconds(BATAS_JAWAB, jawab_habis, s);
+        s->sisa = BATAS_JAWAB;
+        s->timer = g_timeout_add_seconds(1, jawab_tunggu, s);
         soup_server_message_pause(m);
         char *ukuran = g_format_size(total);
         char *isi = s->teks ? g_strdup("teks untuk papan klip") :
@@ -1156,6 +1181,7 @@ static gboolean calon_habis(gpointer data)
 {
     Localsend *l = data;
     l->calon_timer = 0;
+    server_tanya_selesai(l->calon_id);
     Perangkat *p = calon_ambil(l);
     char *sebab = g_strdup_printf("%s belum dikenal, dan pertanyaannya di laptop tidak dijawab", p->alias);
     antre_gagal(l, sebab);

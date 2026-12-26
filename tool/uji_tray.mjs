@@ -16,7 +16,7 @@ import path from 'node:path';
 
 process.env.TSUNAGUPAD_UJI_PORT = '8765';       // panel memakai port bawaan
 const { bersihkan, kode, lingkungan, portJendela, rumah } = await import('./daemon.mjs');
-const { hpJaringan, kirimBerkas, terimaBerkas } = await import('./hp_tiruan.mjs');
+const { hpJaringan, kirimBerkas, perangkatBaru, terimaBerkas } = await import('./hp_tiruan.mjs');
 const { halamanTerbuka, harap, lulus, tunggu } = await import('./peramban.mjs');
 
 const bin = process.argv[2];
@@ -83,6 +83,11 @@ try {
   harap('pintasannya menunjuk ke panel', tujuan.toLowerCase() === `${tray}|--kirim`.toLowerCase(), tujuan);
 
   /* ---------- HP baru ---------- */
+  const pergi = await hpJaringan(undefined, 0, perangkatBaru());
+  const kotak = (judul) => powershell(`[Uji.W]::FindWindowW('#32770', '${judul}') -ne [IntPtr]::Zero`) === 'True';
+  const ditanya = await sampai(() => kotak('Tsunagu-Pad: izinkan perangkat?'));
+  pergi.tutup();
+  harap('kotak izin menutup sendiri saat HP-nya pergi', ditanya && await sampai(() => !kotak('Tsunagu-Pad: izinkan perangkat?')), ditanya);
   hp = await hpJaringan();
   harap('HP baru menunggu izin', hp.pesan.some((m) => m.isi.type === 'menunggu_izin'));
   harap('kotak izin dijawab Ya', jawab('Tsunagu-Pad: izinkan perangkat?', 6) === 'True');

@@ -885,7 +885,9 @@ static void tinjau(void)
 
 typedef struct {
     char *perintah, *judul, *teks;
+    const char *id;         /* bagian dari perintah */
     guint anak;             /* program yang menunggu jawabannya */
+    gboolean batal;         /* tidak ada lagi yang menunggu jawabannya */
 } Tanya;
 
 static GQueue tanya_antre = G_QUEUE_INIT;
@@ -906,12 +908,13 @@ static void tanya(const char *jenis, const char *id, char *judul, char *teks)
 {
     Tanya *t = g_new0(Tanya, 1);
     t->perintah = g_strdup_printf("%s %s", jenis, id);
+    t->id = t->perintah + strlen(jenis) + 1;
     t->judul = judul;
     t->teks = teks;
     t->anak = child_id;
     for (GList *l = tanya_antre.head; l; l = l->next) {
         Tanya *lama = l->data;
-        if (g_str_equal(lama->perintah, t->perintah)) {
+        if (!lama->batal && g_str_equal(lama->perintah, t->perintah)) {
             lama->anak = child_id;      /* mis. program yang baru dinyalakan ulang menanyakan hal yang sama */
             tanya_bebas(t);
             return;
@@ -926,7 +929,7 @@ static void tanya(const char *jenis, const char *id, char *judul, char *teks)
         int jawab = MessageBoxW(NULL, wt, wj, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND);
         g_free(wj);
         g_free(wt);
-        if (t->anak == child_id) {
+        if (t->anak == child_id && !t->batal) {
             char *line = g_strdup_printf("%s %d\n", t->perintah, jawab == IDYES ? 1 : 0);
             kirim_ke_anak(line);
             g_free(line);
@@ -937,11 +940,28 @@ static void tanya(const char *jenis, const char *id, char *judul, char *teks)
     tanya_tampil = FALSE;
 }
 
-/* Programnya berhenti: pertanyaan yang belum tampil tidak berlaku lagi. */
-static void tanya_kosongkan(void)
+/* Pertanyaan yang tidak ditunggu siapa pun lagi, atau semuanya bila programnya berhenti
+ * (id NULL). Yang terdepan sedang tampil, jadi kotaknya yang ditutup. */
+static void tanya_selesai(const char *id)
 {
-    while (g_queue_get_length(&tanya_antre) > (tanya_tampil ? 1u : 0u))
-        tanya_bebas(g_queue_pop_tail(&tanya_antre));
+    for (GList *l = tanya_antre.head, *lanjut; l; l = lanjut) {
+        Tanya *t = l->data;
+        lanjut = l->next;
+        if (id && strcmp(t->id, id) != 0)
+            continue;
+        if (l != tanya_antre.head) {
+            g_queue_delete_link(&tanya_antre, l);
+            tanya_bebas(t);
+            continue;
+        }
+        t->batal = TRUE;
+        wchar_t *judul = W(t->judul);
+        DWORD milik;
+        for (HWND h = NULL; (h = FindWindowExW(NULL, h, L"#32770", judul));)
+            if (GetWindowThreadProcessId(h, &milik) && milik == GetCurrentProcessId())
+                PostMessageW(h, WM_COMMAND, IDNO, 0);
+        g_free(judul);
+    }
 }
 
 static void izin_tanya(const char *sidik, const char *nama, const char *addr)
@@ -1123,7 +1143,7 @@ static void sumber_lupa(void)
     ipad_fps = 0;
     menunggu = 0;
     berkas_beres();
-    tanya_kosongkan();
+    tanya_selesai(NULL);
 }
 
 static void child_stop(void)
@@ -1521,6 +1541,8 @@ static void on_child_line(const char *line)
             tujuan_tanya(json_object_get_string_member_with_default(o, "id", ""),
                          json_object_get_string_member_with_default(o, "ke", ""),
                          json_object_get_string_member_with_default(o, "isi", ""));
+        } else if (g_str_equal(ev, "tanya")) {
+            tanya_selesai(json_object_get_string_member_with_default(o, "id", ""));
         } else if (g_str_equal(ev, "client") && (share || g_str_equal(state, "locked"))) {
             if (g_str_equal(state, "connected")) {
                 set_str(&ipad_lewat, lewat);

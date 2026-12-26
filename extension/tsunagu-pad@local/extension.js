@@ -772,13 +772,14 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed',
             () => this._queueMonitorCheck());
         this._tanya = [];
+        this._ulangTanyaId = 0;
         const tanya = (sinyal, susun) => Gio.DBus.session.signal_subscribe(null, IZIN_IFACE, sinyal, IZIN_PATH, null,
             Gio.DBusSignalFlags.NONE, (conn, sender, path, iface, signal, params) => {
                 const isi = params.deepUnpack();
                 const kunci = `${sinyal} ${isi[0]}`;
                 if (this._tanya.some(x => x.kunci === kunci))
                     return;
-                this._tanya.push({kunci, susun: () => susun(...isi)});
+                this._tanya.push({kunci, id: isi[0], susun: () => susun(...isi)});
                 this._tanyakan();
             });
         this._langganan = [
@@ -796,6 +797,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 `${isi}\nKirim hanya bila itu perangkat Anda sendiri: siapa pun di jaringan ini bisa memakai nama itu. ` +
                 'Perangkat yang dipilih diingat, juga saat ia mengirim ke sini.',
                 'Kirim', ya => izinPanggil('JawabKiriman', new GLib.Variant('(sb)', [id, ya])), 'Batal')),
+            Gio.DBus.session.signal_subscribe(null, IZIN_IFACE, 'TanyaSelesai', IZIN_PATH, null, Gio.DBusSignalFlags.NONE,
+                (conn, sender, path, iface, signal, params) => this._batalTanya(params.deepUnpack()[0])),
         ];
         /* Berbagi layar bisa dinyalakan service login; namanya di bus muncul dan hilang
          * bersama prosesnya, jadi tidak perlu ditanyakan berkala. */
@@ -816,19 +819,30 @@ class TsunaguPadToggle extends QuickMenuToggle {
         if (!x || this._dialog || this._destroyed)
             return;
         const dialog = x.susun();
+        if (!dialog.open()) {
+            /* Di X11 menu aplikasi yang sedang terbuka memegang mouse dan papan ketik. */
+            dialog.destroy();
+            this._ulangTanyaId ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+                this._ulangTanyaId = 0;
+                this._tanyakan();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
         this._dialog = dialog;
         dialog.connect('destroy', () => {
             this._dialog = null;
             this._tanya = this._tanya.filter(y => y !== x);
             this._tanyakan();
         });
-        if (!dialog.open())
-            dialog.destroy();
     }
 
-    _batalTanya() {
-        this._tanya = [];
-        this._dialog?.batalkan();
+    /* Pertanyaan yang tidak ditunggu siapa pun lagi, atau semuanya bila programnya berhenti. */
+    _batalTanya(id = null) {
+        const tampil = this._tanya[0];
+        this._tanya = this._tanya.filter(x => id !== null && x.id !== id);
+        if (this._tanya[0] !== tampil)
+            this._dialog?.batalkan();
     }
 
     /* Hotspot hanya dipantau selama menunya terbuka atau hotspotnya menyala. */
@@ -1891,7 +1905,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
         this._destroyed = true;
         lanjutkan = !!this._daemon || !!this._restartId;
         this._bersihkan();
-        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId, this._depanId]) {
+        for (const id of [this._restartId, this._monitorCheckId, this._pollId, this._copyTimeoutId, this._gulirId, this._depanId,
+            this._ulangTanyaId]) {
             if (id)
                 GLib.Source.remove(id);
         }

@@ -144,6 +144,7 @@ gboolean server_alamat_lokal(GSocketAddress *sa);
 void server_batas_pesan(SoupWebsocketConnection *conn, guint64 byte);
 void server_minta_kiriman(const char *id, const char *dari, const char *isi);  /* tanyakan ke pengguna */
 void server_minta_tujuan(const char *id, const char *ke, const char *isi);     /* sama, sebelum mengirim ke perangkat baru */
+void server_tanya_selesai(const char *id);      /* pertanyaan itu tidak berlaku lagi */
 
 /* share.c */
 gboolean share_start(App *app, GError **error);

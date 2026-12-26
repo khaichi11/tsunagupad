@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bersihkan, jalankan, kode, port, portJendela, rumah, web } from './daemon.mjs';
-import { hpJaringan, kirimBerkas, kirimGambar, png, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
+import { hpJaringan, kirimBerkas, kirimGambar, perangkatBaru, png, rahasia, sidik, tampil, terimaBerkas } from './hp_tiruan.mjs';
 import { bukaPeramban, halamanTerbuka, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
 const program = process.argv[2];
@@ -43,6 +43,17 @@ try {
   harap('diizinkan seketika: masuk', tanya?.id === sidik && await baru.sampai((m) => m.isi.type === 'welcome', 5000), baru.kodeTutup);
   baru.tutup();
   await d.sampai((k) => k.event === 'hp' && k.state === 'putus');
+  d.kejadian.length = 0;
+  /* Menyambung ulang selagi ditanyakan: pertanyaannya tetap yang itu, dan baru ditutup saat ia pergi. */
+  const asing = perangkatBaru(), pertama = await hpJaringan(port, 0, asing);
+  await d.sampai((k) => k.event === 'izin' && k.id === asing.sidik);
+  const lagi = await hpJaringan(port, 0, asing);
+  for (let i = 0; i < 40 && !pertama.kodeTutup; i++) await tunggu(50);
+  await tunggu(200);
+  const selesai = (k) => k.event === 'tanya' && k.state === 'selesai' && k.id === asing.sidik;
+  const terlaluCepat = d.kejadian.some(selesai);
+  lagi.tutup();
+  harap('pertanyaan izin ditutup saat HP-nya pergi', !terlaluCepat && await d.sampai(selesai, 5000), d.kejadian);
   d.kejadian.length = 0;
 
   const halaman = await (await fetch(`http://127.0.0.1:${port}/`)).text();

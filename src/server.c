@@ -63,6 +63,7 @@ struct _Client {
     char *nama;             /* nama perangkat untuk jendela izin */
     guint8 rahasia[32];
     gboolean punya_rahasia;
+    gboolean ditanya;       /* pertanyaannya sudah sampai di panel */
     guint izin_timeout;
     gint64 tombol_waktu[8];  /* waktu (ms) tombol slide terakhir, untuk batas kecepatan */
     guint tombol_ke;
@@ -507,14 +508,15 @@ static void drop_active(App *app)
     tsunagu_event("client", "state", "disconnected", "addr", c->addr, NULL);
 }
 
-static void izin_lepas(Client *c);
+static gboolean izin_lepas(Client *c);
 
 /* Sambungan yang bisa menerima berkas, yang terbaru di belakang. */
 static GPtrArray *penerima_berkas;
 
 static void client_free(Client *c)
 {
-    izin_lepas(c);
+    if (izin_lepas(c))
+        server_tanya_selesai(c->pid);
     kabel_lepas(c);
     if (penerima_berkas)
         g_ptr_array_remove(penerima_berkas, c);
@@ -1158,7 +1160,8 @@ static gboolean perangkat_dipercaya(Client *c, JsonObject *o)
     return ok;
 }
 
-static void izin_lepas(Client *c)
+/* Benar bila di panel masih ada pertanyaannya. */
+static gboolean izin_lepas(Client *c)
 {
     if (c->izin_timeout) {
         g_source_remove(c->izin_timeout);
@@ -1166,14 +1169,17 @@ static void izin_lepas(Client *c)
     }
     if (c->menunggu && menunggu_izin && g_hash_table_lookup(menunggu_izin, c->pid) == c)
         g_hash_table_remove(menunggu_izin, c->pid);
-    c->menunggu = FALSE;
+    gboolean ditanya = c->ditanya;
+    c->menunggu = c->ditanya = FALSE;
+    return ditanya;
 }
 
 static gboolean izin_habis(gpointer data)
 {
     Client *c = data;
     c->izin_timeout = 0;
-    izin_lepas(c);
+    if (izin_lepas(c))
+        server_tanya_selesai(c->pid);
     reject(c, "Tidak ada jawaban izin dari komputer.", 4005, "izin");
     return G_SOURCE_REMOVE;
 }
@@ -1183,7 +1189,8 @@ static void izin_minta(Client *c)
     c->menunggu = TRUE;
     Client *lama = g_hash_table_lookup(menunggu_izin, c->pid);
     if (lama && lama != c) {
-        izin_lepas(lama);
+        /* Perangkat yang sama menyambung ulang: pertanyaannya tetap yang itu juga. */
+        c->ditanya = izin_lepas(lama);
         soup_websocket_connection_close(lama->conn, 4005, "izin");
     }
     g_hash_table_insert(menunggu_izin, g_strdup(c->pid), c);
@@ -1195,6 +1202,7 @@ static void izin_minta(Client *c)
  * mendahuluinya di jaringan yang lambat. */
 static void izin_tanya(Client *c)
 {
+    c->ditanya = TRUE;
     tsunagu_event("izin", "id", c->pid, "nama", c->nama ? c->nama : "", "addr", c->addr, NULL);
 #ifndef G_OS_WIN32
     /* Hanya pemilik nama bus yang memancarkan permintaan, karena jawaban panel
@@ -1252,6 +1260,16 @@ static void minta_jawaban(const char *sinyal, const char *id, const char *siapa,
     if (izin_bus && izin_milik)
         g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, sinyal,
                                       g_variant_new("(sss)", id, siapa, isi), NULL);
+#endif
+}
+
+/* Tidak ada lagi yang menunggu jawabannya: waktunya habis, atau perangkatnya sudah pergi. */
+void server_tanya_selesai(const char *id)
+{
+    tsunagu_event("tanya", "state", "selesai", "id", id, NULL);
+#ifndef G_OS_WIN32
+    if (izin_bus && izin_milik)
+        g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, "TanyaSelesai", g_variant_new("(s)", id), NULL);
 #endif
 }
 
@@ -1334,6 +1352,7 @@ static const char izin_xml[] =
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
     "<signal name='MintaKiriman'><arg type='s' name='id'/><arg type='s' name='dari'/><arg type='s' name='isi'/></signal>"
     "<signal name='MintaTujuan'><arg type='s' name='id'/><arg type='s' name='ke'/><arg type='s' name='isi'/></signal>"
+    "<signal name='TanyaSelesai'><arg type='s' name='id'/></signal>"
     "</interface></node>";
 
 static void izin_bus_dapat(GDBusConnection *conn, const char *name, gpointer data)
