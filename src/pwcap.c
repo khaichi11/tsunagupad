@@ -298,7 +298,9 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
     p->stream = pw_stream_new(p->core, "tsunagupad-layar-kedua",
                               pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
                                                 PW_KEY_MEDIA_CATEGORY, "Capture",
-                                                PW_KEY_MEDIA_ROLE, "Screen", NULL));
+                                                PW_KEY_MEDIA_ROLE, "Screen",
+                                                "node.dont-fallback", "true",     /* lihat HANYA_REKAMAN */
+                                                "node.dont-reconnect", "true", NULL));
     pw_stream_add_listener(p->stream, &p->listener, &stream_events, p);
     p->jam = pw_loop_add_timer(pw_thread_loop_get_loop(p->loop), on_jam, p);
 

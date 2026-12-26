@@ -237,6 +237,8 @@ jobs:
           # baris CRITICAL yang tidak berbahaya. Hanya baris itu yang dimaafkan.
           dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu --colok build/monitor_colok 2>&1 | tee "$RUNNER_TEMP/layar.txt"
           if grep -a CRITICAL "$RUNNER_TEMP/layar.txt" | grep -v 'gst_buffer_peek_memory: assertion'; then exit 1; fi
+          cc -O1 -Wall -o build/kamera_tiruan tool/kamera_tiruan.c $(pkg-config --cflags --libs libpipewire-0.3)
+          dbus-run-session -- node tool/uji_kamera.mjs build/tsunagupad
         shell: bash
         env:
           JEJAK: ${{ runner.temp }}/jejak

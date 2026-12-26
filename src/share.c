@@ -20,6 +20,9 @@
 #define RTP_PORT_MIN 50000
 #define RTP_PORT_MAX 50100
 
+/* Rekaman yang hilang jangan diganti WirePlumber dengan sumber gambar lain, yaitu kamera.
+ * WirePlumber 0.4 (Ubuntu 24.04) hanya mengenal yang terakhir. */
+#define HANYA_REKAMAN "stream-properties=\"props,node.dont-fallback=(string)true,node.dont-reconnect=(string)true\""
 #define TUNGGU_GAMBAR 2500      /* layar yang belum memberi gambar apa pun disambungkan lagi, ms */
 
 /* GstWebRTCICEConnectionState */
@@ -510,6 +513,18 @@ void share_lanjut(App *app)
     }
 }
 
+/* WirePlumber: "defined target not found" atau "no target node available", sesudah PipeWire
+ * dinyalakan ulang atau GNOME menutup rekamannya. */
+static gboolean rekaman_hilang(GstMessage *m)
+{
+    GError *err = NULL;
+    if (m)
+        gst_message_parse_error(m, &err, NULL);
+    const gboolean hilang = err && strstr(err->message, "target");
+    g_clear_error(&err);
+    return hilang;
+}
+
 static gboolean galat_encoder(GstMessage *m)
 {
     GstElementFactory *f = GST_IS_ELEMENT(GST_MESSAGE_SRC(m)) ? gst_element_get_factory(GST_ELEMENT(GST_MESSAGE_SRC(m))) : NULL;
@@ -540,7 +555,7 @@ static gboolean ganti_jalur(App *app, gboolean encoder)
 static struct {
     guint id;
     char *pesan;
-    gboolean awal, encoder, layar;      /* gagal di awal; yang gagal encodernya; atau tangkapan layarnya */
+    gboolean awal, encoder, layar, hilang;      /* gagal di awal; yang gagal encodernya; tangkapan layarnya; rekamannya sudah tidak ada */
 } nanti;
 
 static void nanti_batal(void)
@@ -558,12 +573,13 @@ static gboolean share_restart_later(gpointer data)
     /* Jalurnya hanya diganti bila gagalnya di awal: yang sudah lama jalan memang cocok dengan
      * komputer ini. GNOME bisa juga menutup rekamannya tanpa memberi tahu, dan menyambung ke
      * rekaman yang sama hanya mengulang galatnya. */
+#ifndef G_OS_WIN32
+    if (nanti.layar && app->portal && (nanti.hilang || !nanti.awal))
+        portal_rekam_ulang(app->portal);
+    else
+#endif
     if (nanti.awal)
         ganti_jalur(app, nanti.encoder);
-#ifndef G_OS_WIN32
-    else if (nanti.layar && app->portal)
-        portal_rekam_ulang(app->portal);
-#endif
     share_lanjut(app);
     return G_SOURCE_REMOVE;
 }
@@ -598,6 +614,7 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
             nanti.awal = awal;
             nanti.encoder = encoder;
             nanti.layar = layar;
+            nanti.hilang = rekaman_hilang(m);
             nanti.id = g_timeout_add(awal ? JEDA_AWAL : 1000, share_restart_later, app);
         } else {
             share_pesan(app, text, FALSE);
@@ -707,18 +724,34 @@ static void batas_laju_free(gpointer data)
 
 /* GNOME 46 (Ubuntu 24.04) kadang memasang memori frame sesudah PipeWire membagikannya. Frame
  * dari sambungan itu kosong selamanya, kira-kira sekali dari dua belas sambungan, dan iPad
- * terus menunggu. Layarnya disambungkan lagi dari awal. */
+ * terus menunggu. Layarnya disambungkan lagi dari awal. Bila tetap tidak ada gambar, rekamannya
+ * juga diulang: rekaman dari sebelum PipeWire dinyalakan ulang tidak pernah memberi gambar ke
+ * sambungan baru. Dicoba terus, dengan jeda yang makin panjang (lihat atur_sumber). */
+static int sepi;            /* sambungan berturut-turut yang tidak memberi gambar */
+
 static gboolean sambung_lagi(gpointer data)
 {
     Session *s = data;
     App *app = s->app;
-    if (session_alive(s) && (g_atomic_int_get(&s->kosong) || !g_atomic_int_get(&s->gambar)) && share_retry_allowed()) {
-        if (debug_enabled())
-            g_printerr("layar: gambarnya kosong atau tidak datang, disambungkan lagi\n");
-        share_stop(app);
-        share_lanjut(app);
+    if (!session_alive(s))
+        return G_SOURCE_REMOVE;
+    if (!g_atomic_int_get(&s->kosong) && g_atomic_int_get(&s->gambar)) {
+        sepi = 0;
+        return G_SOURCE_REMOVE;
     }
+    if (debug_enabled())
+        g_printerr("layar: gambarnya kosong atau tidak datang, disambungkan lagi\n");
+    share_stop(app);
+    if (sepi++ && app->portal)
+        portal_rekam_ulang(app->portal);
+    share_lanjut(app);
     return G_SOURCE_REMOVE;
+}
+
+/* Begitu ada frame kosong; bila terus berulang, giliran berikutnya menunggu jedanya. */
+static gboolean gambar_kosong(gpointer data)
+{
+    return sepi < 3 ? sambung_lagi(data) : G_SOURCE_REMOVE;
 }
 
 static void atur_ulang(BatasLaju *d, int ms)
@@ -769,7 +802,7 @@ static GstPadProbeReturn batas_laju(GstPad *pad, GstPadProbeInfo *info, gpointer
     GstBuffer *b = GST_PAD_PROBE_INFO_BUFFER(info);
     gint64 kini = g_get_monotonic_time(), sisa = d->lalu + d->jarak - kini;
     if (b && !gst_buffer_n_memory(b) && g_atomic_int_compare_and_exchange(&d->s->kosong, 0, 1))
-        g_idle_add_full(G_PRIORITY_DEFAULT, sambung_lagi, session_ref(d->s), session_unref);
+        g_idle_add_full(G_PRIORITY_DEFAULT, gambar_kosong, session_ref(d->s), session_unref);
     if (!b || !gst_buffer_get_size(b))
         return GST_PAD_PROBE_DROP;
     if (gst_buffer_peek_memory(b, 0) != d->isi) {
@@ -882,7 +915,7 @@ static void atur_sumber(Session *s, GstElement *pipeline, int fps, gboolean kabe
     GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "layar");
     if (!el)
         return;
-    g_timeout_add_full(G_PRIORITY_DEFAULT, TUNGGU_GAMBAR, sambung_lagi, session_ref(s), session_unref);
+    g_timeout_add_full(G_PRIORITY_DEFAULT, TUNGGU_GAMBAR << CLAMP(sepi - 2, 0, 3), sambung_lagi, session_ref(s), session_unref);
     GST_BASE_SRC_GET_CLASS(el)->get_times = tanpa_tunda;
     GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
     double laju = dibatasi_gnome(s->app) ? 0 : laju_tangkap(s->app, kabel ? 60 : fps, mix != NULL);
@@ -1333,7 +1366,7 @@ gboolean share_start(App *app, GError **error)
     else if (app->portal && kabel) {
         /* Mutter mengirim frame hanya saat layar berubah, dan itu yang dicari. */
         char *sumber = portal_sumber(app->portal), *laju = batas_gnome(app, 60, FALSE);
-        src = g_strdup_printf("pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! video/x-raw%s", sumber, ULANG, laju);
+        src = g_strdup_printf("pipewiresrc name=layar " HANYA_REKAMAN " %s do-timestamp=true keepalive-time=%d ! video/x-raw%s", sumber, ULANG, laju);
         g_free(sumber);
         g_free(laju);
     } else if (app->portal) {
@@ -1366,7 +1399,7 @@ gboolean share_start(App *app, GError **error)
                 ? ""
                 : " ! vapostproc ! video/x-raw,format=NV12";
             src = g_strdup_printf(
-                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! "
+                "pipewiresrc name=layar " HANYA_REKAMAN " %s do-timestamp=true keepalive-time=%d ! "
                 "capsfilter caps=\"%s\" ! queue max-size-buffers=1 leaky=downstream ! "
                 "vapostproc ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! "
                 "mix.sink_0 " PENCAMPUR " ! "
@@ -1375,7 +1408,7 @@ gboolean share_start(App *app, GError **error)
                 app->out_w, app->out_h, app->out_w, app->out_h, app->fps, tail);
         } else {
             src = g_strdup_printf(
-                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! capsfilter caps=\"%s\"",
+                "pipewiresrc name=layar " HANYA_REKAMAN " %s do-timestamp=true keepalive-time=%d ! capsfilter caps=\"%s\"",
                 sumber, ULANG, caps);
         }
         g_free(caps);
@@ -1529,10 +1562,20 @@ jalankan:
          * sesudah komputernya tidur. */
         bus = gst_element_get_bus(pipeline);
         GstMessage *m = gst_bus_pop_filtered(bus, GST_MESSAGE_ERROR);
-        const gboolean lain = m && ganti_jalur(app, galat_encoder(m));
+        static gboolean direkam;
+        const gboolean hilang = !direkam && app->portal && rekaman_hilang(m);
+        const gboolean lain = m && !hilang && ganti_jalur(app, galat_encoder(m));
         g_clear_pointer(&m, gst_message_unref);
         gst_object_unref(bus);
         share_stop(app);
+#ifndef G_OS_WIN32
+        if (hilang) {           /* sekali saja; FALSE dari portal: programnya sedang dinyalakan ulang */
+            direkam = TRUE;
+            const gboolean ok = !portal_rekam_ulang(app->portal) || share_start(app, error);
+            direkam = FALSE;
+            return ok;
+        }
+#endif
         if (lain)
             return share_start(app, error);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, _("Pipeline tidak bisa dijalankan"));
