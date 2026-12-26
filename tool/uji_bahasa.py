@@ -51,7 +51,7 @@ for k, v in tabel.items():
     if re.findall(r'%[^a-zA-Z%]*l*[a-zA-Z]', k) != re.findall(r'%[^a-zA-Z%]*l*[a-zA-Z]', v):
         galat.append(f'src/bahasa.c: placeholders differ: "{k}"')
 
-panel = 'extension/tsunagu-pad@local/extension.js'
+panel = 'extension/tsunagu-pad@local/panel.js'
 s = bersih(open(panel).read())
 for n, baris in enumerate(s.split('\n'), 1):
     if 'console.' in baris or 'catat(' in baris:

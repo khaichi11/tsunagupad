@@ -112,8 +112,10 @@ dibutuhkan, membangun program, memasang program dan extension GNOME ke
 `~/.local`, lalu menyiapkan layanan hotspot, aturan firewall, dan izin untuk
 tekanan Apple Pencil.
 
-Setelah itu muat ulang GNOME Shell: tekan `Alt+F2`, ketik `r`, lalu Enter. Pada
-sesi Wayland, log out dan login kembali.
+Pertama kali, GNOME masih harus menemukan panelnya: log out lalu login lagi, atau di Xorg tekan
+`Alt+F2`, ketik `r`, lalu Enter. Sesudah itu, pembaruan tidak perlu logout di GNOME 47 ke atas:
+`./install.sh` dan `make install` langsung memakai panel yang baru, sedangkan `.deb` begitu
+kunci layar dibuka berikutnya.
 
 Untuk menghapus semuanya:
 

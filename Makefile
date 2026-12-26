@@ -124,6 +124,7 @@ install: all
 	install -Dm755 system/kirim-berkas "$(DESTDIR)$(NAUTILUS_DIR)/Tsunagu-Pad"
 	install -d "$(DESTDIR)$(EXT_DIR)"
 	cp -r extension/$(EXT_UUID)/. "$(DESTDIR)$(EXT_DIR)/"
+	@[ -n "$(DESTDIR)" ] || system/muat-panel $(EXT_UUID) "$(EXT_DIR)/metadata.json"
 
 autostart:
 	install -d "$(USER_UNIT_DIR)"

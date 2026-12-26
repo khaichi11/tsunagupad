@@ -107,8 +107,10 @@ it needs, builds the daemon, installs the program and the GNOME extension into
 `~/.local`, and sets up the hotspot service, the firewall rules, and the
 permission for Apple Pencil pressure.
 
-Reload GNOME Shell afterwards: press `Alt+F2`, type `r`, then Enter. On a Wayland
-session, log out and log in again.
+The first time, GNOME still has to find the panel: log out and log in again, or on Xorg
+press `Alt+F2`, type `r`, then Enter. After that, updates need no logout with GNOME 47 or
+newer: `./install.sh` and `make install` switch to the new panel right away, a `.deb` does so
+the next time you unlock the screen.
 
 To remove everything:
 

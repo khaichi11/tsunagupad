@@ -13,6 +13,8 @@
 - Closing the control window sometimes left the iPad connected.
 - Ubuntu sometimes keeps showing the iPad as connected after the connection has ended, and then
   it can't be connected again. The control window now corrects that within a few seconds.
+- Updating no longer needs a logout with GNOME 47 or newer. Coming from 0.3.0 or older, one
+  last logout is needed.
 - Mirroring no longer switches Bluetooth on; only **Control the iPad** does.
 - A second Tsunagu-Pad started without AirPlay no longer stops the mirroring of the first.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Uji panel GNOME di gnome-shell sungguhan tanpa layar (headless), terpisah dari sesi
  * pengguna: menyala, menampilkan QR yang selalu terlihat utuh, menanyakan izin HP baru,
- * memberi tahu berkas yang datang, berpindah mode, dan pulih sesudah layar terkunci.
+ * memberi tahu berkas yang datang, berpindah mode, dan pulih sesudah layar terkunci atau
+ * versi baru dipasang.
  *
  *   dbus-run-session -- node tool/uji_panel.mjs PROGRAM [LEBARxTINGGI]
  * SPDX-License-Identifier: MIT
@@ -19,7 +20,8 @@ import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 const program = path.resolve(process.argv[2]);
 const UUID = 'tsunagu-pad@local';
 const sini = path.dirname(fileURLToPath(import.meta.url));
-fs.cpSync(path.join(sini, '..', 'extension', UUID), buat('data', 'gnome-shell', 'extensions', UUID), { recursive: true });
+const terpasang = buat('data', 'gnome-shell', 'extensions', UUID);
+fs.cpSync(path.join(sini, '..', 'extension', UUID), terpasang, { recursive: true });
 
 /* Seperti Jetson yang baru dinyalakan: panelnya sudah diatur untuk berbagi layar. */
 const panel = path.join(buat('tsunagupad'), 'panel.json');
@@ -246,6 +248,17 @@ try {
   hp = await hpJaringan();
   harap('HP yang sudah diizinkan tidak ditanyakan lagi', await hp.sampai((m) => m.isi.type === 'welcome', 5000) && !js('return !!t._dialog;'));
   hp.tutup();
+
+  /* ---------- memasang versi baru ---------- */
+  const berkas = path.join(terpasang, 'panel.js');
+  fs.writeFileSync(berkas, fs.readFileSync(berkas, 'utf8').replace('this._sesi = sesi;', '$& this.versiBaru = true;'));
+  const muat = spawnSync(path.join(sini, '..', 'system', 'muat-panel'), [UUID, path.join(terpasang, 'metadata.json')], { env, encoding: 'utf8' });
+  if (Number(spawnSync('gnome-shell', ['--version'], { encoding: 'utf8' }).stdout.match(/\d+/)) >= 47) {
+    harap('panel versi baru terpakai tanpa logout, dan yang jalan dilanjutkan', /no need to log out/.test(muat.stdout) &&
+      await sampai(`t?.versiBaru && t._daemonKind === 'receive' && t._qrRows.length > 100`, 15000), [muat.stdout, muat.stderr]);
+  } else {
+    harap('GNOME lama: diminta logout, panelnya tetap jalan', /Log out/.test(muat.stdout) && js(`return t._daemonKind === 'receive' && !t.versiBaru;`) === true, [muat.stdout, muat.stderr]);
+  }
 
   /* ---------- Ubuntu ke iPad ---------- */
   js(`t._setMode('share');`);
