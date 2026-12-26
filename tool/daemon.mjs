@@ -66,7 +66,7 @@ export function jalankan(program, argumen, tambahan = {}) {
   /* Perintah panel: lewat D-Bus di Linux, lewat stdin di Windows. */
   const panel = (perintah, ...isi) => {
     if (windows) {
-      const kata = { KirimBerkas: 'kirim', Jendela: 'jendela', Jawab: 'izin', JawabKiriman: 'kiriman', Tinjau: 'tinjau', KendaliIpad: 'ipad' }[perintah];
+      const kata = { KirimBerkas: 'kirim', Jendela: 'jendela', Jawab: 'izin', JawabKiriman: 'kiriman', Tinjau: 'tinjau', KendaliIpad: 'ipad', LupakanSemua: 'lupakan' }[perintah];
       p.stdin.write(`${[kata, ...isi.map((x) => (x === true ? 1 : x === false ? 0 : x))].join(' ')}\n`);
       return;
     }

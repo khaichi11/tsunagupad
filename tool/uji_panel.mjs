@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bersihkan, lingkungan, port, portJendela, rumah, web } from './daemon.mjs';
 import { buat, bukaGnome } from './desktop.mjs';
-import { hpJaringan, kirimBerkas } from './hp_tiruan.mjs';
+import { hpJaringan, kirimBerkas, perangkatBaru } from './hp_tiruan.mjs';
 import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const program = path.resolve(process.argv[2]);
@@ -83,6 +83,24 @@ try {
   hp.info(false);
   harap('nama HP dan jalurnya di tombol', await sampai(`t.subtitle === 'HP Uji · komputer ini'`), js('return t.subtitle;'));
 
+  /* Dua perangkat bertanya bersamaan: yang kedua ditanyakan sesudah yang pertama dijawab. */
+  const asing = [await hpJaringan(undefined, 0, perangkatBaru()), await hpJaringan(undefined, 0, perangkatBaru())];
+  const ditanya = [];
+  for (let i = 0; i < 2; i++) {
+    ditanya.push(await sampai('!!t._dialog && t._dialog.state === 0') && klikDialog(i ? 'Izinkan' : 'Tolak'));
+    await sampai(i ? '!t._dialog' : 't._tanya.length === 1 && t._dialog?.state === 0');
+  }
+  harap('dua perangkat baru ditanyakan bergantian', ditanya.join() === 'Tolak,Izinkan' && js('return t._tanya.length;') === 0, ditanya);
+  harap('jawabannya untuk perangkat yang benar', await asing[1].sampai((m) => m.isi.type === 'welcome', 6000) && !asing[0].pesan.some((m) => m.isi.type === 'welcome'),
+    asing.map((a) => a.pesan.map((m) => m.isi.type)));
+  asing.forEach((a) => a.tutup());
+  hp.tutup();
+  await sampai(`t.subtitle === 'Menunggu HP atau iPad…'`);
+  hp = await hpJaringan();
+  await hp.sampai((m) => m.isi.type === 'welcome', 6000);
+  hp.info(false);
+  await sampai(`t.subtitle === 'HP Uji · komputer ini'`);
+
   /* ---------- penanda kabel USB-C atau tanpa kabel ---------- */
   const penanda = () => js(`return t._baris.filter((b) => b.actor.mapped && t._perangkatItem.visible).map((b) =>
     [b._nama.text, b._ket.text, b._jalurNama.text, !!b._jalurIkon.gicon && b._jalurIkon.width > 0]);`);
@@ -123,6 +141,10 @@ try {
   harap('berkas beruntun jadi satu pemberitahuan', await sampai(`${kabar}.some((x) => x.startsWith('2 berkas dari HP Uji menunggu ditinjau|'))`), js(`return ${kabar};`));
   harap('barisnya ada di panel', js('return t._tinjauItem.visible && t._tinjauItem.label.text;') === 'Tinjau 2 berkas yang masuk…', js('return t._tinjauItem.label.text;'));
   harap('belum masuk Unduhan', !fs.existsSync(unduhan));
+  js('t._stopDaemon();');
+  harap('dimatikan: pemberitahuannya ikut hilang', await sampai(`!t.checked && !t._tinjauItem.visible && !${kabar}.some((x) => x.includes('menunggu ditinjau'))`), js(`return ${kabar};`));
+  js(`t.emit('clicked', 1);`);
+  harap('dinyalakan lagi: diingatkan', await sampai(`t._tinjauItem.visible && ${kabar}.some((x) => x.startsWith('2 berkas menunggu ditinjau|'))`), js(`return ${kabar};`));
   js(`Main.messageTray.getSources().flatMap((s) => s.notifications).find((n) => n.title.includes('menunggu ditinjau')).activate(); return 1;`);
   harap('pemberitahuannya membuka jendela peninjau di depan', await sampai(`['Tinjau berkas', 'Review files'].includes(global.display.get_focus_window()?.get_title())`, 15000),
     js('return global.display.get_tab_list(0, null).map((w) => w.get_title());'));
@@ -155,6 +177,20 @@ try {
     'io.github.khaichi11.Tsunagupad.Perangkat.MintaKiriman', 'uji', 'iPad Uji', '3 berkas, 12 MB'], { env });
   harap('kiriman LocalSend ditanyakan', await sampai('!!t._dialog && t._dialog.state === 0'));
   harap('bisa ditolak', klikDialog('Tolak') === 'Tolak' && await sampai('!t._dialog'));
+  spawnSync('gdbus', ['emit', '--session', '--object-path', '/io/github/khaichi11/Tsunagupad', '--signal',
+    'io.github.khaichi11.Tsunagupad.Perangkat.MintaTujuan', 'uji2', 'iPad Uji', 'foto.jpg dan 2 lainnya'], { env });
+  harap('mengirim ke perangkat baru dipastikan dulu', await sampai('!!t._dialog && t._dialog.state === 0') &&
+    klikDialog('Batal') === 'Batal' && await sampai('!t._dialog'));
+  const lama = await hpJaringan(undefined, 0, perangkatBaru());
+  await sampai('!!t._dialog && t._dialog.state === 0');
+  js('t._restart(); return 1;');
+  const ditutup = await sampai('!t._dialog');
+  for (let i = 0; i < 40 && lama.kodeTutup === 0; i++) await tunggu(50);
+  harap('pertanyaan dari program yang sudah berhenti ditutup', ditutup && lama.kodeTutup !== 0, lama.kodeTutup);
+  await sampai(`t._daemonKind === 'receive' && t._qrRows.length > 100`, 15000);
+  hp = await hpJaringan();
+  await hp.sampai((m) => m.isi.type === 'welcome', 6000);
+  hp.info(false);
 
   /* ---------- Jetson lewat kabel ---------- */
   const jetson = (state) => js(`t._onLine(t._daemon, 'receive', JSON.stringify({event: 'jetson', state: '${state}'}));

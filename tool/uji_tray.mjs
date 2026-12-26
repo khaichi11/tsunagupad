@@ -23,6 +23,7 @@ const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
 const PERINTAH = { TOGGLE: 100, SHOW_PANEL: 105, COPY: 106, EXIT: 113, BUKA_LAIN: 124, TINJAU: 125, TINJAU_DULU: 126, IPAD: 127, KUALITAS_TAJAM: 442 };   // enum di tray/tray.c
 
+const PESAN_IKON = 0x8001;       // WM_TRAY di tray/tray.c
 /* Judul kosong ditulis [NullString]::Value: PowerShell mengubah $null menjadi teks kosong. */
 function powershell(isi) {
   const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'
@@ -31,6 +32,7 @@ Add-Type -Namespace Uji -Name W -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kelas, string judul);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder t, int n);
 '@
@@ -99,6 +101,17 @@ try {
   perintah('BUKA_LAIN');
   const tertutup = ukuran();
   harap('pilihan terbuka lalu tertutup lagi', terbuka2[1] >= tinggi && tertutup[1] === tinggi, [terbuka2, tertutup]);
+  /* Klik ikon selagi panel terbuka: Windows lebih dulu menonaktifkan panelnya (WM_ACTIVATE),
+   * baru mengabari kliknya. Panelnya harus tetap tertutup, dan klik berikutnya membukanya. */
+  const klik = powershell(`$t = [Uji.W]::FindWindowW('TsunaguPadTray', [NullString]::Value); $n = [Uji.W]::FindWindowW('TsunaguPadPanel', [NullString]::Value)
+function Kirim($h, $m, $l) { [void][Uji.W]::PostMessageW($h, $m, [IntPtr]::Zero, [IntPtr]$l) }
+function Tampak { Start-Sleep -Milliseconds 250; [int][Uji.W]::IsWindowVisible($n) }
+[void][Uji.W]::PostMessageW($t, 0x111, [IntPtr]${PERINTAH.SHOW_PANEL}, [IntPtr]::Zero); $a = Tampak
+Kirim $n 6 0; Kirim $t ${PESAN_IKON} 0x400; $b = Tampak
+Start-Sleep -Milliseconds 500; Kirim $t ${PESAN_IKON} 0x400; $c = Tampak
+Kirim $t ${PESAN_IKON} 0x400; $d = Tampak
+"$a$b$c$d"`);
+  harap('klik ikon menutup panel yang terbuka, klik berikutnya membukanya', klik === '1010', klik);
   perintah('KUALITAS_TAJAM');
   harap('pilihan kualitas tersimpan', await sampai(() => setelanPanel().quality === 'tajam', 5000));
   perintah('COPY');

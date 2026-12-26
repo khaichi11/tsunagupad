@@ -29,7 +29,6 @@
 #define WM_CHILD_LINE  (WM_APP + 2)
 #define WM_CHILD_EXIT  (WM_APP + 3)
 #define WM_TASK_DONE   (WM_APP + 4)
-#define WM_PANEL_BACK  (WM_APP + 5)
 
 #define SHARE_PORT 8765
 #define RECEIVER_NAME "Tsunagu-Pad Windows"
@@ -886,6 +885,7 @@ static void tinjau(void)
 
 typedef struct {
     char *perintah, *judul, *teks;
+    guint anak;             /* program yang menunggu jawabannya */
 } Tanya;
 
 static GQueue tanya_antre = G_QUEUE_INIT;
@@ -908,22 +908,25 @@ static void tanya(const char *jenis, const char *id, char *judul, char *teks)
     t->perintah = g_strdup_printf("%s %s", jenis, id);
     t->judul = judul;
     t->teks = teks;
-    for (GList *l = tanya_antre.head; l; l = l->next)
-        if (g_str_equal(((Tanya *) l->data)->perintah, t->perintah)) {
+    t->anak = child_id;
+    for (GList *l = tanya_antre.head; l; l = l->next) {
+        Tanya *lama = l->data;
+        if (g_str_equal(lama->perintah, t->perintah)) {
+            lama->anak = child_id;      /* mis. program yang baru dinyalakan ulang menanyakan hal yang sama */
             tanya_bebas(t);
             return;
         }
+    }
     g_queue_push_tail(&tanya_antre, t);
     if (tanya_tampil)
         return;
     tanya_tampil = TRUE;
     while ((t = g_queue_peek_head(&tanya_antre))) {
-        guint anak = child_id;
         wchar_t *wj = W(t->judul), *wt = W(t->teks);
         int jawab = MessageBoxW(NULL, wt, wj, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND);
         g_free(wj);
         g_free(wt);
-        if (anak == child_id) {     /* programnya masih yang bertanya tadi */
+        if (t->anak == child_id) {
             char *line = g_strdup_printf("%s %d\n", t->perintah, jawab == IDYES ? 1 : 0);
             kirim_ke_anak(line);
             g_free(line);
@@ -960,6 +963,18 @@ static void kiriman_tanya(const char *id, const char *dari, const char *isi)
           g_strdup_printf("%s ingin mengirim:\n\n%s\n\nDisimpan di folder Unduhan. "
                           "Perangkat yang diterima diingat dan tidak ditanyakan lagi.",
                           dari && *dari ? dari : "Perangkat tanpa nama", isi ? isi : ""));
+}
+
+static void tujuan_tanya(const char *id, const char *ke, const char *isi)
+{
+    if (!id || !*id || strpbrk(id, " \r\n"))
+        return;
+    if (!ke || !*ke)
+        ke = "Perangkat tanpa nama";
+    tanya("kiriman", id, g_strdup("Tsunagu-Pad: kirim berkas?"),
+          g_strdup_printf("Kirim ke %s?\n\n%s\n\nKirim hanya bila itu perangkat Anda sendiri: siapa pun di "
+                          "jaringan ini bisa memakai nama itu. Perangkat yang dipilih diingat, juga saat ia "
+                          "mengirim ke sini.", ke, isi ? isi : ""));
 }
 
 static void lupakan_perangkat(void)
@@ -1323,11 +1338,37 @@ static char *ringkasan(const char *kosong)
     return perangkat_daftar(d) ? g_strdup_printf("%s · %s", d[0].nama, d[0].jalur->pendek) : g_strdup(kosong);
 }
 
+static void caps_terapkan(JsonObject *o)
+{
+    caps_known = TRUE;
+    caps_second = g_strcmp0(json_object_get_string_member_with_default(o, "second", ""), "yes") == 0;
+    caps_service = g_strcmp0(json_object_get_string_member_with_default(o, "service", ""), "yes") == 0;
+    caps_ipad = g_strcmp0(json_object_get_string_member_with_default(o, "ipad", ""), "yes") == 0;
+    set_str(&caps_hotspot, json_object_get_string_member_with_default(o, "hotspot", "unknown"));
+}
+
+static void caps_baca(void)
+{
+    const char *a[] = { "capabilities", NULL };
+    char *out = run_tool(a, NULL, NULL);
+    JsonParser *p = NULL;
+    JsonObject *o = last_json(out, &p);
+    if (o)
+        caps_terapkan(o);
+    if (p)
+        g_object_unref(p);
+    g_free(out);
+}
+
 static void start(void)
 {
     if (starting || child)
         return;
     starting = TRUE;
+    /* Dinyalakan sebelum kemampuannya selesai dibaca: layar tambahan tidak boleh diam-diam
+     * menjadi layar utama. */
+    if (share_mode() && config.second && !caps_known)
+        caps_baca();
     GPtrArray *args = g_ptr_array_new_with_free_func(NULL);
     g_ptr_array_add(args, daemon_exe);
     const char *kind = config.mode;
@@ -1449,9 +1490,15 @@ static void on_child_line(const char *line)
             const char *dari = json_object_get_string_member_with_default(o, "dari", "");
             const char *jumlah = json_object_get_string_member_with_default(o, "jumlah", NULL);
             if (jumlah) {
+                int sebelum = menunggu;
                 menunggu = atoi(jumlah);
-                if (!menunggu)
+                if (!menunggu) {
                     berkas_beres();
+                } else if (!sebelum && g_str_equal(state, "menunggu")) {
+                    /* Sisa dari sebelum programnya dinyalakan. */
+                    berkas_catat(&ditahan, nama, NULL, "");
+                    ditahan.jumlah = (guint) menunggu;
+                }
             }
             if (g_str_equal(state, "ditahan"))
                 berkas_catat(&ditahan, nama, NULL, dari);
@@ -1470,6 +1517,10 @@ static void on_child_line(const char *line)
             kiriman_tanya(json_object_get_string_member_with_default(o, "id", ""),
                           json_object_get_string_member_with_default(o, "dari", ""),
                           json_object_get_string_member_with_default(o, "isi", ""));
+        } else if (g_str_equal(ev, "tujuan")) {
+            tujuan_tanya(json_object_get_string_member_with_default(o, "id", ""),
+                         json_object_get_string_member_with_default(o, "ke", ""),
+                         json_object_get_string_member_with_default(o, "isi", ""));
         } else if (g_str_equal(ev, "client") && (share || g_str_equal(state, "locked"))) {
             if (g_str_equal(state, "connected")) {
                 set_str(&ipad_lewat, lewat);
@@ -1662,6 +1713,15 @@ static void alamat_berikutnya(void)
     task_run(TASK_QR_LAIN, urls[qr_index], NULL, NULL);
 }
 
+/* Layanan dan hotspot ditanyakan ke program lain, jadi hanya bila hasilnya dipakai. */
+static void keadaan_segarkan(void)
+{
+    if (caps_service)
+        task_run(TASK_SERVICE_STATUS, NULL, NULL, NULL);
+    if (caps_known && !hotspot_busy && g_strcmp0(caps_hotspot, "no") != 0)
+        task_run(TASK_HOTSPOT_STATUS, NULL, NULL, NULL);
+}
+
 static void on_task_done(Task *t)
 {
     JsonParser *p = NULL;
@@ -1672,15 +1732,8 @@ static void on_task_done(Task *t)
         break;
     case TASK_CAPS:
         if (o) {
-            caps_known = TRUE;
-            caps_second = g_strcmp0(json_object_get_string_member_with_default(o, "second", ""), "yes") == 0;
-            caps_service = g_strcmp0(json_object_get_string_member_with_default(o, "service", ""), "yes") == 0;
-            caps_ipad = g_strcmp0(json_object_get_string_member_with_default(o, "ipad", ""), "yes") == 0;
-            set_str(&caps_hotspot, json_object_get_string_member_with_default(o, "hotspot", "unknown"));
-            if (caps_service)
-                task_run(TASK_SERVICE_STATUS, NULL, NULL, NULL);
-            if (g_strcmp0(caps_hotspot, "no") != 0)
-                task_run(TASK_HOTSPOT_STATUS, NULL, NULL, NULL);
+            caps_terapkan(o);
+            keadaan_segarkan();
         }
         break;
     case TASK_HOTSPOT_STATUS:
@@ -2715,6 +2768,22 @@ static void hotspot_save(void)
 
 /* ---------- letak dan masukan ---------- */
 
+static void make_fonts(void);
+
+static int skala_monitor(HMONITOR mon)
+{
+    typedef HRESULT (WINAPI *AmbilDpi)(HMONITOR, int, UINT *, UINT *);
+    static AmbilDpi ambil;
+    static gboolean dicari;
+    if (!dicari) {
+        HMODULE shcore = LoadLibraryW(L"shcore.dll");
+        ambil = shcore ? (AmbilDpi) (void *) GetProcAddress(shcore, "GetDpiForMonitor") : NULL;
+        dicari = TRUE;
+    }
+    UINT x = 0, y = 0;
+    return ambil && ambil(mon, 0, &x, &y) == S_OK && x ? (int) x : dpi;     /* 0 = MDT_EFFECTIVE_DPI */
+}
+
 static void position_panel(gboolean raise)
 {
     if (!panel_hwnd)
@@ -2725,6 +2794,12 @@ static void position_panel(gboolean raise)
         ? MonitorFromRect(&abd.rc, MONITOR_DEFAULTTOPRIMARY) : MonitorFromWindow(NULL, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = { .cbSize = sizeof mi };
     GetMonitorInfoW(mon, &mi);
+    /* Skalanya bisa berbeda di tiap monitor dan bisa diganti kapan saja. */
+    int skala = skala_monitor(mon);
+    if (skala != dpi) {
+        dpi = skala;
+        make_fonts();
+    }
     RECT wa = mi.rcWork;
     int max_h = (wa.bottom - wa.top) - S(24);
     /* Layar pendek: QR diperkecil dulu; sisanya bisa digulir. */
@@ -2809,6 +2884,8 @@ static void panel_hover(POINT pt)
     }
 }
 
+static ULONGLONG panel_ditutup;     /* kapan panel tertutup sendiri karena yang lain diklik */
+
 static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -2843,8 +2920,14 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_ACTIVATE:
-        if (LOWORD(wp) == WA_INACTIVE)
+        if (LOWORD(wp) == WA_INACTIVE && IsWindowVisible(h)) {
             ShowWindow(h, SW_HIDE);
+            panel_ditutup = GetTickCount64();
+        }
+        return 0;
+    case WM_DPICHANGED:
+        if (IsWindowVisible(h))
+            position_panel(FALSE);
         return 0;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
@@ -2907,6 +2990,8 @@ static void show_panel(void)
             set_attr(panel_hwnd, 20, &dark, sizeof dark);      /* DWMWA_USE_IMMERSIVE_DARK_MODE */
         }
     }
+    if (!IsWindowVisible(panel_hwnd))
+        keadaan_segarkan();
     hotspot_editing = FALSE;
     scroll_y = 0;
     position_panel(TRUE);
@@ -3208,8 +3293,8 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
              * menu putih bawaan Windows yang tidak mengikuti tema gelap. */
             if (panel_hwnd && IsWindowVisible(panel_hwnd))
                 ShowWindow(panel_hwnd, SW_HIDE);
-            else
-                show_panel();
+            else if (GetTickCount64() - panel_ditutup > 400)
+                show_panel();       /* selain itu: klik ini juga yang baru saja menutupnya */
         } else if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
             if (kabar_tinjau)
                 tinjau();
@@ -3258,11 +3343,15 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             refresh_service_share();
             static int ticks;
             ticks++;
-            if (caps_service && ticks % 3 == 0)
+            gboolean tampak = panel_hwnd && IsWindowVisible(panel_hwnd);
+            if (caps_service && tampak && ticks % 3 == 0)
                 task_run(TASK_SERVICE_STATUS, NULL, NULL, NULL);
             /* Saat hotspot mati cukup tiap menit: untuk tahu jaringan yang
-             * dipakai laptop (mis. eduroam) dan petunjuknya di panel. */
-            if (!hotspot_busy && g_strcmp0(caps_hotspot, "no") != 0 && ticks % (hotspot_active ? 3 : 12) == 0)
+             * dipakai laptop (mis. eduroam) dan petunjuknya di panel. Penerima
+             * AirPlay dinyalakan ulang bila hotspot-nya berubah, jadi selama itu
+             * ditanyakan juga waktu panelnya tertutup. */
+            if (!hotspot_busy && g_strcmp0(caps_hotspot, "no") != 0 && ticks % (hotspot_active ? 3 : 12) == 0 &&
+                (tampak || hotspot_active || g_strcmp0(child_kind, "receive") == 0))
                 task_run(TASK_HOTSPOT_STATUS, NULL, NULL, NULL);
         } else if (wp == TIMER_ULANG) {
             KillTimer(h, TIMER_ULANG);
@@ -3324,6 +3413,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
 static void make_fonts(void)
 {
+    HFONT lama[] = { font_normal, font_small, font_bold, font_icon, font_icon_small };
     NONCLIENTMETRICSW ncm = { .cbSize = sizeof ncm };
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
     LOGFONTW lf = ncm.lfMessageFont;
@@ -3336,6 +3426,13 @@ static void make_fonts(void)
     font_bold = CreateFontIndirectW(&lf);
     font_icon = icon_font(S(16));
     font_icon_small = icon_font(S(12));
+    HWND isian[] = { edit_ssid, edit_password };
+    for (guint i = 0; i < G_N_ELEMENTS(isian); i++)
+        if (isian[i])
+            SendMessageW(isian[i], WM_SETFONT, (WPARAM) font_normal, TRUE);
+    for (guint i = 0; i < G_N_ELEMENTS(lama); i++)
+        if (lama[i])
+            DeleteObject(lama[i]);
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
