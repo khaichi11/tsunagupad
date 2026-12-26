@@ -212,6 +212,13 @@ try {
   harap('simpan semua melewatkan yang berbahaya', await h.sampai(`berkas.map((b) => b.nama).sort().join() === '${[...sisa].sort().join()}'`), await h.nilai('berkas.map((b) => b.nama)'));
   harap('tidak ada galat di halaman', h.catatan.filter((x) => !/Refused|violates|ERR_|Failed to load/.test(x)).length === 0, h.catatan);
   await h.tutup();
+  /* Browser yang lama masih menutup; di Windows sampai dua detik. */
+  await tunggu(150);
+  d.panel('Tinjau');
+  h = await halamanTerbuka(portJendela, '/tinjau.html');
+  await tunggu(2600);
+  harap('ditutup lalu seketika dibuka lagi: tetap tampil', await h?.nilai('berkas.length').catch(() => 0) === sisa.length);
+  await h?.tutup();
   h = null;
 
   /* ---------- menyala ulang, dengan pemindai virus ---------- */

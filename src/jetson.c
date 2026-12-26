@@ -177,6 +177,7 @@ static void jauh_siap(GObject *o, GAsyncResult *r, gpointer data)
 static gboolean masuk(GSocketService *s, GSocketConnection *c, GObject *sumber, gpointer data)
 {
     Jetson *j = data;
+    jendela_tampil(j->jendela);
     GSocketClient *k = g_socket_client_new();
     g_socket_client_set_timeout(k, 0);
     GSocketAddress *al = g_inet_socket_address_new_from_string(j->ip, j->port_jauh);

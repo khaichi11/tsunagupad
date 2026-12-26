@@ -162,6 +162,9 @@ jobs:
       - name: Uji peninjauan berkas (ditahan terpisah, dilihat, baru disimpan)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_tinjau.mjs "$PWD/build/tsunagupad"
+      - name: Uji jendela dengan browser yang bermasalah
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
+        run: dbus-run-session -- node tool/uji_jendela.mjs "$PWD/build/tsunagupad"
       - name: Uji HP menemukan laptop yang alamatnya berubah
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_cari.mjs "$PWD/build/tsunagupad"

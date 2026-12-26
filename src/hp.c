@@ -462,6 +462,7 @@ void hp_penonton(Hp *hp, SoupWebsocketConnection *conn)
     g_signal_connect(conn, "message", G_CALLBACK(on_penonton_pesan), w);
     g_signal_connect(conn, "closed", G_CALLBACK(on_penonton_tutup), w);
     g_ptr_array_add(hp->penonton, w);
+    jendela_tampil(hp->jendela);
     if (hp->sepi_timer) {
         g_source_remove(hp->sepi_timer);
         hp->sepi_timer = 0;

@@ -21,9 +21,16 @@
 #include "jendela.h"
 #include "tsunagupad.h"
 
+#define TUNGGU_PAKSA 2000       /* browser yang tidak mau berhenti dihentikan sesudah ini, ms */
+#define TUNGGU_GILIRAN 3000
+
 struct _Jendela {
     gint ref;
     gboolean lepas;             /* pemiliknya sudah tidak peduli */
+    gboolean tampil;            /* halamannya sudah tersambung */
+    gboolean diulang;
+    char *folder, **argv;
+    gint64 batas;               /* paling lama menunggu jendela sebelumnya berhenti */
     JendelaTutup tutup;
     gpointer user;
 #ifdef G_OS_WIN32
@@ -34,17 +41,29 @@ struct _Jendela {
 #endif
 };
 
+/* Browser yang prosesnya masih ada, termasuk yang sedang menutup. */
+static GSList *berjalan;
+
+static void proses_lepas(Jendela *j)
+{
+#ifdef G_OS_WIN32
+    if (j->proses)
+        CloseHandle(j->proses);
+    if (j->job)
+        CloseHandle(j->job);
+    j->proses = j->job = NULL;
+#else
+    g_clear_object(&j->proses);
+#endif
+}
+
 static void jendela_unref(Jendela *j)
 {
     if (!g_atomic_int_dec_and_test(&j->ref))
         return;
-#ifdef G_OS_WIN32
-    CloseHandle(j->proses);
-    if (j->job)
-        CloseHandle(j->job);
-#else
-    g_clear_object(&j->proses);
-#endif
+    proses_lepas(j);
+    g_strfreev(j->argv);
+    g_free(j->folder);
     g_free(j);
 }
 
@@ -122,9 +141,20 @@ static char *folder_profil(const char *browser, const char *profil)
     return d;
 }
 
+static gboolean giliran(gpointer data);
+
+/* Browsernya berhenti. */
 static gboolean selesai(gpointer data)
 {
     Jendela *j = data;
+    berjalan = g_slist_remove(berjalan, j);
+    if (!j->lepas && !j->tampil && !j->diulang) {
+        /* Belum sempat menampilkan apa pun, jadi bukan ditutup pengguna. */
+        j->diulang = TRUE;
+        proses_lepas(j);
+        g_timeout_add(300, giliran, j);
+        return G_SOURCE_REMOVE;
+    }
     if (!j->lepas && j->tutup)
         j->tutup(j->user);
     jendela_unref(j);
@@ -151,6 +181,80 @@ static void anak(gpointer data)
     prctl(PR_SET_PDEATHSIG, SIGTERM);
 }
 #endif
+
+/* Berhasil: acuan milik penunggu prosesnya dipegang sampai browsernya berhenti. */
+static gboolean luncurkan(Jendela *j, GError **error)
+{
+#ifdef G_OS_WIN32
+    char *baris = win_quote_args((const char *const *) j->argv);
+    wchar_t *w = win_utf16(baris);
+    STARTUPINFOW si = { .cb = sizeof si };
+    PROCESS_INFORMATION pi = { 0 };
+    BOOL ok = CreateProcessW(NULL, w, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si, &pi);
+    if (!ok)
+        ok = CreateProcessW(NULL, w, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    DWORD galat = GetLastError();
+    g_free(w);
+    g_free(baris);
+    if (!ok) {
+        char *m = g_win32_error_message(galat);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Browser tidak bisa dibuka: %s", m);
+        g_free(m);
+        return FALSE;
+    }
+    j->proses = pi.hProcess;
+    j->pid = pi.dwProcessId;
+    j->job = CreateJobObjectW(NULL, NULL);
+    if (j->job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION batas;
+        memset(&batas, 0, sizeof batas);
+        batas.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(j->job, JobObjectExtendedLimitInformation, &batas, sizeof batas);
+        AssignProcessToJobObject(j->job, pi.hProcess);
+    }
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    g_thread_unref(g_thread_new("jendela", tunggu, j));
+#else
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+    g_subprocess_launcher_set_child_setup(l, anak, NULL, NULL);
+    j->proses = g_subprocess_launcher_spawnv(l, (const char *const *) j->argv, error);
+    g_object_unref(l);
+    if (!j->proses)
+        return FALSE;
+    g_subprocess_wait_async(j->proses, NULL, tunggu, j);
+#endif
+    berjalan = g_slist_prepend(berjalan, j);
+    return TRUE;
+}
+
+/* Browser baru dengan profil yang sama menitipkan halamannya kepada yang lama. Bila yang lama
+ * sedang menutup, halaman itu tidak pernah tampil, jadi yang baru menunggu gilirannya. */
+static gboolean yang_lama_menutup(const char *folder)
+{
+    for (GSList *l = berjalan; l; l = l->next)
+        if (((Jendela *) l->data)->lepas && g_str_equal(((Jendela *) l->data)->folder, folder))
+            return TRUE;
+    return FALSE;
+}
+
+static gboolean giliran(gpointer data)
+{
+    Jendela *j = data;
+    if (!j->lepas) {
+        if (yang_lama_menutup(j->folder) && g_get_monotonic_time() < j->batas)
+            return G_SOURCE_CONTINUE;
+        GError *e = NULL;
+        if (luncurkan(j, &e))
+            return G_SOURCE_REMOVE;
+        tsunagu_event("error", "message", e->message, NULL);
+        g_error_free(e);
+        if (j->tutup)
+            j->tutup(j->user);
+    }
+    jendela_unref(j);
+    return G_SOURCE_REMOVE;
+}
 
 Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi, const char *tambahan,
                       JendelaTutup tutup, gpointer user, GError **error)
@@ -197,58 +301,29 @@ Jendela *jendela_buka(const char *url, const char *profil, int lebar, int tinggi
         g_ptr_array_add(a, g_strdup(url));
     }
     g_ptr_array_add(a, NULL);
-    g_free(folder);
     g_free(browser);
 
     Jendela *j = g_new0(Jendela, 1);
     j->ref = 2;                     /* pemilik dan penunggu prosesnya */
+    j->folder = folder;
+    j->argv = (char **) g_ptr_array_free(a, FALSE);
     j->tutup = tutup;
     j->user = user;
-#ifdef G_OS_WIN32
-    char *baris = win_quote_args((const char *const *) a->pdata);
-    wchar_t *w = win_utf16(baris);
-    STARTUPINFOW si = { .cb = sizeof si };
-    PROCESS_INFORMATION pi = { 0 };
-    BOOL ok = CreateProcessW(NULL, w, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si, &pi);
-    if (!ok)
-        ok = CreateProcessW(NULL, w, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);
-    DWORD galat = GetLastError();
-    g_free(w);
-    g_free(baris);
-    g_ptr_array_unref(a);
-    if (!ok) {
-        char *m = g_win32_error_message(galat);
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Browser tidak bisa dibuka: %s", m);
-        g_free(m);
-        g_free(j);
+    if (yang_lama_menutup(folder)) {
+        j->batas = g_get_monotonic_time() + TUNGGU_GILIRAN * 1000;
+        g_timeout_add(50, giliran, j);
+    } else if (!luncurkan(j, error)) {
+        j->ref = 1;
+        jendela_unref(j);
         return NULL;
     }
-    j->proses = pi.hProcess;
-    j->pid = pi.dwProcessId;
-    j->job = CreateJobObjectW(NULL, NULL);
-    if (j->job) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION batas;
-        memset(&batas, 0, sizeof batas);
-        batas.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(j->job, JobObjectExtendedLimitInformation, &batas, sizeof batas);
-        AssignProcessToJobObject(j->job, pi.hProcess);
-    }
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
-    g_thread_unref(g_thread_new("jendela", tunggu, j));
-#else
-    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
-    g_subprocess_launcher_set_child_setup(l, anak, NULL, NULL);
-    j->proses = g_subprocess_launcher_spawnv(l, (const char *const *) a->pdata, error);
-    g_object_unref(l);
-    g_ptr_array_unref(a);
-    if (!j->proses) {
-        g_free(j);
-        return NULL;
-    }
-    g_subprocess_wait_async(j->proses, NULL, tunggu, j);
-#endif
     return j;
+}
+
+void jendela_tampil(Jendela *j)
+{
+    if (j)
+        j->tampil = TRUE;
 }
 
 #ifdef G_OS_WIN32
@@ -260,35 +335,38 @@ static BOOL CALLBACK tutup_jendela(HWND h, LPARAM pid)
         PostMessageW(h, WM_CLOSE, 0, 0);
     return TRUE;
 }
+#endif
 
 static gboolean paksa(gpointer data)
 {
     Jendela *j = data;
+#ifdef G_OS_WIN32
     if (WaitForSingleObject(j->proses, 0) != WAIT_OBJECT_0) {
         if (j->job)
             TerminateJobObject(j->job, 0);
         else
             TerminateProcess(j->proses, 0);
     }
+#else
+    g_subprocess_force_exit(j->proses);
+#endif
     jendela_unref(j);
     return G_SOURCE_REMOVE;
 }
-#endif
 
 void jendela_tutup(Jendela *j)
 {
     if (!j)
         return;
     j->lepas = TRUE;
+    if (g_slist_find(berjalan, j)) {
 #ifdef G_OS_WIN32
-    if (WaitForSingleObject(j->proses, 0) != WAIT_OBJECT_0) {
         EnumWindows(tutup_jendela, (LPARAM) j->pid);
-        g_atomic_int_inc(&j->ref);
-        g_timeout_add(2000, paksa, j);
-    }
 #else
-    if (g_subprocess_get_identifier(j->proses))
         g_subprocess_send_signal(j->proses, SIGTERM);
 #endif
+        g_atomic_int_inc(&j->ref);
+        g_timeout_add(TUNGGU_PAKSA, paksa, j);
+    }
     jendela_unref(j);
 }
