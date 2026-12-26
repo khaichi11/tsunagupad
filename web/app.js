@@ -50,6 +50,7 @@ const STRINGS = {
     shortcuts: 'Shortcuts',
     files: 'Send files',
     tagline: 'REMOTE DISPLAY',
+    presentasi: 'Presentation mode (slide buttons and notes)',
     touch_mouse: 'Touch: Mouse',
     touch_scroll: 'Touch: Scroll',
     touch_off: 'Touch: Off',
@@ -61,6 +62,7 @@ const STRINGS = {
     dropped: 'Disconnected from {host}. Reconnecting...',
     preparing: 'Preparing the video...',
     ice_failed: 'The video could not connect. Make sure the iPad is on the same network as {host} and that the firewall is open {fw}.',
+    no_webrtc: 'This browser has no WebRTC, so the video cannot be shown. Update the browser, or connect with the USB-C cable.',
     tap_to_play: 'Tap to show the {host} screen.',
     locked: 'Too many wrong access keys from this iPad. Wait a minute, then try again.',
     waiting_approval: 'Waiting for approval on {host}. Allow this device in the window that appears there.',
@@ -85,6 +87,7 @@ const STRINGS = {
     shortcuts: 'Pintasan',
     files: 'Kirim berkas',
     tagline: 'LAYAR JARAK JAUH',
+    presentasi: 'Mode Presentasi (tombol slide + contekan)',
     touch_mouse: 'Sentuh: Mouse',
     touch_scroll: 'Sentuh: Gulir',
     touch_off: 'Sentuh: Mati',
@@ -96,6 +99,7 @@ const STRINGS = {
     dropped: 'Terputus dari {host}. Menyambung ulang...',
     preparing: 'Menyiapkan video...',
     ice_failed: 'Video tidak tersambung. Pastikan iPad satu jaringan dengan {host} dan firewall sudah dibuka {fw}.',
+    no_webrtc: 'Browser ini tidak punya WebRTC, jadi videonya tidak bisa tampil. Perbarui browsernya, atau sambungkan lewat kabel USB-C.',
     tap_to_play: 'Ketuk untuk menampilkan layar {host}.',
     locked: 'Terlalu banyak kode akses yang salah dari iPad ini. Tunggu satu menit, lalu coba lagi.',
     waiting_approval: 'Menunggu izin di {host}. Izinkan perangkat ini di jendela yang muncul di sana.',
@@ -365,6 +369,10 @@ function mulaiKabel(tiket) {
 
 async function acceptOffer(sdp, n) {
   closePeer();
+  if (!window.RTCPeerConnection) {
+    showKey('no_webrtc', { button: 'retry' });
+    return;
+  }
   const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
   pc = peer;
 
@@ -547,7 +555,17 @@ function sendPen(kind, events) {
 
 /* ---------- mouse & trackpad ---------- */
 
-const BUTTONS = { 0: 1, 1: 2, 2: 3 };
+/* Bit di e.buttons -> nomor tombol di laptop. Tombol kedua yang ditekan selagi yang pertama
+   masih ditahan datang sebagai pointermove, jadi yang dicocokkan keadaannya, bukan e.button. */
+const TOMBOL = [[1, 1], [4, 2], [2, 3]];
+let mouseDitekan = 0;
+
+function aturMouse(e, kini) {
+  for (const [bit, nomor] of TOMBOL) {
+    if ((kini ^ mouseDitekan) & bit) sendMouseAt(kini & bit ? 'down' : 'up', e.clientX, e.clientY, nomor);
+  }
+  mouseDitekan = kini;
+}
 
 function sendMouseAt(kind, clientX, clientY, button) {
   showDot(clientX, clientY, kind === 'up' || kind === 'click' ? 1200 : 0);
@@ -725,7 +743,8 @@ surface.addEventListener('pointerdown', (e) => {
     sendPen('down', [e]);
   } else if (e.pointerType === 'mouse') {
     surface.setPointerCapture(e.pointerId);
-    sendMouseAt('down', e.clientX, e.clientY, BUTTONS[e.button] ?? 1);
+    aturMouse(e, 0);        // sisa yang kabar lepasnya tidak pernah datang
+    aturMouse(e, e.buttons & 7);
   } else {
     touchDown(e);
   }
@@ -738,20 +757,27 @@ surface.addEventListener('pointermove', (e) => {
     if (penDown) sendPen('move', e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]);
     else sendPen('hover', [e]);   // iPad dengan fitur hover Pencil
   } else if (e.pointerType === 'mouse') {
-    sendMouseAt('move', e.clientX, e.clientY);
+    if (mouseDitekan && e.buttons && (e.buttons & 7) !== mouseDitekan) aturMouse(e, e.buttons & 7);
+    else sendMouseAt('move', e.clientX, e.clientY);
   } else {
     touchMove(e);
   }
 });
 
+/* Yang dibatalkan sistem tidak selalu membawa letaknya: yang dipakai letak terakhir. */
+const diTempat = (pointerType = '', pointerId = 0) => ({
+  type: 'pointercancel', pointerType, pointerId, buttons: 0, clientX: lastPointer?.x ?? 0, clientY: lastPointer?.y ?? 0,
+});
+
 function endPointer(e) {
+  if (e.type === 'pointercancel') e = diTempat(e.pointerType, e.pointerId);
   if (e.pointerType === 'pen') {
     if (penDown) {
       penDown = false;
       sendPen('up', [e]);
     }
   } else if (e.pointerType === 'mouse') {
-    sendMouseAt('up', e.clientX, e.clientY, BUTTONS[e.button] ?? 1);
+    aturMouse(e, e.buttons & 7);
   } else {
     touchUp(e);
   }
@@ -769,11 +795,16 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 
 /* ---------- keyboard ---------- */
 
-const sentKeys = new Set();
+const sentKeys = new Map();     // yang sedang ditahan: tombol -> yang dikirim
 const KBD_SENTINEL = ' ';   // agar tombol hapus tetap memicu event walau kolom "kosong"
 
 function sendKey(kind, code, key) {
   send({ type: 'key', e: kind, code, key });
+}
+
+function lepasTombol(id) {
+  sendKey('up', ...sentKeys.get(id));
+  sentKeys.delete(id);
 }
 
 document.addEventListener('keydown', (e) => {
@@ -787,15 +818,33 @@ document.addEventListener('keydown', (e) => {
   if (!e.code && !named) return;
 
   e.preventDefault();
-  sentKeys.add(e.code || e.key);
+  const id = e.code || e.key;
+  if (sentKeys.has(id) && !e.repeat) lepasTombol(id);     // ditekan lagi, lepasnya tidak dikabarkan
+  sentKeys.set(id, [e.code || '', e.key || '']);
   sendKey('down', e.code || '', e.key || '');
 });
 
 document.addEventListener('keyup', (e) => {
-  if (!sentKeys.delete(e.code || e.key)) return;
+  const id = e.code || e.key;
+  if (!sentKeys.has(id)) return;
   e.preventDefault();
-  sendKey('up', e.code || '', e.key || '');
+  lepasTombol(id);
+  /* Selama Cmd ditahan, Safari tidak mengabari tombol lain yang dilepas. */
+  if (e.key === 'Meta') {
+    for (const lain of [...sentKeys.keys()]) if (!/^(Shift|Control|Alt|Meta)/.test(lain)) lepasTombol(lain);
+  }
 });
+
+/* Sesudah fokusnya pindah (Cmd+Tab, tombol Home, pemberitahuan yang diketuk) tidak ada lagi
+   kabar tombol dilepas; tanpa ini tombolnya tetap tertekan di laptop. */
+function lepasSemua() {
+  for (const id of [...sentKeys.keys()]) lepasTombol(id);
+  if (penDown) endPointer(diTempat('pen'));
+  if (mouseDitekan) endPointer(diTempat('mouse'));
+  cancelTouches();
+  releaseStickyMods();
+}
+window.addEventListener('blur', lepasSemua);
 
 let composing = false;
 
@@ -809,20 +858,26 @@ function tapKey(code) {
   sendKey('up', code, code);
 }
 
+/* Tempelan panjang dipotong-potong, supaya laptop sempat mengurus yang lain di antaranya. */
+function ketikkan(teks) {
+  const huruf = [...teks.replace(/\r\n?/g, '\n')].slice(0, 20000);
+  for (let i = 0; i < huruf.length; i += 200) send({ type: 'text', s: huruf.slice(i, i + 200).join('') });
+}
+
 kbd.addEventListener('compositionstart', () => { composing = true; });
 kbd.addEventListener('compositionend', (e) => {
   composing = false;
-  if (e.data) send({ type: 'text', s: e.data });
+  if (e.data) ketikkan(e.data);
   resetKbd();
 });
 kbd.addEventListener('input', (e) => {
   if (composing || e.isComposing) return;
-  if ((e.inputType === 'insertText' || e.inputType === 'insertReplacementText') && e.data) {
-    send({ type: 'text', s: e.data });
-  } else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+  if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
     tapKey('Enter');
   } else if (e.inputType === 'deleteContentBackward') {
     tapKey('Backspace');
+  } else if (e.inputType?.startsWith('insert') && !e.inputType.includes('Composition')) {
+    ketikkan(e.data || kbd.value.slice(KBD_SENTINEL.length));       // juga tempelan dan dikte
   }
   resetKbd();
 });
@@ -1014,7 +1069,10 @@ $('btn-keys').addEventListener('click', () => {
 /* ---------- mulai ---------- */
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) {
+    lepasSemua();
+    return;
+  }
   const healthy = ws && ws.readyState === WebSocket.OPEN && (kabel ? kabel.hidup : pc && pc.connectionState === 'connected');
   if (!healthy) connect();
 });
