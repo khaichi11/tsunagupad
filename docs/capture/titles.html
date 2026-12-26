@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>titles</title>
+<!-- The lines over the rendered desk; capture.mjs calls frame() for every picture. MIT -->
+<style>
+html,body{margin:0;width:1200px;height:675px;overflow:hidden;background:#12262a}
+img,#shade{position:absolute;inset:0;width:1200px;height:675px}
+#shade{background:linear-gradient(to top,rgba(6,22,25,.82) 0,rgba(6,22,25,.58) 15%,rgba(6,22,25,0) 42%)}
+#lines{position:absolute;left:60px;right:60px;bottom:42px;color:#fff;font-family:"Inter Display",Inter,"Adwaita Sans",sans-serif;font-feature-settings:"ss03","cv11"}
+#lines div{overflow:hidden}
+b,span{display:block;white-space:nowrap}
+b{font-size:48px;line-height:58px;font-weight:600;letter-spacing:-1px}
+span{font-size:26px;line-height:36px;font-weight:450;letter-spacing:-.2px;color:#cfe3e1}
+</style>
+<img id="a"><img id="b" hidden><div id="shade"></div><div id="lines"><div><b id="big"></b></div><div><span id="small"></span></div></div>
+<script>
+const $ = (id) => document.getElementById(id), out = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 4, IN = 13, OUT = 9;
+async function put(img, src) { if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; await img.decode(); } }
+async function frame({ n, picture, over, titles }) {
+  await put($('a'), picture);
+  $('b').hidden = !over;
+  if (over) { await put($('b'), over[0]); $('b').style.opacity = over[1]; }
+  /* Each line slides up out of its own edge, the second one a little later, and leaves the same way. */
+  const t = titles.find((x) => n >= x.start && n <= x.end), end = t && (t.end - n + 1) / OUT;
+  $('shade').style.opacity = t ? Math.min(out((n - t.start + 1) / IN), out(end)) : 0;
+  for (const [id, text, late] of [['big', t?.big, 0], ['small', t?.small, 4]]) {
+    $(id).textContent = text || '';
+    const show = t ? out((n - t.start + 1 - late) / IN) : 0, leave = t ? 1 - out(end) : 0;
+    $(id).style.transform = `translateY(${(1 - show) * 105 - leave * 105}%)`;
+  }
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+}
+</script>

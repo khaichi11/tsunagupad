@@ -4,14 +4,17 @@
  *
  *   make
  *   run() { dbus-run-session -- node docs/capture/capture.mjs "$@"; }
+ *   run wallpapers
  *   run draw; run second; run jetson       # acts of the animation, kept in build/capture
  *   ADB="adb -s emulator-5554" run phone FOLDER_WITH_APK      # another act, and phone.png
- *   run film                               # puts the acts together: tour.gif
- *   run panel; run files                   # the other pictures
+ *   run plan                               # which capture is on which screen, frame by frame
+ *   blender -b -P docs/capture/desk.py     # the desk around them, with Blender 5
+ *   run film                               # adds the titles: tour.avif and tour.jpg
+ *   run panel; run buttons; run ipad-menu; run files          # the other pictures
  *
- * Needs gnome-shell, GNOME Text Editor, Chrome, ffmpeg, and gcc. The devices are drawn by
- * scene.html; the screens inside them are captures. The iPad is Chrome with the size of an
- * iPad's screen, the phone is an emulator, and the Jetson is a second hidden desktop.
+ * Needs gnome-shell, GNOME Text Editor, Chrome, Blender, ffmpeg, and gcc. The iPad is Chrome
+ * with the size of an iPad's screen, the phone is an emulator, and the Jetson is a second
+ * hidden desktop.
  * SPDX-License-Identifier: MIT
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -34,10 +37,51 @@ const address = Object.values(os.networkInterfaces()).flat().find((a) => a.famil
 const need = (what, ok) => { if (!ok) throw new Error(`${what} did not happen`); console.log(`ok  ${what}`); return ok; };
 const shot = async (page, file, params = {}) => fs.writeFileSync(file, Buffer.from((await page.kirim('Page.captureScreenshot', { format: 'png', ...params })).result.data, 'base64'));
 const size = (page, width, height, scale = 1) => page.kirim('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
-const DESK = [['org.gnome.desktop.background', 'picture-options', 'none'], ['org.gnome.desktop.background', 'primary-color', '#2f5d62'],
-  ['org.gnome.desktop.background', 'picture-uri', "''"], ['org.gnome.desktop.notifications', 'show-banners', 'false'],
+const wall = (name) => path.join(acts, `${name}.png`);
+const DESK = (name = 'dawn') => [['org.gnome.desktop.background', 'picture-uri', `'${pathToFileURL(wall(name)).href}'`], ['org.gnome.desktop.background', 'picture-options', 'zoom'],
+  ['org.gnome.desktop.notifications', 'show-banners', 'false'],
   ['org.gnome.desktop.interface', 'enable-hot-corners', 'false'],       // the mouse starts in that corner
   ['org.gnome.TextEditor', 'restore-session', 'false'], ['org.gnome.TextEditor', 'show-line-numbers', 'true']];
+
+/* One window on the wallpaper, with round corners and a shadow, for the README. */
+async function card(file, picture, width, height, look) {
+  const browser = await bukaPeramban(), data = (f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
+  try {
+    const page = await browser.halaman('about:blank');
+    await size(page, width, height, 2);
+    await page.kirim('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    await page.nilai(`document.documentElement.innerHTML = ${JSON.stringify(`<style>body{margin:0}main{height:${height}px;border-radius:18px;overflow:hidden;background:url(${data(wall('dawn'))}) 50% 100%/cover;display:grid;place-items:center}
+      div{line-height:0;filter:drop-shadow(0 1px 2px rgba(4,30,34,.35)) drop-shadow(0 18px 30px rgba(4,30,34,.4))}img{${look}}</style><main><div><img src="${data(picture)}"></div></main>`)}; true`);
+    await page.sampai('document.images[0]?.complete');
+    await tunggu(500);
+    await shot(page, path.join(media, file));
+  } finally {
+    await browser.tutup();
+  }
+}
+
+/* The wallpapers: hills in layers, one at dawn for the laptop and one at dusk for the Jetson. */
+async function wallpapers() {
+  const browser = await bukaPeramban();
+  const looks = { dawn: ['#bcd9d8', '#f8ead2', '#fff6e2', ['#b3cfca', '#86b3af', '#548e8c', '#2d676a', '#153f45']],
+    dusk: ['#2c2f55', '#e39a7f', '#ffd9b0', ['#a86a80', '#74496f', '#4a345c', '#2b2447', '#17152f']] };
+  fs.mkdirSync(acts, { recursive: true });
+  for (const [name, [high, low, sun, hills]] of Object.entries(looks)) {
+    const hill = (i) => { const y0 = 760 + i * 150, a = 70 + i * 22, points = Array.from({ length: 121 }, (_, k) => { const x = k * 20, p = x / 2400 * 6.28;
+      return `${x},${(y0 - a * (.62 * Math.sin(p * (1.1 + i * .23) + i * 1.9) + .3 * Math.sin(p * (2.7 + i * .31) + i * 4.1) + .12 * Math.sin(p * 6.3 + i * 2.2))).toFixed(1)}`; });
+      return `<path d="M0,1500 L${points.join(' L')} L2400,1500Z" fill="url(#h${i})"/>`; };
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1500"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${high}"/><stop offset=".62" stop-color="${low}"/></linearGradient>
+      <radialGradient id="g"><stop stop-color="${sun}" stop-opacity=".9"/><stop offset="1" stop-color="${sun}" stop-opacity="0"/></radialGradient>
+      ${hills.map((c, i) => `<linearGradient id="h${i}" x2="0" y2="1"><stop stop-color="${c}"/><stop offset="1" stop-color="${hills[i + 1] ?? c}" stop-opacity="1"/></linearGradient>`).join('')}</defs>
+      <rect width="2400" height="1500" fill="url(#s)"/><circle cx="1640" cy="560" r="520" fill="url(#g)"/><circle cx="1640" cy="560" r="118" fill="${sun}"/>${hills.map((_, i) => hill(i)).join('')}</svg>`;
+    const page = await browser.halaman(`data:text/html,${encodeURIComponent(`<body style="margin:0">${svg}`)}`);
+    await size(page, 2400, 1500);
+    await page.sampai('document.readyState === "complete"');
+    await shot(page, wall(name));
+    await page.tutup();
+  }
+  await browser.tutup();
+}
 
 /* The screen of the hidden desktop, or a part of it, as gnome-shell draws it. */
 async function desktopShot(gnome, file, area) {
@@ -96,7 +140,7 @@ function act(name, head) {
 
 /* The laptop: 2400 x 1500 pixels at double scale, so that text stays readable in a small picture. */
 async function laptop() {
-  const gnome = await bukaGnome({ ukuran: '2400x1500', pipewire: true, setelan: DESK });
+  const gnome = await bukaGnome({ ukuran: '2400x1500', pipewire: true, setelan: DESK() });
   need('hidden desktop', await gnome.sampai('!!Main.layoutManager.primaryMonitor && !Main.layoutManager._startingUp', 40000));
   await desktop(gnome);
   gnome.js(DOUBLE);
@@ -126,9 +170,9 @@ const button = (gnome, down) => gnome.js(`${MOUSE} m.notify_button(GLib.get_mono
 const ease = (t) => t * t * (3 - 2 * t);
 
 /* The page an iPad opens, in a browser of its size. */
-async function ipadPage(browser) {
+async function ipadPage(browser, where = port, key = kode()) {
   izinkan(sidik, hex(rahasia));
-  const page = await browser.halaman(`http://${address}:${port}/#k=${kode()}`,
+  const page = await browser.halaman(`http://${address}:${where}/#k=${key}`,
     `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}'); localStorage.setItem('tsunagupad.lang', 'en')`);
   await size(page, 1180, 820);
   need('picture on the iPad', await page.sampai('ready && overlay.hidden && video.videoWidth > 0 && video.currentTime > 0', 25000));
@@ -152,7 +196,7 @@ async function draw() {
     const at = ([x, y]) => [box[0] + box[2] * (wx + x * ww) / 1200, box[1] + box[3] * (wy + 40 + y * (wh - 40)) / 750];
     const pen = (type, [x, y]) => ipad.kirim('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
     const frame = async ([x, y], down) => {
-      await tunggu(170);
+      await tunggu(150);
       await a.add({ pen: [x / 1180, y / 820, down] }, (f) => desktopShot(gnome, f), (f) => shot(ipad, f));
     };
     const lines = strokes().map((s) => s.map(at));
@@ -162,7 +206,7 @@ async function draw() {
       for (let k = 1; k < s.length; k++) {
         await pen('mouseMoved', s[k]);
         await tunggu(8);
-        if (k % 9 === 0) await frame(s[k], true);
+        if (k % 4 === 0) await frame(s[k], true);
       }
       await pen('mouseReleased', s.at(-1));
       await frame(lines[i + 1]?.[0] ?? s.at(-1), false);
@@ -200,7 +244,7 @@ async function second() {
     };
     mouse(gnome, from[0] - 120, from[1] + 200);
     await frame(400);
-    for (let i = 1; i <= 7; i++) { mouse(gnome, from[0] - 120 * (1 - ease(i / 7)), from[1] + 200 * (1 - ease(i / 7))); await frame(); }
+    for (let i = 1; i <= 12; i++) { mouse(gnome, from[0] - 120 * (1 - ease(i / 12)), from[1] + 200 * (1 - ease(i / 12))); await frame(90); }
     /* Chrome starts moving its window a moment after the title bar is pulled. */
     for (let i = 0; !gnome.js('return global.display.is_grabbed();'); i++) {
       if (i === 5) throw new Error('the window did not follow the mouse');
@@ -211,8 +255,8 @@ async function second() {
       await tunggu(100);
       for (const d of [6, 12]) { mouse(gnome, from[0] + d, from[1]); await tunggu(150); }
     }
-    for (let i = 1; i <= 34; i++) {
-      const t = ease(i / 34);
+    for (let i = 1; i <= 46; i++) {
+      const t = ease(i / 46);
       mouse(gnome, from[0] + 12 + (to[0] - from[0] - 12) * t, from[1] + (to[1] - from[1]) * t);
       await frame();
     }
@@ -252,17 +296,23 @@ async function phone() {
     need('phone connected', await sampai(allow, 60000));
     const page = need('phone window', await halamanTerbuka(portJendela, '/hp.html'));
     need('picture', await page.sampai('statistik.frame > 0 && pesan.hidden', 20000));
+    need('control', await page.sampai(`!$('kembali').hidden`, 40000));
     bukaSetelan();
     await tunggu(3000);
     const title = 'Android phone';        // instead of the name of the emulator
     await page.nilai(`document.title = '${title}'; Object.defineProperty(document, 'title', { set() {} }); true`);
-    const [wx, wy, ww, wh] = await place(gnome, title, 440, 44, 340, 690);
+    await page.nilai(`$('ket').style.visibility = 'hidden'; true`);        // how an emulator is connected
+    const [wx, wy, ww, wh] = await place(gnome, title, 470, 44, 280, 690);
     await tunggu(1500);
-    await shot(page, path.join(media, 'phone.png'));
+    await shot(page, path.join(work, 'phone.png'), { clip: { x: 0, y: 0, width: ww, height: await page.nilai('innerHeight'), scale: 2 } });
+    await card('phone.png', path.join(work, 'phone.png'), 436, 660, 'height:588px;border-radius:13px');
 
     sh('am start -W -a android.settings.DISPLAY_SETTINGS');
     const row = need('Dark theme', await sampai(() => unsur(/content-desc="Dark theme"/), 15000));
-    await tunggu(1500);
+    /* Reading the phone's screen stopped the service that taps. */
+    sh(`settings delete secure enabled_accessibility_services; settings put secure enabled_accessibility_services ${app}/.Kontrol`);
+    need('control again', await sampai(() => /Bound services:\{Service/.test(sh('dumpsys accessibility')), 15000) && await page.sampai('keadaan.kontrol', 10000));
+    await tunggu(2500);
     /* Where that switch is on the laptop: in the picture, in the page, in the window. */
     const [cx, cy, cw, ch, iw, ih] = JSON.parse(await page.nilai(`(() => { const r = layar.getBoundingClientRect(), k = Math.min(r.width / layar.width, r.height / layar.height), w = layar.width * k, h = layar.height * k;
       return JSON.stringify([r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h, innerWidth, innerHeight]); })()`));
@@ -272,7 +322,7 @@ async function phone() {
     const from = [at[0] + 250, at[1] + 90];
     mouse(gnome, ...from);
     await frame({}, 500);
-    for (let i = 1; i <= 12; i++) { mouse(gnome, ...[0, 1].map((k) => from[k] + (at[k] - from[k]) * ease(i / 12))); await frame({}, 60); }
+    for (let i = 1; i <= 20; i++) { mouse(gnome, ...[0, 1].map((k) => from[k] + (at[k] - from[k]) * ease(i / 20))); await frame({}, 60); }
     const ring = [at[0] / 1200, at[1] / 750];
     await frame({ ring });
     button(gnome, true);
@@ -292,7 +342,7 @@ async function phone() {
 
 /* The Jetson's own desktop, in another process because it needs its own session. */
 async function jetsonDesktop() {
-  const gnome = await bukaGnome({ ukuran: '1280x800', pipewire: true, setelan: DESK.map((x) => (x[1] === 'primary-color' ? [...x.slice(0, 2), '#3d4a5c'] : x)) });
+  const gnome = await bukaGnome({ ukuran: '1280x800', pipewire: true, setelan: DESK('dusk') });
   let share = null;
   try {
     need('hidden desktop', await gnome.sampai('!!Main.layoutManager.primaryMonitor && !Main.layoutManager._startingUp', 40000));
@@ -315,7 +365,7 @@ while True:
     await place(gnome, 'find_code', 150, 90, 860, 600);
     share = jalankan(program, ['share', '--pen', 'mouse', '--no-localsend'], { ...gnome.env, WAYLAND_DISPLAY: '', TSUNAGUPAD_UJI_KABEL: '127.0.0.1' });
     need('sharing', await share.sampai((k) => k.event === 'ready'));
-    console.log(`JETSON ${port}`);
+    console.log(`JETSON ${port} ${kode()}`);
     const answered = new Set();
     let open = true;
     process.stdin.once('end', () => { open = false; }).resume();
@@ -337,14 +387,17 @@ async function jetson() {
   const a = act('jetson', { title: 'Plug in a Jetson. It needs no monitor of its own.', device: 'jetson', name: 'Jetson <span>one USB-C cable</span>' });
   let receive = null;
   try {
-    for (let i = 0; i < 300 && !/JETSON \d+/.test(said); i++) await tunggu(200);
-    const other = need('the Jetson is on', said.match(/JETSON (\d+)/)?.[1]);
+    for (let i = 0; i < 300 && !/JETSON \d+ \S+\n/.test(said); i++) await tunggu(200);
+    const [, other, key] = need('the Jetson is on', said.match(/JETSON (\d+) (\S+)\n/));
+    /* First on the iPad, over Wi-Fi; then on the laptop, over the cable. */
+    const browser = await bukaPeramban(), ipad = await ipadPage(browser, other, key);
+    await a.add({}, (f) => desktopShot(gnome, f), (f) => shot(ipad, f));
+    await browser.tutup();
     receive = jalankan(program, ['receive', '--no-airplay', '--no-localsend'], { ...gnome.env, WAYLAND_DISPLAY: gnome.wayland(),
       TSUNAGUPAD_BROWSER_ARGS: `--ozone-platform=wayland --remote-debugging-port=${portJendela}`, TSUNAGUPAD_UJI_JETSON: `127.0.0.1:${other}`, TSUNAGUPAD_UJI_JETSON_KABEL: cable });
     need('ready', await receive.sampai((k) => k.event === 'ready'));
     const frame = async (more = {}, ms = 120) => { await tunggu(ms); await a.add(more, (f) => desktopShot(gnome, f)); };
     mouse(gnome, 1020, 640);
-    for (let i = 0; i <= 8; i++) await frame({ away: Math.round(70 * (1 - ease(i / 8))) });
     fs.writeFileSync(cable, '');
     const shown = need('its desktop opens', await receive.sampai((k) => k.event === 'jetson' && k.state === 'tampil', 20000));
     const page = need('window', await halamanTerbuka(portJendela, new URL(shown.url).origin));
@@ -363,41 +416,123 @@ async function jetson() {
   }
 }
 
-/* The acts one after the other; the next device slides in. */
-async function film() {
-  const browser = await bukaPeramban(), out = path.join(work, 'film');
-  fs.mkdirSync(out);
-  try {
-    const scene = await browser.halaman(pathToFileURL(path.join(here, 'scene.html')).href);
-    await size(scene, 1200, 600);
-    await scene.sampai('document.readyState === "complete"');
-    await scene.nilai('document.fonts.ready.then(() => true)');
-    let n = 0, before = null;
-    const put = async (f, times = 1) => {
-      await scene.nilai(`frame(${JSON.stringify(f)})`);
-      const file = path.join(out, `${String(n++).padStart(4, '0')}.png`);
-      await shot(scene, file);
-      for (let i = 1; i < times; i++) fs.copyFileSync(file, path.join(out, `${String(n++).padStart(4, '0')}.png`));
-    };
-    for (const name of ['draw', 'second', 'phone', 'jetson']) {
-      const dir = path.join(acts, name), { frames, ...head } = JSON.parse(fs.readFileSync(path.join(dir, 'act.json')));
-      const full = (f) => ({ pcName: 'Your computer <span>Ubuntu or Windows</span>', ...head, ...f, pc: pathToFileURL(path.join(dir, f.pc)).href, pcPart: f.stage,
-        screen: f.screen && pathToFileURL(path.join(dir, f.screen)).href });
-      const start = n;
-      if (before !== head.device) for (let i = 1; i <= 7; i++) await put({ ...full(frames[0]), pen: null, ring: null, dx: Math.round(440 * (1 - i / 7) ** 3) });
-      await put(full(frames[0]), 9);          // time to read the line at the top
-      for (const f of frames.slice(1, -1)) await put(full(f));
-      await put({ ...full(frames.at(-1)), pen: name === 'draw' ? null : undefined }, 20);
-      before = head.device;
-      console.log(`${name}: frames ${start} to ${n - 1}`);
-    }
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '15', '-i', path.join(out, '%04d.png'),
-      '-vf', 'split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', path.join(media, 'tour.gif')], { stdio: 'inherit' });
-    console.log(`${n} frames, ${(n / 15).toFixed(1)} s, ${Math.round(fs.statSync(path.join(media, 'tour.gif')).size / 1024)} kB`);
-    if (process.env.KEEP) { fs.rmSync(path.join(acts, 'film'), { recursive: true, force: true }); fs.cpSync(out, path.join(acts, 'film'), { recursive: true }); }
-  } finally {
-    await browser.tutup();
+/* The film, frame by frame: which capture is on which screen, and what moves on the desk.
+ * desk.py renders it, and film() adds the lines and makes the file. */
+const FPS = 30, SIZE = [1200, 675], reel = path.join(acts, 'film');
+async function plan() {
+  const cache = path.join(reel, 'cache'), run = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a], { stdio: 'inherit' });
+  for (const d of ['cache', 'pc', 'ipad', 'phone']) {        // not render: that takes Blender half an hour
+    fs.rmSync(path.join(reel, d), { recursive: true, force: true });
+    fs.mkdirSync(path.join(reel, d), { recursive: true });
   }
+  const seen = {};
+  for (const name of ['draw', 'second', 'phone', 'jetson']) {
+    seen[name] = JSON.parse(fs.readFileSync(path.join(acts, name, 'act.json'))).frames;
+    const from = (side) => ['-start_number', '0', '-i', path.join(acts, name, `${side}-%03d.png`)], to = (side) => ['-q:v', '2', '-start_number', '0', path.join(cache, `${name}-${side}-%03d.jpg`)];
+    run(...from('pc'), '-vf', 'crop=2400:1500:0:0,scale=1600:1000:flags=lanczos', ...to('pc'));
+    run(...from('device'), '-vf', name === 'phone' ? 'scale=540:1200:flags=lanczos' : 'scale=1180:820', ...to('device'));
+  }
+  const pic = (name, side, i) => path.join(cache, `${name}-${side}-${String(i).padStart(3, '0')}.jpg`), last = (name) => seen[name].length - 1;
+  const each = [], titles = [], shots = [];
+  const now = { pc: pic('draw', 'pc', 0), ipad: pic('draw', 'device', 0), phone: pic('phone', 'device', 0), pen: [seen.draw[0].pen[0], seen.draw[0].pen[1], .03, 0], glow: [0, 0] };
+  let view = 'desk', drift = 0;
+  /* n frames; change(t, i) with t from 0 to 1 says what is different in each. */
+  const go = (n, to, change = () => ({}), real = false) => {
+    if (!real) n = Math.round(n * FPS / 24);        // the lengths below were chosen at 24 frames a second
+    for (let i = 1; i <= n; i++) {
+      Object.assign(now, change(i / n, i));
+      drift = to === view ? Math.min(1, drift + 1 / 110) : drift * (1 - ease(i / n));
+      each.push({ from: view, to, way: to === view ? 1 : i / n, drift, pen: now.pen, glow: now.glow, mouse: now.mouse ?? 0 });
+      shots.push({ pc: now.pc, ipad: now.ipad, phone: now.phone });
+    }
+    view = to;
+  };
+  /* From one picture to another in the middle of a move. */
+  const mix = (a, b, t, from = .35, to = .6) => (t <= from ? a : t >= to ? b : [a, b, (t - from) / (to - from)]);
+  const title = (big, small, start, end) => titles.push({ big, small, start, end });
+
+  go(26, 'desk');
+  title('One desk for all your screens', '', 1, each.length + 6);
+  go(26, 'draw', (t) => ({ pen: [now.pen[0], now.pen[1], .03 - .026 * ease(t), 0] }));
+  let start = each.length;
+  const D = seen.draw;
+  for (let i = 0; i < D.length;) {
+    const [x, y, down] = D[i].pen, before = now.pen;
+    const show = { pc: pic('draw', 'pc', i), ipad: pic('draw', 'device', i) };
+    if (down) go(1, 'draw', () => ({ ...show, pen: [x, y, 0, 0] }), true);
+    else if (i) go(4, 'draw', (t) => ({ ...show, pen: [before[0] + (x - before[0]) * ease(t), before[1] + (y - before[1]) * ease(t), .007 * Math.sin(Math.PI * Math.min(t, .8)), 0] }));
+    i++;
+  }
+  go(22, 'draw', (t) => ({ pen: [now.pen[0] + .012 * t, now.pen[1] - .004 * t, .10 * ease(t), ease(t)] }));
+  title('Draw on the iPad', 'It lands on your computer', start - 8, each.length - 2);
+  start = each.length;
+  const drawn = { pc: now.pc, ipad: now.ipad }, away = now.pen;
+  go(26, 'second', (t) => ({ pc: mix(drawn.pc, pic('second', 'pc', 0), t), ipad: mix(drawn.ipad, pic('second', 'device', 0), t), pen: [away[0] + .5 * t, away[1], away[2] + .25 * t, 1] }));
+  for (let i = 1; i <= last('second'); i++) go(1, 'second', () => ({ pc: pic('second', 'pc', i), ipad: pic('second', 'device', i), mouse: Math.max(0, ease(Math.min(1, (i - 12) / 46))) }), true);
+  go(16, 'second', () => ({ pc: pic('second', 'pc', last('second')), ipad: pic('second', 'device', last('second')) }));
+  title('Need more room?', 'Drag a window over to the iPad', start + 12, each.length - 2);
+  start = each.length;
+  go(40, 'phone', (t) => ({ mouse: 1 - ease(t), glow: [Math.max(0, Math.min(1, (t - .3) / .5)), 0], pc: t < .6 ? mix(pic('second', 'pc', last('second')), pic('jetson', 'pc', 0), t, .15, .4) : mix(pic('jetson', 'pc', 0), pic('phone', 'pc', 0), t, .78, .93) }));
+  for (let i = 1; i <= last('phone'); i++) go(i > last('phone') - 8 ? 3 : 1, 'phone', () => ({ pc: pic('phone', 'pc', i), phone: pic('phone', 'device', i) }), true);
+  go(12, 'phone');
+  title('Your Android phone, in a window', 'Click it with your own mouse', start + 16, each.length - 2);
+  start = each.length;
+  go(38, 'jetson', (t) => ({ pc: mix(pic('phone', 'pc', last('phone')), pic('jetson', 'pc', 0), t), ipad: t < .7 ? now.ipad : mix(pic('second', 'device', last('second')), pic('jetson', 'device', 0), t, .7, .95) }));
+  go(30, 'jetson');
+  title('A Jetson without a monitor', 'Its desktop opens on the iPad', start + 20, each.length - 2);
+  start = each.length;
+  go(22, 'cable', (t) => ({ ipad: mix(pic('jetson', 'device', 0), pic('second', 'device', 0), t, .3, .7) }));
+  go(18, 'cable', (t) => ({ glow: [0, t] }));
+  go(6, 'cable', (t) => ({ pc: mix(pic('jetson', 'pc', 0), pic('jetson', 'pc', 1), t, 0, 1) }));
+  for (let i = 2; i <= last('jetson'); i++) go(1, 'cable', () => ({ pc: pic('jetson', 'pc', i) }), true);
+  go(20, 'cable');
+  title('Or on the laptop', 'One USB-C cable, like a monitor', start + 12, each.length - 2);
+  start = each.length;
+  go(32, 'desk', () => ({ glow: [0, 0] }));
+  go(28, 'desk', (t) => ({ glow: [t, t] }));
+  title('Tsunagu-Pad', 'Ubuntu and Windows. No account, no cloud.', start + 18, each.length);
+
+  const made = new Map();
+  shots.forEach((s, k) => { for (const side of ['pc', 'ipad', 'phone']) {
+    const file = path.join(reel, side, `${String(k + 1).padStart(4, '0')}.jpg`), what = s[side];
+    if (typeof what === 'string') { fs.linkSync(what, file); continue; }
+    const key = JSON.stringify(what);
+    if (!made.has(key)) { run('-i', what[0], '-i', what[1], '-filter_complex', `blend=all_expr='A*${1 - what[2]}+B*${what[2]}'`, '-q:v', '2', file); made.set(key, file); } else fs.linkSync(made.get(key), file);
+  } });
+  fs.writeFileSync(path.join(reel, 'plan.json'), JSON.stringify({ size: SIZE, fps: FPS, frames: each.length, each, titles }));
+  console.log(`${each.length} frames, ${(each.length / FPS).toFixed(1)} s`, titles.map((x) => `${x.start}-${x.end} ${x.big}`));
+}
+
+/* The rendered frames with their lines, as one animated picture. */
+async function film() {
+  const { frames, titles } = JSON.parse(fs.readFileSync(path.join(reel, 'plan.json')));
+  const out = path.join(reel, 'done'), name = (n) => `${String(n).padStart(4, '0')}.png`, url = (n) => pathToFileURL(path.join(reel, 'render', name(n))).href, END = 12;
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out);
+  /* Four browsers share the pictures. */
+  const browsers = await Promise.all([1, 2, 3, 4].map(() => bukaPeramban()));
+  let next = 1;
+  try {
+    await Promise.all(browsers.map(async (browser) => {
+      const page = await browser.halaman(pathToFileURL(path.join(here, 'titles.html')).href);
+      await size(page, ...SIZE);
+      await page.sampai('document.readyState === "complete"');
+      await page.nilai('document.fonts.ready.then(() => true)');
+      for (let n; (n = next++) <= frames;) {
+        const over = n > frames - END ? [url(1), (n - frames + END) / (END + 1)] : null;       // back to the first picture
+        await page.nilai(`frame(${JSON.stringify({ n, picture: url(n), over, titles })})`);
+        await shot(page, path.join(out, name(n)));
+      }
+    }));
+  } finally {
+    await Promise.all(browsers.map((browser) => browser.tutup()));
+  }
+  /* AV1 needs a tenth of the size of WebP or GIF here. A browser without it gets one picture. */
+  const film = path.join(media, 'tour.avif'), still = path.join(out, name(titles.at(-1).start + 30));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(out, '%04d.png'), '-vf', 'crop=iw:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-color_range', 'tv', '-c:v', 'libsvtav1', '-preset', '4', '-crf', process.env.CRF ?? '24', '-g', '300', film], { stdio: 'ignore' });
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', still, '-q:v', '3', '-pix_fmt', 'yuvj420p', path.join(media, 'tour.jpg')]);
+  console.log(`${frames} frames, ${Math.round(fs.statSync(film).size / 1024)} kB`);
 }
 
 /* The address in the panel and its QR code: a made-up one, through getifaddrs(). */
@@ -416,40 +551,105 @@ void freeifaddrs(struct ifaddrs *o) { (void)o; }
   return so;
 }
 
-async function panel() {
+/* The panel in Quick Settings, open and at work, on a hidden desktop. */
+async function withPanel(mode, act) {
   const UUID = 'tsunagu-pad@local';
   fs.cpSync(path.join(here, '..', '..', 'extension', UUID), buat('data', 'gnome-shell', 'extensions', UUID), { recursive: true });
-  fs.writeFileSync(path.join(buat('tsunagupad'), 'panel.json'), JSON.stringify({ mode: 'share', autoStart: true }));
+  fs.writeFileSync(path.join(buat('tsunagupad'), 'panel.json'), JSON.stringify({ mode, autoStart: true, tinjau: true }));
   fs.writeFileSync(path.join(buat('bin'), 'tsunagupad'), `#!/bin/sh
-[ "$1" = share ] && { shift; LD_PRELOAD='${madeUpAddress()}' exec '${program}' share --test-source --encoder cpu --no-input --no-localsend --no-cable --port 8765 --web-dir '${web}'; }
+case "$1" in
+share) shift; LD_PRELOAD='${madeUpAddress()}' exec '${program}' share --test-source --encoder cpu --no-input --no-localsend --no-cable --port ${port} --web-dir '${web}' ;;
+receive) shift; LD_PRELOAD='${madeUpAddress()}' exec '${program}' receive --no-airplay --no-localsend --no-cable --no-window --port ${port} --web-dir '${web}' ;;
+esac
 exec '${program}' "$@"
 `, { mode: 0o755 });
-  const gnome = await bukaGnome({ ukuran: '2400x2000', setelan: [['org.gnome.shell', 'enabled-extensions', `['${UUID}']`], ...DESK] });
+  const gnome = await bukaGnome({ ukuran: '2400x2200', setelan: [['org.gnome.shell', 'enabled-extensions', `['${UUID}']`], ...DESK()] });
   const js = (code) => gnome.js(`const t = Main.extensionManager.lookup('${UUID}')?.stateObj?._indicator?.toggle; ${code}`);
   const until = async (code, ms = 40000) => { for (const end = Date.now() + ms; Date.now() < end; await tunggu(200)) if (js(`return ${code};`) === true) return true; return false; };
   try {
-    need('panel is sharing', await until(`!!t && t._daemonKind === 'share' && t._qrRows.length > 100`));
+    need('panel is on', await until(`!!t && t._daemonKind === '${mode}' && t._qrRows.length > 100`));
     await desktop(gnome);
     gnome.js(DOUBLE);
     need('double scale', await until('Main.layoutManager.primaryMonitor.width === 1200', 8000));
     js(`Main.panel.statusArea.quickSettings.menu.open(false); t.menu.open(false); return 1;`);
     need('menu open', await until('t.menu.isOpen && t._qr.width > 60'));
-    /* The hidden monitor has no name of its own. */
     await tunggu(1500);
-    js(`t._monitorMenu.nilai.text = 'Built-in display'; return 1;`);
-    /* A code that opens the project page, and no access key to read. */
+    /* The hidden desktop has no name for its monitor and no Bluetooth. The code opens the project
+     * page, and there is no access key to read. */
     const { rows } = JSON.parse(execFileSync(program, ['qr', 'https://github.com/khaichi11/tsunagupad'], { encoding: 'utf8' }));
-    js(`t._qrRows = '${rows}'; t._qr.setRows(t._qrRows);
-      const each = (a) => { if (a.text?.includes('#k=')) a.text = a.text.replace(/#k=\\S+/, '#k=••••••••'); a.get_children().forEach(each); }; each(t.menu.actor); return 1;`);
-    await tunggu(200);
-    const text = js(`const all = (a) => [a.visible && a.text ? a.text : '', ...a.get_children().filter((c) => c.visible).flatMap(all)]; return all(t.menu.actor).filter(Boolean);`);
-    console.log(text);
-    const [x, y, w, h] = js(`const b = Main.panel.statusArea.quickSettings.menu.box, [x, y] = b.get_transformed_position(); return [x, y, b.width, b.height].map(Math.round);`);
-    await desktopShot(gnome, path.join(media, 'panel.png'), [x - 14, y - 8, w + 28, h + 22]);
-    console.log('panel', [x, y, w, h]);
+    js(`t._ipadSupported = true; t._sync(); t._monitorMenu.nilai.text = 'Built-in display'; t._qrRows = '${rows}'; t._qr.setRows(t._qrRows);
+      const each = (a) => { if (a.text?.includes('#k=')) a.text = a.text.replace(/:\\d+\\/#k=\\S+/, ':8765/#k=••••••••'); a.get_children().forEach(each); }; each(t.menu.actor); return 1;`);
+    await tunggu(300);
+    /* Takes the picture; where() gives the place of any part of the panel in it. */
+    const take = async (file) => {
+      const [x, y, w, h] = js(`const b = Main.panel.statusArea.quickSettings.menu.box, [x, y] = b.get_transformed_position(); return [x, y, b.width, b.height].map(Math.round);`);
+      const box = [x - 14, y - 8, w + 28, h + 22];
+      await desktopShot(gnome, file, box);
+      return { width: box[2], height: box[3], where: (part) => js(`const a = ${part}, [x, y] = a.get_transformed_position(); return [x - ${box[0]}, y - ${box[1]}, a.width, a.height].map(Math.round);`) };
+    };
+    await act({ js, take });
   } finally {
     js('t._stopDaemon(); return 1;');
     await tunggu(500);
+    await gnome.tutup();
+  }
+}
+
+const panel = () => withPanel('share', async ({ js, take }) => {
+  console.log(js(`const all = (a) => [a.visible && a.text ? a.text : '', ...a.get_children().filter((c) => c.visible).flatMap(all)]; return all(t.menu.actor).filter(Boolean);`));
+  await take(path.join(work, 'panel.png'));
+  await card('panel.png', path.join(work, 'panel.png'), 436, 660, 'height:614px;clip-path:inset(8px 13px 13px 13px round 33px)');
+});
+
+/* The same panel with a number beside every button, and the menu on the iPad: for SETUP.md. */
+async function buttons() {
+  const row = (item) => `t.${item}.get_parent() ? t.${item} : t.${item}.actor`, parts = [];
+  const mark = (side, marks, { width, height, where }) => parts.push({ side, width, height, marks: marks.map(([n, edge, part]) => { const [x, y, w, h] = where(part); return [n, edge, y + h / 2, x + w]; }) });
+  const file = (side) => path.join(work, `${side}.png`);
+  await withPanel('share', async ({ take }) => {
+    mark('share', [[1, 'left', 't'], [2, 'beside', 't'], [3, 'left', 't._modeControl'], [4, 'right', 't._modeControl'], [5, 'left', 't._qrButton'], [6, 'right', 't._sendButton'],
+      [7, 'left', row('_monitorMenu')], [8, 'left', row('_kualitasMenu')], [9, 'left', row('_hotspotSwitch')], [10, 'left', row('_lainMenu')]], await take(file('share')));
+  });
+  await withPanel('receive', async ({ js, take }) => {
+    js('t._lainMenu.menu.open(false); return 1;');
+    await tunggu(800);
+    const more = (n) => `t._lainMenu.menu._getMenuItems().filter((i) => i.visible)[${n}]`;
+    mark('receive', [[11, 'left', row('_ipadItem')], [12, 'left', more(0)], [13, 'left', more(1)], [14, 'left', more(-2).replace('[-2]', '.at(-2)')], [15, 'left', more(-1).replace('[-1]', '.at(-1)')]], await take(file('receive')));
+  });
+  const browser = await bukaPeramban();
+  try {
+    const page = await browser.halaman('about:blank'), GAP = 44, high = Math.max(...parts.map((p) => p.height));
+    let x = 0;
+    const html = parts.map((p) => { const at = x + GAP; x = at + p.width + GAP;
+      return `<img src="data:image/png;base64,${fs.readFileSync(file(p.side)).toString('base64')}" style="left:${at}px;width:${p.width}px">` + p.marks.map(([n, edge, y, end]) => `<b style="left:${at + { left: 14 - GAP, right: p.width - 8, beside: end + 10 }[edge]}px;top:${y - 15}px">${n}</b>`).join(''); }).join('');
+    await size(page, x, high, 2);
+    await page.kirim('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    await page.nilai(`document.documentElement.innerHTML = ${JSON.stringify(`<style>body{margin:0}img{position:absolute;top:0;clip-path:inset(9px 15px 15px 15px round 38px)}b{position:absolute;width:30px;height:30px;border-radius:15px;background:#12907e;color:#fff;font:600 16px/30px Inter,sans-serif;text-align:center}</style>${html}`)}; true`);
+    await tunggu(500);
+    await shot(page, path.join(media, 'buttons.png'));
+  } finally {
+    await browser.tutup();
+  }
+}
+
+/* The menu on the iPad, opened with the small bar at the top of its screen. */
+async function ipadMenu() {
+  const gnome = await laptop(), browser = await bukaPeramban();
+  let share = null;
+  try {
+    chrome(gnome, 'board', board(true));
+    await place(gnome, 'Whiteboard', 110, 84, 980, 620);
+    share = jalankan(program, ['share', '--pen', 'mouse', '--no-localsend'], { ...gnome.env, WAYLAND_DISPLAY: '' });
+    need('sharing', await share.sampai((k) => k.event === 'ready'));
+    const ipad = await ipadPage(browser);
+    await size(ipad, 1180, 820, 2);
+    await ipad.nilai(`document.getElementById('handle').click(); true`);
+    await tunggu(900);
+    await shot(ipad, path.join(media, 'ipad-menu.png'), { clip: { x: 0, y: 0, width: 1180, height: 330, scale: 1 } });
+    console.log(await ipad.nilai(`document.getElementById('toolbar').innerText`));
+  } finally {
+    await share?.berhenti();
+    await browser.tutup();
     await gnome.tutup();
   }
 }
@@ -463,7 +663,7 @@ async function files() {
     need('ready', await receive.sampai((k) => k.event === 'ready'));
     const phone = await hpJaringan();
     phone.info(false);
-    const sent = { 'whiteboard.png': fs.readFileSync(path.join(acts, 'draw', 'device-044.png')), 'shopping list.txt': Buffer.from('Milk\nRice\nUSB-C cable, 2 m\n'),
+    const sent = { 'whiteboard.png': fs.readFileSync(path.join(acts, 'draw', fs.readdirSync(path.join(acts, 'draw')).filter((f) => f.startsWith('device')).sort().at(-1))), 'shopping list.txt': Buffer.from('Milk\nRice\nUSB-C cable, 2 m\n'),
       'invoice.pdf.exe': Buffer.concat([Buffer.from('MZ'), Buffer.alloc(48000, 'invoice')]) };
     let id = 10;
     for (const [name, body] of Object.entries(sent)) {
@@ -478,14 +678,15 @@ async function files() {
     await page.nilai(`for (const e of [...document.querySelectorAll('#daftar *, #ket')]) if (!e.children.length) e.textContent = e.textContent.replace('HP Uji', 'My phone'); true`);
     await tunggu(800);
     console.log(await page.nilai('document.body.innerText'));
-    await shot(page, path.join(media, 'files.png'));
+    await shot(page, path.join(work, 'files.png'));
+    await card('files.png', path.join(work, 'files.png'), 890, 560, 'width:806px;border-radius:13px');
   } finally {
     await receive.berhenti();
   }
 }
 
-const job = { draw, second, phone, jetson, 'jetson-desktop': jetsonDesktop, film, panel, files }[process.argv[2]];
-if (!job) { console.error('What? draw, second, phone, jetson, film, panel, or files'); process.exit(2); }
+const job = { wallpapers, draw, second, phone, jetson, 'jetson-desktop': jetsonDesktop, plan, film, panel, buttons, 'ipad-menu': ipadMenu, files }[process.argv[2]];
+if (!job) { console.error('What? wallpapers, draw, second, phone, jetson, plan, film, panel, buttons, ipad-menu, or files'); process.exit(2); }
 try { await job(); } finally {
   fs.rmSync(work, { recursive: true, force: true });
   await bersihkan();

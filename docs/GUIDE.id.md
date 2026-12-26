@@ -1,6 +1,7 @@
 # Panduan Tsunagu-Pad
 
-Semuanya secara rinci. Ringkasannya ada di [README](../README.id.md).
+Semuanya secara rinci. Ringkasannya ada di [README](../README.id.md); untuk mulai memakai,
+lengkap dengan gambar setiap tombol, buka [Langkah demi langkah](SETUP.id.md).
 
 [English](GUIDE.md)
 
@@ -73,9 +74,6 @@ di buffer.
   cadangan.
 
 ## Pemasangan
-
-Rilis yang terbit, 0.1.0, hanya bisa membagikan layar ke iPad. Untuk isi panduan ini yang
-lain, [bangun sendiri](#atau-bangun-sendiri) sampai rilis berikutnya.
 
 Di Windows, lihat [Windows](#windows). Di Ubuntu:
 
@@ -374,8 +372,10 @@ plug tidak diperlukan. Saat monitor masih tercolok, jalankan
 `sudo tsunagupad-login-setup enable` dari terminal di desktop (`make login-setup`
 bila dipasang dari kode sumber): Xorg akan selalu punya layar 1080p memakai EDID
 monitor itu, dan layar login GDM ikut tampil di iPad, atau di laptop lewat kabel
-USB-C, sehingga password diketik dari sana. QR tidak akan terlihat tanpa layar,
-jadi simpan dulu alamatnya di Layar Utama iPad. Sakelar **iPad aktif di sesi
+USB-C, sehingga password diketik dari sana. Sebelum itu, sambungkan
+iPad dan izinkan dulu, karena layar login hanya menerima perangkat yang sudah pernah
+diizinkan. QR tidak akan terlihat tanpa layar, jadi simpan juga alamatnya di Layar
+Utama iPad. Sakelar **iPad aktif di sesi
 berikutnya** di panel menentukan apakah ini menyala saat login berikutnya, dan
 `sudo tsunagupad-login-setup disable` (`make login-undo`) mengembalikan semuanya.
 
@@ -444,8 +444,9 @@ Windows 11, 64-bit. Setiap fitur versi Ubuntu punya padanannya di Windows:
 ### Pasang di Windows
 
 Unduh `Tsunagu-Pad-<versi>-setup.exe` dari
-[halaman rilis](https://github.com/khaichi11/tsunagupad/releases) bila sudah ada, lalu
-jalankan. Sampai rilis berikutnya, [bangun sendiri](#bangun-sendiri-untuk-windows).
+[halaman rilis](https://github.com/khaichi11/tsunagupad/releases), lalu jalankan.
+Pemasangnya tidak memakai tanda tangan berbayar, jadi Windows mungkin tidak mengenal
+penerbitnya: pilih **Info selengkapnya**, lalu **Tetap jalankan**.
 Pemasang membawa semua yang dibutuhkan, jadi tidak ada yang diunduh saat
 memasang. Pemasang dibuka dengan pilihan bahasa, English atau Bahasa Indonesia;
 kata sandi administrator diminta sekali, dan ada empat bagian:

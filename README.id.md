@@ -8,9 +8,9 @@ Menggambar di iPad, hasilnya langsung ada di komputer. HP Android, iPad, atau Je
 monitor dipakai dalam jendela, dengan mouse dan keyboard yang sudah ada. Untuk Ubuntu dan
 Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
 
-[Mulai cepat](#mulai-cepat) · [Panduan lengkap](docs/GUIDE.id.md) · [English](README.md)
+[Mulai cepat](#mulai-cepat) · [Langkah demi langkah](docs/SETUP.id.md) · [Panduan lengkap](docs/GUIDE.id.md) · [English](README.md)
 
-![Empat adegan singkat dengan laptop: menulis di iPad, menyeret jendela ke iPad sebagai monitor kedua, mengganti tema HP Android dengan mouse, dan membuka desktop Jetson lewat satu kabel USB-C](docs/media/tour.gif)
+<img src="docs/media/tour.jpg" width="100%" alt="Meja dengan laptop, iPad, HP Android, dan Jetson. Tulisan di iPad muncul di laptop, sebuah jendela diseret ke iPad, tema gelap HP dinyalakan dengan mouse, dan desktop Jetson terbuka di iPad lalu di laptop">
 
 </div>
 
@@ -23,9 +23,21 @@ Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
   USB tidak dipakai. Lewat Wi-Fi juga bisa.
 - **iPad dalam jendela.** Layarnya tampil lewat Pencerminan Layar, dan mouse serta keyboard
   komputer mengendalikannya lewat Bluetooth.
-- **Jetson lewat satu kabel USB-C**, seperti ditancapkan ke monitor.
+- **Jetson tanpa monitor.** Desktop-nya terbuka di iPad lewat Wi-Fi, atau dalam jendela di
+  laptop lewat satu kabel USB-C.
 - **Kirim berkas dua arah.** Yang datang ditahan dulu sampai Anda melihat isinya.
 - **Hotspot langsung** bila tidak ada Wi-Fi yang bisa dipakai bersama.
+
+<p align="center">
+  <img src="docs/media/panel.png" width="49%" alt="Panel Pengaturan Cepat dengan kode QR untuk iPad, kualitas gambar, dan hotspot">
+  <img src="docs/media/phone.png" width="49%" alt="Setelan Android tampil dalam jendela di komputer, dengan tombol Kembali, Beranda, dan Aplikasi terkini">
+  <br><sub>Panel di Ubuntu, dan HP Android yang diklik dengan mouse laptop.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/files.png" width="99%" alt="Jendela peninjauan memperingatkan bahwa invoice.pdf.exe adalah program Windows yang disamarkan sebagai PDF">
+  <br><sub>Berkas ditahan sampai Anda melihatnya. Yang ini hanya berpura-pura menjadi faktur.</sub>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/connections-dark.svg">
@@ -34,23 +46,30 @@ Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
 
 ## Mulai cepat
 
-> [!NOTE]
-> Rilis yang terbit, 0.1.0, hanya bisa membagikan layar Ubuntu ke iPad. Yang lain ada di
-> branch `main`, jadi untuk sekarang bangun dari kode sumbernya.
-
 **Ubuntu 24.04 atau lebih baru, dengan GNOME**
 
+Unduh berkas `.deb` dari [rilis terbaru](https://github.com/khaichi11/tsunagupad/releases/latest):
+`amd64` untuk PC, `arm64` untuk Jetson. Di folder unduhannya:
+
 ```bash
-git clone https://github.com/khaichi11/tsunagupad.git
-cd tsunagupad
-./install.sh        # meminta kata sandi satu kali
+sudo apt install ./tsunagupad_*.deb
+# keluar lalu masuk lagi satu kali, kemudian:
+gnome-extensions enable tsunagu-pad@local
 ```
 
-Keluar lalu masuk lagi satu kali. Buka Pengaturan Cepat di kanan atas, tekan
-**Tsunagu-Pad**, lalu pindai kode QR dengan kamera iPad.
+Buka Pengaturan Cepat di kanan atas, tekan **Tsunagu-Pad**, lalu pindai kode QR dengan
+kamera iPad.
 
-**Windows 10 (1809 atau lebih baru) dan Windows 11:** bangun pemasangnya dengan MSYS2,
-lihat [panduannya](docs/GUIDE.id.md#bangun-sendiri-untuk-windows).
+Apa yang dipasang di mana, letak setiap tombol, cara memasang Jetson, dan apa yang dilakukan
+bila kode QR-nya terlihat orang ada di [Langkah demi langkah](docs/SETUP.id.md).
+
+**Windows 10 (1809 atau lebih baru) dan Windows 11:** jalankan `setup.exe` dari
+[rilis terbaru](https://github.com/khaichi11/tsunagupad/releases/latest). Pemasangnya tidak
+memakai tanda tangan berbayar, jadi Windows mungkin tidak mengenal penerbitnya: pilih
+**Info selengkapnya**, lalu **Tetap jalankan**.
+
+Bisa juga dibangun sendiri, untuk [Ubuntu](docs/GUIDE.id.md#atau-bangun-sendiri) dan
+[Windows](docs/GUIDE.id.md#bangun-sendiri-untuk-windows).
 
 Panelnya berbahasa Indonesia di sistem berbahasa Indonesia, dan berbahasa Inggris di
 sistem lain. Untuk memilih sendiri, isi `TSUNAGUPAD_BAHASA=id` atau `en`.

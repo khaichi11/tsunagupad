@@ -13,9 +13,9 @@ Ubuntu and Windows, by cable or Wi-Fi. No account, no cloud, no USB debugging.
 ![Ubuntu 24.04+](https://img.shields.io/badge/Ubuntu-24.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 
-[Quick start](#quick-start) · [Guide](docs/GUIDE.md) · [Common problems](#common-problems) · [Bahasa Indonesia](README.id.md)
+[Quick start](#quick-start) · [Step by step](docs/SETUP.md) · [Guide](docs/GUIDE.md) · [Common problems](#common-problems) · [Bahasa Indonesia](README.id.md)
 
-![Four short scenes with a laptop: writing on an iPad, dragging a window to the iPad as a second monitor, switching an Android phone to its dark theme with the mouse, and opening the desktop of a Jetson over one USB-C cable](docs/media/tour.gif)
+<img src="docs/media/tour.jpg" width="100%" alt="A desk with a laptop, an iPad, an Android phone, and a Jetson. Writing on the iPad appears on the laptop, a window is dragged over to the iPad, the phone is switched to its dark theme with the mouse, and the desktop of the Jetson opens on the iPad and then on the laptop">
 
 </div>
 
@@ -26,45 +26,53 @@ Ubuntu and Windows, by cable or Wi-Fi. No account, no cloud, no USB debugging.
 | **A second monitor you can draw on** | Mirror a monitor to an iPad, or add the iPad as a real extra one. Touch, Apple Pencil with pressure and tilt, trackpad, and keyboard come back to the computer. Nothing to install: it opens in Safari. An Android phone or tablet can show the screen too, in Chrome. |
 | **Your Android phone in a window** | Plug in the USB cable, and see and control the phone. No USB debugging. Wi-Fi works too. |
 | **Your iPad in a window** | Its screen appears through Screen Mirroring, and the computer's mouse and keyboard control it over Bluetooth. |
-| **Your Jetson over one USB-C cable** | Its desktop opens on the laptop as if you had plugged in a monitor. |
+| **Your Jetson without a monitor** | Its desktop opens on the iPad over Wi-Fi, or in a window on the laptop over one USB-C cable. |
 | **Send files both ways** | From a web page, or from the Share menu through LocalSend. Incoming files are held apart until you have looked at them. |
-| **No shared Wi-Fi? No problem** | The laptop makes its own hotspot and stays online while doing so. |
+| **Without shared Wi-Fi** | The laptop makes its own hotspot and stays online while doing so. |
 
-| The panel in Ubuntu | An Android phone on the computer |
-|:---:|:---:|
-| <img src="docs/media/panel.png" width="330" alt="Quick Settings panel with a QR code for the iPad, picture quality, and hotspot"> | <img src="docs/media/phone.png" width="258" alt="Android settings shown in a window on the computer, with Back, Home, and Recents buttons"> |
+<p align="center">
+  <img src="docs/media/panel.png" width="49%" alt="Quick Settings panel with a QR code for the iPad, picture quality, and hotspot">
+  <img src="docs/media/phone.png" width="49%" alt="Android settings shown in a window on the computer, with Back, Home, and Recents buttons">
+  <br><sub>The panel in Ubuntu, and an Android phone that you click with your own mouse.</sub>
+</p>
 
-Files are held until you have looked at them. This one only pretends to be an invoice:
-
-<img src="docs/media/files.png" width="760" alt="Review window warning that invoice.pdf.exe is a Windows program made to look like a PDF">
+<p align="center">
+  <img src="docs/media/files.png" width="99%" alt="Review window warning that invoice.pdf.exe is a Windows program made to look like a PDF">
+  <br><sub>Files are held until you have looked at them. This one only pretends to be an invoice.</sub>
+</p>
 
 <sub>The screens are captures of the program on hidden test desktops: the iPad is a browser of
-its size, the phone an emulator, and the Jetson a second desktop. The devices are drawn, and
-the animation is put together frame by frame, so it does not show the real delay.
-[Make them yourself](docs/capture/capture.mjs).</sub>
+its size, the phone an emulator, and the Jetson a second desktop. The desk around them is
+modelled for this page and rendered with [Blender](docs/capture/desk.py), so the animation
+does not show the real delay. [Make them yourself](docs/capture/capture.mjs).</sub>
 
 ## Quick start
 
-> [!NOTE]
-> The published release, 0.1.0, only shares the Ubuntu screen to an iPad. Everything
-> else on this page is in the `main` branch, so build it from source for now.
-
 **Ubuntu 24.04 or newer, with GNOME**
 
+Download the `.deb` from the [latest release](https://github.com/khaichi11/tsunagupad/releases/latest):
+`amd64` for a PC, `arm64` for a Jetson. In the folder with the download:
+
 ```bash
-git clone https://github.com/khaichi11/tsunagupad.git
-cd tsunagupad
-./install.sh        # asks for your password once
+sudo apt install ./tsunagupad_*.deb
+# log out and in once, then:
+gnome-extensions enable tsunagu-pad@local
 ```
 
-Log out and in once. Then open Quick Settings in the top right corner, press
-**Tsunagu-Pad**, and scan the QR code with the iPad's camera.
+Open Quick Settings in the top right corner, press **Tsunagu-Pad**, and scan the QR code
+with the iPad's camera.
+
+New to this? [Step by step](docs/SETUP.md) shows which device needs what, where every button
+is, how to set up a Jetson, and what to do if someone saw your QR code.
 
 **Windows 10 (1809 or newer) and Windows 11**
 
-Build the installer with MSYS2 as described in
-[Build for Windows](docs/GUIDE.md#build-for-windows-yourself). Tsunagu-Pad then sits
-next to the clock; `Ctrl+Alt+I` opens it.
+Run the `setup.exe` from the [latest release](https://github.com/khaichi11/tsunagupad/releases/latest).
+It has no paid signature, so Windows may not know the publisher: choose **More info**, then
+**Run anyway**. Tsunagu-Pad then sits next to the clock; `Ctrl+Alt+I` opens it.
+
+You can also build it yourself, for [Ubuntu](docs/GUIDE.md#or-build-it-yourself) and for
+[Windows](docs/GUIDE.md#build-for-windows-yourself).
 
 The panel speaks English, or Indonesian on an Indonesian system.
 
@@ -75,7 +83,8 @@ The panel speaks English, or Indonesian on an Indonesian system.
 | Computer → iPad | ✓ | ✓ | Wi-Fi, hotspot, Tailscale | Nothing |
 | iPad → computer | ✓ | ✓ | Wi-Fi for the picture, Bluetooth for control | Nothing |
 | Android → computer | ✓ | ✓ | USB cable, or Wi-Fi | A small app, served by your computer |
-| Jetson → computer | ✓ | ✓ | USB-C cable | Tsunagu-Pad |
+| Jetson → iPad | ✓ | ✓ | Wi-Fi, hotspot, Tailscale | Tsunagu-Pad on the Jetson, nothing on the iPad |
+| Jetson → computer | ✓ | ✓ | USB-C cable | Tsunagu-Pad on both |
 
 On Windows an Android phone connects by USB tethering or Wi-Fi instead of USB
 accessory mode, and control then needs the app version made for Wi-Fi.
@@ -101,7 +110,7 @@ real iPad ran the extra monitor at 63 to 72 frames per second with a delay of 10
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/connections-dark.svg">
-  <img src="docs/media/connections-light.svg" alt="Screen, touch, and AirPlay travel over Wi-Fi between iPad and computer; mouse and keyboard for the iPad over Bluetooth; Android over USB or Wi-Fi; Jetson over USB-C">
+  <img src="docs/media/connections-light.svg" alt="iPad as a monitor over Wi-Fi, hotspot, or Tailscale; iPad in a window over AirPlay and Bluetooth; Android phone over a USB cable or Wi-Fi; Jetson in a window over one USB-C cable, or on the iPad over Wi-Fi. The picture goes one way, and touch, pencil, mouse, and keys the other">
 </picture>
 
 It is a small C program on top of GStreamer and libsoup, with a GNOME Quick Settings
@@ -172,7 +181,7 @@ This is a young hobby project. What has been checked, and how:
 | iPad screen and control on Ubuntu | A real iPad: pairing, picture, and control. The 15 ms rhythm so far only in simulation |
 | iPad control on Windows | A simulated radio only |
 | Android over USB | A simulated phone and an Android 16 emulator, not a real phone yet |
-| Jetson over USB-C | A simulated device, not real hardware yet |
+| Jetson, on the iPad or over USB-C | A simulated device, and the ARM build in CI. Not real hardware yet |
 
 Reports from real devices are the most useful contribution right now. Every push is
 built and tested on Ubuntu (x64 and ARM) and Windows.

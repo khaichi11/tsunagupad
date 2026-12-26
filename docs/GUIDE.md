@@ -1,6 +1,7 @@
 # Tsunagu-Pad guide
 
-Everything in detail. For an overview and the quick start, see the [README](../README.md).
+Everything in detail. For an overview see the [README](../README.md); to get going, with a
+picture of every button, see [Step by step](SETUP.md).
 
 [Bahasa Indonesia](GUIDE.id.md)
 
@@ -71,9 +72,6 @@ it.
 ## Install
 
 On Windows, see [Windows](#windows). On Ubuntu:
-
-The published release, 0.1.0, only has screen sharing to the iPad. For everything else
-in this guide, [build it yourself](#or-build-it-yourself) until the next release.
 
 Download `tsunagupad_<version>_amd64.deb` from the
 [releases page](https://github.com/khaichi11/tsunagupad/releases) and open it,
@@ -372,9 +370,10 @@ plug is needed. With a monitor still plugged in, run
 `sudo tsunagupad-login-setup enable` from a terminal on the desktop
 (`make login-setup` when installed from source): Xorg then always has a 1080p
 screen using that monitor's EDID, and the GDM login screen also appears on the
-iPad, or on the laptop over USB-C, so the password is typed there. The QR code
-will not be visible without a screen, so save the address to the iPad Home Screen
-first. The **iPad works in the next session** switch in the panel decides whether
+iPad, or on the laptop over USB-C, so the password is typed there. Connect
+the iPad and allow it before you do this, because the sign-in screen only accepts
+devices that were allowed before. The QR code will not be visible without a screen,
+so save the address to the iPad Home Screen as well. The **iPad works in the next session** switch in the panel decides whether
 this starts at the next login, and `sudo tsunagupad-login-setup disable`
 (`make login-undo`) reverts everything.
 
@@ -410,8 +409,9 @@ The same program runs on Windows 10 (version 1809 or newer) and Windows 11,
 
 ### Install on Windows
 
-Run `Tsunagu-Pad-<version>-setup.exe`. It is not on the releases page yet;
-[build it yourself](#build-for-windows-yourself) until the next release.
+Run `Tsunagu-Pad-<version>-setup.exe` from the
+[releases page](https://github.com/khaichi11/tsunagupad/releases). It has no paid
+signature, so Windows may not know the publisher: choose **More info**, then **Run anyway**.
 The installer carries everything it needs, so nothing is downloaded during
 installation. It starts with a choice between English and Indonesian, asks for
 the administrator password once, and offers four parts:
