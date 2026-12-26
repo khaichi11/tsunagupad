@@ -1219,15 +1219,26 @@ static void handle_daftar(Client *c, JsonObject *o)
     memset(rahasia, 0, sizeof rahasia);
 }
 
-/* Berkas dari perangkat LocalSend yang belum dikenal; dijawab lewat JawabKiriman. */
+/* Berkas dari atau ke perangkat LocalSend yang belum dikenal; dijawab lewat JawabKiriman. */
+static void minta_jawaban(const char *sinyal, const char *id, const char *siapa, const char *isi)
+{
+#ifndef G_OS_WIN32
+    if (izin_bus && izin_milik)
+        g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, sinyal,
+                                      g_variant_new("(sss)", id, siapa, isi), NULL);
+#endif
+}
+
 void server_minta_kiriman(const char *id, const char *dari, const char *isi)
 {
     tsunagu_event("kiriman", "id", id, "dari", dari, "isi", isi, NULL);
-#ifndef G_OS_WIN32
-    if (izin_bus && izin_milik)
-        g_dbus_connection_emit_signal(izin_bus, NULL, IZIN_PATH, IZIN_IFACE, "MintaKiriman",
-                                      g_variant_new("(sss)", id, dari, isi), NULL);
-#endif
+    minta_jawaban("MintaKiriman", id, dari, isi);
+}
+
+void server_minta_tujuan(const char *id, const char *ke, const char *isi)
+{
+    tsunagu_event("tujuan", "id", id, "ke", ke, "isi", isi, NULL);
+    minta_jawaban("MintaTujuan", id, ke, isi);
 }
 
 static void izin_lupakan(void)
@@ -1296,6 +1307,7 @@ static const char izin_xml[] =
     "<method name='JawabKiriman'><arg type='s' name='id' direction='in'/><arg type='b' name='terima' direction='in'/></method>"
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
     "<signal name='MintaKiriman'><arg type='s' name='id'/><arg type='s' name='dari'/><arg type='s' name='isi'/></signal>"
+    "<signal name='MintaTujuan'><arg type='s' name='id'/><arg type='s' name='ke'/><arg type='s' name='isi'/></signal>"
     "</interface></node>";
 
 static void izin_bus_dapat(GDBusConnection *conn, const char *name, gpointer data)

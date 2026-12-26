@@ -665,7 +665,8 @@ The same protections apply on Ubuntu and on Windows.
   antivirus checks them when they are saved. This narrows the way in for malware but
   is no guarantee: do not save files from people you do not know.
 - **Saved files are never opened by the program**, and their names cannot lead out of
-  the download folder. LocalSend transfers from a new device wait for your approval.
+  the download folder. LocalSend transfers from a new device wait for your approval,
+  and so does the first transfer to one: on a shared network anyone can pick any name.
 - **The phone and its window.** The phone's picture is only seen by the window
   this program opened on this computer, using a one time ticket. A phone looking
   for the laptop is only answered if it proves the access key.

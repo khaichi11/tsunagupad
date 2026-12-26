@@ -107,6 +107,9 @@ struct _Localsend {
     GPtrArray *antre;               /* path yang menunggu dikirim */
     guint antre_timer;
     Kiriman *kirim;
+    Perangkat *calon;               /* belum dikenal: menunggu pengguna memastikan itu miliknya */
+    char calon_id[33];
+    guint calon_timer;
     GCancellable *batal;
 };
 
@@ -315,8 +318,13 @@ static Perangkat *catat(Localsend *l, JsonObject *o, const char *ip)
     gint64 port = json_object_get_int_member_with_default(o, "port", PORT);
     if (!sidik || !*sidik || strlen(sidik) > 256 || port < 1 || port > 65535 || g_ascii_strcasecmp(sidik, l->sidik) == 0)
         return NULL;
+    gboolean https = g_strcmp0(proto, "http") != 0;
     char *kunci = g_ascii_strup(sidik, -1);
     Perangkat *p = g_hash_table_lookup(l->perangkat, kunci);
+    if (p && p->https && !https) {
+        g_free(kunci);              /* sidiknya milik perangkat lain: tanpa sertifikat siapa pun bisa mengakuinya */
+        return NULL;
+    }
     if (!p) {
         if (g_hash_table_size(l->perangkat) >= 64)
             g_hash_table_remove_all(l->perangkat);
@@ -330,7 +338,7 @@ static Perangkat *catat(Localsend *l, JsonObject *o, const char *ip)
     p->alias = nama_rapi(teks_dari(o, "alias"));
     p->ip = g_strdup(ip);
     p->port = (guint16) port;
-    p->https = g_strcmp0(proto, "http") != 0;
+    p->https = https;
     p->terlihat = g_get_monotonic_time();
     return p;
 }
@@ -545,8 +553,14 @@ static void terima(Sesi *s, SoupServerMessage *m)
     jawab_terima(s, m);
 }
 
+static void calon_dijawab(Localsend *l, gboolean ya);
+
 void localsend_jawab(Localsend *l, const char *id, gboolean ya)
 {
+    if (l && l->calon && g_strcmp0(l->calon_id, id) == 0) {
+        calon_dijawab(l, ya);
+        return;
+    }
     Sesi *s = l ? l->sesi : NULL;
     if (!s || !s->menunggu || g_strcmp0(s->id, id) != 0)
         return;
@@ -641,7 +655,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
         it->nama = berkas_nama_aman(teks_dari(f, "fileName"));
         it->ukuran = (guint64) MAX(0, json_object_get_int_member_with_default(f, "size", 0));
         it->sha256 = g_strdup(teks_dari(f, "sha256"));
-        total += it->ukuran;
+        total = MIN(total + it->ukuran, (guint64) G_MAXINT64);
         if (!contoh)
             contoh = g_strdup(it->nama);
         const char *jenis = teks_dari(f, "fileType"), *isi = teks_dari(f, "preview");
@@ -901,7 +915,7 @@ static void kiriman_free(Kiriman *k)
 
 static void kabar_kirim(const char *path, const char *galat)
 {
-    char *nama = g_path_get_basename(path);
+    char *nama = g_filename_display_basename(path);
     tsunagu_event("berkas", "state", galat ? "gagal" : "terkirim", "nama", nama, "message", galat ? galat : "", NULL);
     g_free(nama);
 }
@@ -917,7 +931,7 @@ static gboolean antre_jalan(gpointer data);
 
 static void antre_lanjut(Localsend *l)
 {
-    if (l->antre->len && !l->antre_timer && !l->kirim)
+    if (l->antre->len && !l->antre_timer && !l->kirim && !l->calon)
         l->antre_timer = g_timeout_add(50, antre_jalan, l);
 }
 
@@ -1038,12 +1052,13 @@ static void tawaran_dijawab(GObject *o, GAsyncResult *r, gpointer data)
     g_free(sebab);
 }
 
-/* Perangkat tujuan: yang pernah dikenal, atau satu-satunya yang terlihat. */
+/* Perangkat tujuan: yang pernah dikenal, atau satu-satunya yang terlihat. Hanya yang
+ * memakai enkripsi, sebab cuma sertifikat yang membuktikan sidiknya. */
 static Perangkat *pilih_tujuan(Localsend *l, char **sebab)
 {
     GHashTableIter it;
     gpointer v;
-    Perangkat *kenal = NULL, *ada = NULL;
+    Perangkat *kenal = NULL, *ada = NULL, *polos = NULL;
     guint n = 0;
     GString *nama = g_string_new(NULL);
     gint64 kini = g_get_monotonic_time();
@@ -1052,6 +1067,10 @@ static Perangkat *pilih_tujuan(Localsend *l, char **sebab)
         Perangkat *p = v;
         if (kini - p->terlihat > SEGAR)
             continue;
+        if (!p->https) {
+            polos = p;
+            continue;
+        }
         if (dipercaya(p->sidik) && (!kenal || p->terlihat > kenal->terlihat))
             kenal = p;
         ada = p;
@@ -1061,36 +1080,29 @@ static Perangkat *pilih_tujuan(Localsend *l, char **sebab)
     if (!p)
         *sebab = n ? g_strdup_printf("Ada beberapa perangkat LocalSend (%s). Kirim satu berkas dari perangkat tujuan ke "
                                      "laptop ini dulu supaya dikenal.", nama->str) :
+                 polos ? g_strdup_printf("LocalSend di %s berjalan tanpa enkripsi. Nyalakan Enkripsi di setelannya, "
+                                         "lalu coba lagi.", polos->alias) :
                      g_strdup("Belum ada perangkat yang tersambung. Buka halaman Tsunagu-Pad atau aplikasi LocalSend "
                               "di iPad atau HP, lalu coba lagi.");
     g_string_free(nama, TRUE);
     return p;
 }
 
-static gboolean antre_jalan(gpointer data)
+static void antre_gagal(Localsend *l, const char *sebab)
 {
-    Localsend *l = data;
-    l->antre_timer = 0;
-    if (l->kirim || !l->antre->len)
-        return G_SOURCE_REMOVE;
-    char *sebab = NULL;
-    Perangkat *p = pilih_tujuan(l, &sebab);
-    if (!p) {
-        for (guint i = 0; i < l->antre->len; i++)
-            kabar_kirim(l->antre->pdata[i], sebab);
-        g_ptr_array_set_size(l->antre, 0);
-        g_free(sebab);
-        return G_SOURCE_REMOVE;
-    }
+    for (guint i = 0; i < l->antre->len; i++)
+        kabar_kirim(l->antre->pdata[i], sebab);
+    g_ptr_array_set_size(l->antre, 0);
+}
+
+/* Menawarkan seluruh antrean; ke menjadi milik kirimannya. */
+static void tawarkan(Localsend *l, Perangkat *ke)
+{
     Kiriman *k = g_new0(Kiriman, 1);
     k->l = l;
     k->path = l->antre;
     l->antre = g_ptr_array_new_with_free_func(g_free);
-    k->ke = g_new0(Perangkat, 1);
-    *k->ke = *p;
-    k->ke->alias = g_strdup(p->alias);
-    k->ke->sidik = g_strdup(p->sidik);
-    k->ke->ip = g_strdup(p->ip);
+    k->ke = ke;
     l->kirim = k;
 
     JsonObject *o = json_object_new(), *files = json_object_new();
@@ -1098,7 +1110,7 @@ static gboolean antre_jalan(gpointer data)
         const char *path = k->path->pdata[i];
         GStatBuf st = { 0 };
         g_stat(path, &st);
-        char id[16], *nama = g_path_get_basename(path);
+        char id[16], *nama = g_filename_display_basename(path);
         g_snprintf(id, sizeof id, "%u", i);
         char *jenis = g_content_type_guess(nama, NULL, 0, NULL), *mime = g_content_type_get_mime_type(jenis);
         JsonObject *f = json_object_new();
@@ -1118,6 +1130,72 @@ static gboolean antre_jalan(gpointer data)
     tsunagu_event("berkas", "state", "menawarkan", "ke", k->ke->alias, NULL);
     soup_session_send_and_read_async(l->klien, m, G_PRIORITY_DEFAULT, l->batal, tawaran_dijawab, k);
     g_object_unref(m);
+}
+
+static Perangkat *calon_ambil(Localsend *l)
+{
+    if (l->calon_timer)
+        g_source_remove(l->calon_timer);
+    l->calon_timer = 0;
+    return g_steal_pointer(&l->calon);
+}
+
+static void calon_dijawab(Localsend *l, gboolean ya)
+{
+    Perangkat *p = calon_ambil(l);
+    if (ya) {
+        percayai(p->sidik, p->alias);
+        tawarkan(l, p);
+        return;
+    }
+    antre_gagal(l, "Dibatalkan");
+    perangkat_free(p);
+}
+
+static gboolean calon_habis(gpointer data)
+{
+    Localsend *l = data;
+    l->calon_timer = 0;
+    Perangkat *p = calon_ambil(l);
+    char *sebab = g_strdup_printf("%s belum dikenal, dan pertanyaannya di laptop tidak dijawab", p->alias);
+    antre_gagal(l, sebab);
+    g_free(sebab);
+    perangkat_free(p);
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean antre_jalan(gpointer data)
+{
+    Localsend *l = data;
+    l->antre_timer = 0;
+    if (l->kirim || l->calon || !l->antre->len)
+        return G_SOURCE_REMOVE;
+    char *sebab = NULL;
+    Perangkat *p = pilih_tujuan(l, &sebab);
+    if (!p) {
+        antre_gagal(l, sebab);
+        g_free(sebab);
+        return G_SOURCE_REMOVE;
+    }
+    Perangkat *ke = g_new0(Perangkat, 1);
+    *ke = *p;
+    ke->alias = g_strdup(p->alias);
+    ke->sidik = g_strdup(p->sidik);
+    ke->ip = g_strdup(p->ip);
+    if (dipercaya(ke->sidik)) {
+        tawarkan(l, ke);
+        return G_SOURCE_REMOVE;
+    }
+    /* Satu-satunya yang terlihat belum tentu milik pengguna: di Wi-Fi kampus itu bisa
+     * perangkat siapa saja, dengan nama apa saja. */
+    l->calon = ke;
+    token_acak(l->calon_id);
+    l->calon_timer = g_timeout_add_seconds(BATAS_JAWAB, calon_habis, l);
+    char *nama = g_filename_display_basename(l->antre->pdata[0]);
+    char *isi = l->antre->len == 1 ? g_strdup(nama) : g_strdup_printf("%s dan %u lainnya", nama, l->antre->len - 1);
+    server_minta_tujuan(l->calon_id, ke->alias, isi);
+    g_free(isi);
+    g_free(nama);
     return G_SOURCE_REMOVE;
 }
 
@@ -1133,7 +1211,7 @@ gboolean localsend_kirim(Localsend *l, const char *path, GError **error)
         return FALSE;
     }
     g_ptr_array_add(l->antre, g_strdup(path));
-    if (!l->antre_timer && !l->kirim) {
+    if (!l->antre_timer && !l->kirim && !l->calon) {
         umumkan(l, FALSE);          /* perangkat yang sedang membuka LocalSend menjawab dalam sekejap */
         l->antre_timer = g_timeout_add(1500, antre_jalan, l);
     }
@@ -1234,6 +1312,7 @@ void localsend_free(Localsend *l)
         g_source_remove(l->timer);
     if (l->antre_timer)
         g_source_remove(l->antre_timer);
+    perangkat_free(calon_ambil(l));
     if (l->udp_src) {
         g_source_destroy(l->udp_src);
         g_source_unref(l->udp_src);

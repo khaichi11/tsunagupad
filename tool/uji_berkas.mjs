@@ -10,6 +10,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
@@ -197,6 +198,11 @@ try {
   hp.tutup();
   await d.sampai((k) => k.event === 'hp' && k.state === 'putus', 5000);
   await minta('register', Buffer.from(JSON.stringify(saya(jari))));
+  /* Sidik yang sama diakui perangkat tanpa enkripsi: tidak terbukti, jadi berkasnya tidak boleh ke sana. */
+  let kePalsu = 0;
+  const palsu = http.createServer((q, j) => { kePalsu++; q.resume(); j.end('{"sessionId":"p","files":{"0":"p"}}'); });
+  await new Promise((ok) => { palsu.listen(0, ok); });
+  await minta('register', Buffer.from(JSON.stringify({ ...saya(jari), port: palsu.address().port, protocol: 'http' })));
   sampaiSini.length = 0;
   const kiriman = randomBytes(130000);
   d.panel('KirimBerkas', buat('ke ipad é.bin', kiriman));
@@ -204,6 +210,28 @@ try {
   const [t, u] = ['prepare-upload', 'upload'].map((n) => sampaiSini.find((x) => x.jalur === n));
   harap('namanya benar dan isinya utuh', t && JSON.parse(t.isi).files[0].fileName === 'ke ipad é.bin' && u?.token === 'token0' && sha(u.isi) === sha(kiriman),
     sampaiSini.map((x) => [x.jalur, x.isi.length]));
+  palsu.close();
+  harap('perangkat palsu tanpa enkripsi tidak dikirimi apa pun', kePalsu === 0, kePalsu);
+
+  /* Satu-satunya yang terlihat bisa saja milik orang lain di Wi-Fi yang sama. */
+  d.panel('LupakanSemua');
+  await d.sampai((k) => k.event === 'izin' && k.state === 'forgotten', 5000);
+  izinkan(sidik, hex(rahasia));
+  const rahasiaku = buat('rahasia.txt', 'isi');
+  const kirimBaru = async (jawab) => {
+    d.kejadian.length = sampaiSini.length = 0;
+    d.panel('KirimBerkas', rahasiaku);
+    d.panel('KirimBerkas', rahasiaku);
+    const x = await d.sampai((k) => k.event === 'tujuan');
+    const sebelum = sampaiSini.length;
+    if (x) d.panel('JawabKiriman', x.id, jawab);
+    const akhirnya = await d.sampai((k) => k.event === 'berkas' && ['gagal', 'terkirim'].includes(k.state));
+    return [x?.ke, x?.isi, sebelum, akhirnya?.state, akhirnya?.message, sampaiSini.length > 0];
+  };
+  const ditolak = await kirimBaru(false), disetujui = await kirimBaru(true);
+  harap('perangkat yang belum dikenal ditanyakan dulu sebelum dikirimi',
+    ditolak.join('|') === 'iPad Uji|rahasia.txt dan 1 lainnya|0|gagal|Dibatalkan|false', ditolak);
+  harap('sesudah disetujui berkasnya terkirim', disetujui.join('|') === 'iPad Uji|rahasia.txt dan 1 lainnya|0|terkirim||true', disetujui);
 
   /* ---------- berhenti di tengah kiriman ---------- */
   disk(500);

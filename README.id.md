@@ -698,7 +698,8 @@ Perlindungan yang sama berlaku di Ubuntu dan Windows.
   orang yang tidak Anda kenal.
 - **Yang disimpan tidak pernah dibuka sendiri**, dan nama berkasnya tidak bisa
   keluar dari folder unduhan. Kiriman LocalSend dari perangkat baru menunggu
-  persetujuan Anda.
+  persetujuan Anda, begitu juga kiriman pertama ke sana: di jaringan bersama siapa
+  pun bisa memakai nama apa saja.
 - **HP dan jendelanya.** Gambar HP hanya dilihat jendela yang dibuka program ini
   di komputer ini sendiri, dengan karcis sekali pakai. HP yang mencari laptop
   hanya dijawab bila bisa membuktikan kode aksesnya.
