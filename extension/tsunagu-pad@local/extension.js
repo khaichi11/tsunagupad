@@ -850,7 +850,12 @@ class TsunaguPadToggle extends QuickMenuToggle {
                         'show its screen on this computer, and send and receive files')
                     : T('mengendalikan komputer ini', 'control this computer')}.\n` +
                 T('Izinkan hanya bila itu perangkat Anda sendiri. Perangkat yang diizinkan diingat.', 'Allow it only if it is your own device. Allowed devices are remembered.'),
-                T('Izinkan', 'Allow'), ya => izinPanggil('Jawab', new GLib.Variant('(sb)', [sidik, ya])))),
+                T('Izinkan', 'Allow'), ya => {
+                    izinPanggil('Jawab', new GLib.Variant('(sb)', [sidik, ya]));
+                    const saran = ya ? this._saranLogin('menerima perangkat ini', 'accepts this device') : '';
+                    if (saran)
+                        this._notify(saran);
+                })),
             tanya('MintaKiriman', (id, dari, isi) => new TanyaDialog(T(`Terima berkas dari ${dari}?`, `Accept files from ${dari}?`),
                 `${isi}\n${this._config.tinjau ? T('Isinya bisa ditinjau dulu sebelum disimpan.', 'You can review them before they are saved.') : T('Disimpan di folder Unduhan.', 'They are saved in the Downloads folder.')} ` +
                 T('Perangkat yang diterima diingat.', 'Accepted devices are remembered.'),
@@ -1183,7 +1188,8 @@ class TsunaguPadToggle extends QuickMenuToggle {
             } catch {
                 /* belum ada perangkat yang diingat */
             }
-            this._notify(T('Semua perangkat dilupakan. Perangkat berikutnya harus diizinkan lagi.', 'All devices were forgotten. The next device has to be allowed again.'));
+            this._notify([T('Semua perangkat dilupakan. Perangkat berikutnya harus diizinkan lagi.', 'All devices were forgotten. The next device has to be allowed again.'),
+                this._saranLogin('melupakannya', 'forgets them')].filter(Boolean).join(' '));
         });
     }
 
@@ -1298,13 +1304,18 @@ class TsunaguPadToggle extends QuickMenuToggle {
             if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
                 throw e;
         }
-        let message = T('Kode akses lama tidak berlaku lagi. Pindai QR yang baru dari iPad atau HP.', 'The old access code no longer works. Scan the new QR code with the iPad or phone.');
-        if (GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS)) {
-            const perintah = findBinary()?.startsWith('/usr/') ? 'sudo tsunagupad-login-setup enable' : 'make login-setup';
-            message += T(` Jalankan ${perintah} lagi agar layar login juga memakai kode baru.`, ` Run ${perintah} again so the sign-in screen uses the new code too.`);
-        }
         this._terapkan();
-        this._notify(message);
+        this._notify([T('Kode akses lama tidak berlaku lagi. Pindai QR yang baru dari iPad atau HP.', 'The old access code no longer works. Scan the new QR code with the iPad or phone.'),
+            this._saranLogin('memakai kode baru', 'uses the new code')].filter(Boolean).join(' '));
+    }
+
+    /* Layar login memakai salinan kode akses dan daftar perangkatnya sendiri, yang hanya
+     * bisa diganti lewat sudo. */
+    _saranLogin(id, en) {
+        if (!GLib.file_test(BOOT_FLAG, GLib.FileTest.EXISTS))
+            return '';
+        const perintah = findBinary()?.startsWith('/usr/') ? 'sudo tsunagupad-login-setup enable' : 'make login-setup';
+        return T(`Jalankan ${perintah} lagi agar layar login juga ${id}.`, `Run ${perintah} again so the sign-in screen ${en} too.`);
     }
 
     _outputName(o) {

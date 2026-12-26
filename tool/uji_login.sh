@@ -57,6 +57,8 @@ printf 'gdm:x:4120:4120::/var/lib/gdm3:/bin/false\nuji:x:4121:4121::/home/uji:/b
 printf 'gdm:x:4120:\nuji:x:4121:\n' >>/etc/group
 install -d -o uji -g uji /home/uji /home/uji/.config/tsunagupad
 echo kode-rahasia | install -m 600 -o uji -g uji /dev/stdin /home/uji/.config/tsunagupad/token
+IZIN=/home/uji/.config/tsunagupad/perangkat.json IZIN_LOGIN=/var/lib/tsunagupad/greeter/tsunagupad/perangkat.json
+echo '{"sidik-ipad":"rahasia-ipad"}' | install -m 600 -o uji -g uji /dev/stdin "$IZIN"
 cat >/etc/X11/xorg.conf <<'EOF'
 Section "Device"
     Identifier  "Tegra0"
@@ -100,6 +102,7 @@ periksa() {
     harap "$1: EDID monitor tersalin utuh" cmp "$T/edid" /etc/X11/tsunagupad-edid.bin
     harap "$1: login otomatis mati" grep -qx 'AutomaticLoginEnable = false' /etc/gdm3/custom.conf
     harap "$1: kode akses hanya untuk gdm" test "$(stat -c %U:%a /var/lib/tsunagupad/greeter/tsunagupad/token)" = gdm:600
+    harap "$1: perangkat yang pernah diizinkan ikut, hanya untuk gdm" test "$(stat -c %U:%a "$IZIN_LOGIN"):$(cat "$IZIN_LOGIN")" = "gdm:600:$(cat "$IZIN")"
     harap "$1: sakelar panel milik pengguna" test "$(stat -c %U /var/lib/tsunagupad/enabled)" = uji
     harap "$1: layar login membagikan layar" test "$(greeter "$2")" = "/var/lib/tsunagupad/greeter share --quality monitor --web-dir $3"
     rm /var/lib/tsunagupad/enabled
@@ -115,6 +118,9 @@ cp /etc/X11/xorg.conf "$T/xorg.pertama"
 harap 'paket: enable lagi tidak menggandakan apa pun' tsunagupad-login-setup enable
 harap 'paket: xorg.conf tetap' cmp /etc/X11/xorg.conf "$T/xorg.pertama"
 periksa paket /usr/bin/tsunagupad /usr/share/tsunagupad/web
+mv "$IZIN" "$T/izin"
+harap 'paket: semua perangkat dilupakan = layar login juga lupa' eval '[[ $(tsunagupad-login-setup enable) == *"No iPad has been allowed yet"* && ! -e $IZIN_LOGIN ]]'
+mv "$T/izin" "$IZIN"
 harap 'paket: disable' tsunagupad-login-setup disable
 harap 'paket: xorg.conf kembali semula' cmp /etc/X11/xorg.conf "$T/xorg.asli"
 harap 'paket: tidak ada sisa' test ! -e "$GREETER" -a ! -e /var/lib/tsunagupad -a ! -L "$WANTS"

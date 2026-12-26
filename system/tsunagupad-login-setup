@@ -52,7 +52,7 @@ enable() {
     home=$(getent passwd "$user" | cut -d: -f6)
     group=$(id -gn "$user")
     local bin=$home/.local/bin/tsunagupad web=$home/.local/share/tsunagupad/web
-    local token=$home/.config/tsunagupad/token
+    local token=$home/.config/tsunagupad/token trusted=$home/.config/tsunagupad/perangkat.json
     local paket=
     if [[ ! -x $bin && -x /usr/bin/tsunagupad ]]; then
         paket=1 bin=/usr/bin/tsunagupad web=/usr/share/tsunagupad/web
@@ -99,6 +99,15 @@ $END" "$XORG"
     install -d -m 755 -o "$user" -g "$group" "$STATE"
     install -d -m 700 -o gdm -g gdm "$STATE/greeter" "$STATE/greeter/tsunagupad"
     install -m 600 -o gdm -g gdm "$token" "$STATE/greeter/tsunagupad/token"
+    # Di layar login tidak ada panel yang bisa mengizinkan perangkat baru: hanya yang sudah
+    # pernah diizinkan pengguna ini yang boleh masuk.
+    if [[ -s $trusted ]]; then
+        install -m 600 -o gdm -g gdm "$trusted" "$STATE/greeter/tsunagupad/perangkat.json"
+    else
+        rm -f "$STATE/greeter/tsunagupad/perangkat.json"
+        say "No iPad has been allowed yet, and the sign-in screen cannot ask."
+        say "Connect the iPad once, press Allow, then run this again."
+    fi
     if [[ ! -e $STATE/enabled ]]; then
         install -m 644 -o "$user" -g "$group" /dev/null "$STATE/enabled"
     fi
