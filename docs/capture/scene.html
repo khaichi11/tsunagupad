@@ -1,17 +1,95 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>scene</title>
-<!-- Device frames for the README animation; the screens are set by capture.mjs. MIT -->
+<!-- The desk in the README animation. The devices are drawn here; capture.mjs puts real
+     captures on their screens and calls frame() for every picture. MIT -->
 <style>
-html,body{margin:0;width:1200px;height:640px;background:#dfe7e6;overflow:hidden}
-img{display:block;width:100%;height:100%}
-.pc{position:absolute;left:52px;top:46px;width:768px;height:480px;padding:12px 12px 14px;background:#20262b;border-radius:14px 14px 0 0}
-.base{position:absolute;left:0;top:552px;width:896px;height:20px;background:#b3bcbf;border-radius:3px 3px 14px 14px}
-.base::before{content:"";position:absolute;left:384px;top:0;width:128px;height:7px;background:#96a1a5;border-radius:0 0 7px 7px}
-.ipad{position:absolute;left:640px;top:236px;width:472px;height:328px;padding:18px;background:#20262b;border-radius:26px;outline:6px solid #dfe7e6}
-.ipad img{border-radius:9px}
+:root{--ink:#18232b;--soft:#5c6a73;--metal:#c3cbd0;--metal2:#a4aeb4;--body:#1d242a;--desk:#dde3e4;--accent:#0f7a72}
+*{box-sizing:border-box}
+html,body{margin:0;width:1200px;height:600px;overflow:hidden;background:#eef1f1;font-family:Inter,"Adwaita Sans",Cantarell,sans-serif;color:var(--ink)}
+#desk{position:absolute;left:0;right:0;top:528px;bottom:0;background:var(--desk)}
+h1{position:absolute;left:56px;top:34px;margin:0;font-size:34px;line-height:42px;font-weight:650;letter-spacing:-.5px;white-space:nowrap}
+.name{position:absolute;top:548px;font-size:20px;line-height:26px;font-weight:600;text-align:center;white-space:nowrap}
+.name span{font-weight:450;color:var(--soft)}
+.screen{position:absolute;overflow:hidden;background:#2f5d62}
+.screen img{position:absolute;display:block}
+#laptop{position:absolute;left:92px;top:112px;width:624px;height:404px;background:var(--body);border-radius:14px 14px 0 0}
+#laptop .screen{left:12px;top:12px;width:600px;height:375px}
+#base{position:absolute;left:44px;top:514px;width:720px;height:16px;background:var(--metal);border-radius:2px 2px 12px 12px}
+#base::before{content:"";position:absolute;left:310px;top:0;width:100px;height:6px;background:var(--metal2);border-radius:0 0 6px 6px}
+.device{position:absolute;visibility:hidden}
+.device.on{visibility:visible}
+#ipad{left:800px;top:260px;width:364px;height:260px;background:var(--body);border-radius:20px}
+#ipad .screen{left:13px;top:13px;width:338px;height:234px;border-radius:7px}
+#phone{left:907px;top:166px;width:150px;height:322px;background:var(--body);border-radius:22px}
+#phone .screen{left:7px;top:7px;width:136px;height:302px;border-radius:15px}
+#phone::after{content:"";position:absolute;left:71px;top:15px;width:8px;height:8px;border-radius:50%;background:var(--body)}
+svg{position:absolute;left:0;top:0;overflow:visible}
 </style>
-<div class="pc"><img id="pc"></div><div class="base"></div>
-<div class="ipad"><img id="ipad"></div>
+<h1 id="title"></h1>
+<div id="desk"></div>
+<svg id="cable" width="1200" height="600" fill="none"></svg>
+<svg id="wifi" width="1200" height="600" fill="none" stroke="#0f7a72" stroke-width="5" stroke-linecap="round" visibility="hidden">
+  <path d="M749 351a13 13 0 0 1 18 0M740 341a26 26 0 0 1 36 0M731 331a39 39 0 0 1 54 0"/><circle cx="758" cy="362" r="4" fill="#0f7a72" stroke="none"/></svg>
+<div id="laptop"><div class="screen"><img id="pc"></div></div><div id="base"></div>
+<div id="ipad" class="device"><div class="screen"><img id="ipadPicture"></div></div>
+<div id="phone" class="device"><div class="screen"><img id="phonePicture"></div></div>
+<svg id="jetson" class="device" width="1200" height="600">
+  <rect x="872" y="404" width="236" height="118" rx="9" fill="#26343a"/>
+  <g fill="#b9c2c7"><rect x="884" y="416" width="8" height="8" rx="4"/><rect x="1088" y="416" width="8" height="8" rx="4"/><rect x="884" y="502" width="8" height="8" rx="4"/><rect x="1088" y="502" width="8" height="8" rx="4"/></g>
+  <rect x="930" y="414" width="98" height="98" rx="6" fill="#4a565d"/>
+  <g stroke="#6d7a82" stroke-width="3"><path d="M938 422v82M948 422v82M1010 422v82M1020 422v82"/></g>
+  <circle cx="979" cy="463" r="27" fill="#1d262b"/><circle cx="979" cy="463" r="7" fill="#6d7a82"/>
+  <g stroke="#6d7a82" stroke-width="5" stroke-linecap="round"><path d="M979 454v-13M987 467l11 7M971 467l-11 7"/></g>
+  <g fill="#8f9ba2"><rect x="1062" y="424" width="34" height="18" rx="2"/><rect x="1062" y="449" width="34" height="18" rx="2"/><rect x="1062" y="474" width="34" height="18" rx="2"/></g>
+  <rect x="866" y="452" width="16" height="22" rx="4" fill="#8f9ba2"/>
+</svg>
+<svg id="pencil" class="device" width="1200" height="600"><g>
+  <path d="M0 0l3.5-13h7l3.5 13z" transform="translate(-7 0) rotate(180 7 0)" fill="#8b969d"/>
+  <rect x="-7" y="13" width="14" height="196" fill="#fbfcfc" stroke="#b4bec4" stroke-width="1.5"/>
+  <rect x="-7" y="196" width="14" height="20" rx="6" fill="#fbfcfc" stroke="#b4bec4" stroke-width="1.5"/>
+  <path d="M-2.5 16v178" stroke="#e3e8ea" stroke-width="2"/></g></svg>
+<svg id="ring" class="device" width="1200" height="600"><circle r="17" fill="none" stroke="#e0452f" stroke-width="3.5"/></svg>
+<div class="name" id="pcName" style="left:44px;width:720px"></div><div class="name" id="name" style="left:760px;width:440px"></div>
 <script>
-async function show(a, b) { pc.src = a; ipad.src = b; await Promise.all([pc.decode(), ipad.decode()]); return true; }
+const $ = (id) => document.getElementById(id);
+/* A picture, or a part of it, over the whole screen. part: [x, y, width, height, full width] in the picture's own pixels. */
+async function put(img, src, part) {
+  const box = img.parentNode, k = part ? box.clientWidth / part[2] : 0;
+  img.style.cssText = part ? `width:${part[4] * k}px;left:${-part[0] * k}px;top:${-part[1] * k}px` : 'width:100%;height:100%;left:0;top:0';
+  if (img.dataset.src === src) return;
+  img.dataset.src = src;
+  img.src = src;
+  await img.decode();
+}
+/* A cable from the laptop's side to the phone's lower edge or the Jetson's left edge. away: how
+ * far the plug still is from the laptop. */
+function cable(device, away, dx) {
+  const x = 764 + away, line = (d) => `<path d="${d}" stroke="#4f5b63" stroke-width="6"/>`;
+  const plug = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="#8f9ba2"/>`;
+  if (device === 'phone') {
+    const p = 982 + dx;
+    return line(`M${x + 12} 521H${p - 34}Q${p} 521 ${p} 500`) + plug(x - 2, 515, 22, 12) + plug(p - 7, 488, 14, 15);
+  }
+  const p = 866 + dx;
+  return line(`M${x + 12} 521h10C${p - 34} 521 ${x + 20} 463 ${p - 14} 463`) + plug(x - 2, 515, 22, 12) + plug(p - 22, 456, 24, 14);
+}
+async function frame(f) {
+  $('title').textContent = f.title;
+  $('pcName').innerHTML = f.pcName;
+  $('name').innerHTML = f.name;
+  const dx = f.dx ?? 0;       // the device on its way in, from the right
+  for (const id of ['ipad', 'phone', 'jetson']) { $(id).classList.toggle('on', f.device === id); $(id).style.transform = `translateX(${dx}px)`; }
+  $('name').style.transform = `translateX(${dx}px)`;
+  $('cable').innerHTML = f.device === 'ipad' ? '' : cable(f.device, f.away ?? 0, dx);
+  $('wifi').setAttribute('visibility', f.device === 'ipad' && !dx ? 'visible' : 'hidden');
+  $('pencil').classList.toggle('on', !!f.pen);
+  if (f.pen) $('pencil').firstElementChild.setAttribute('transform', `translate(${813 + f.pen[0] * 338 + (f.pen[2] ? 0 : 5)} ${273 + f.pen[1] * 234 - (f.pen[2] ? 0 : 9)}) rotate(-142)`);
+  $('ring').classList.toggle('on', !!f.ring);
+  if (f.ring) $('ring').firstElementChild.setAttribute('transform', `translate(${104 + f.ring[0] * 600} ${124 + f.ring[1] * 375})`);
+  await put($('pc'), f.pc, f.pcPart);
+  if (f.device === 'ipad') await put($('ipadPicture'), f.screen);
+  if (f.device === 'phone') await put($('phonePicture'), f.screen);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+}
 </script>

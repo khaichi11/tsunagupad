@@ -2,26 +2,27 @@
 
 # Tsunagu-Pad
 
-**Satu meja untuk komputer, iPad, HP, dan Jetson.**
+**Satu meja untuk semua layar Anda.**
 
-Pakai iPad sebagai layar sentuh dan Apple Pencil untuk Ubuntu atau Windows, dan
-tampilkan serta kendalikan iPad, HP Android, atau Jetson dari komputer. Lewat kabel
-atau Wi-Fi, di jaringan sendiri, tanpa akun dan tanpa cloud.
+Menggambar di iPad, hasilnya langsung ada di komputer. HP Android, iPad, atau Jetson tanpa
+monitor dipakai dalam jendela, dengan mouse dan keyboard yang sudah ada. Untuk Ubuntu dan
+Windows, lewat kabel atau Wi-Fi. Tanpa akun, tanpa cloud, tanpa debugging USB.
 
 [Mulai cepat](#mulai-cepat) · [Panduan lengkap](docs/GUIDE.id.md) · [English](README.md)
 
-![Menulis "hello" di iPad; tulisannya muncul bersamaan di jendela gambar di laptop](docs/media/draw.gif)
+![Empat adegan singkat dengan laptop: menulis di iPad, menyeret jendela ke iPad sebagai monitor kedua, mengganti tema HP Android dengan mouse, dan membuka desktop Jetson lewat satu kabel USB-C](docs/media/tour.gif)
 
 </div>
 
 ## Yang bisa dilakukan
 
-- **iPad sebagai layar.** Salinan layar atau monitor tambahan sungguhan, dengan sentuhan,
-  Apple Pencil bertekanan, trackpad, dan keyboard. Tidak ada yang dipasang di iPad.
-- **iPad di komputer.** Layarnya tampil lewat Pencerminan Layar, dan mouse serta keyboard
+- **Monitor kedua yang bisa digambari.** iPad menjadi salinan layar atau monitor tambahan
+  sungguhan, dengan sentuhan, Apple Pencil bertekanan, trackpad, dan keyboard. Tidak ada yang
+  dipasang. HP atau tablet Android juga bisa menampilkan layarnya, lewat Chrome.
+- **HP Android dalam jendela.** Colokkan kabel USB, lalu lihat dan kendalikan. Mode debugging
+  USB tidak dipakai. Lewat Wi-Fi juga bisa.
+- **iPad dalam jendela.** Layarnya tampil lewat Pencerminan Layar, dan mouse serta keyboard
   komputer mengendalikannya lewat Bluetooth.
-- **HP Android di komputer.** Colokkan kabel USB. Mode debugging USB tidak dipakai. Lewat
-  Wi-Fi juga bisa.
 - **Jetson lewat satu kabel USB-C**, seperti ditancapkan ke monitor.
 - **Kirim berkas dua arah.** Yang datang ditahan dulu sampai Anda melihat isinya.
 - **Hotspot langsung** bila tidak ada Wi-Fi yang bisa dipakai bersama.

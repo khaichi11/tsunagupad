@@ -2,11 +2,11 @@
 
 # Tsunagu-Pad
 
-**One desk for your computer, iPad, phone, and Jetson.**
+**One desk for all your screens.**
 
-Use an iPad as a touch and Apple Pencil display for Ubuntu or Windows, and see and
-control an iPad, an Android phone, or a Jetson from the computer. By cable or
-Wi-Fi, on your own network, with no account and no cloud.
+Draw on an iPad and it lands on your computer. Use your Android phone, your iPad, or a
+Jetson without a monitor in a window, with the mouse and keyboard you already have.
+Ubuntu and Windows, by cable or Wi-Fi. No account, no cloud, no USB debugging.
 
 [![build](https://github.com/khaichi11/tsunagupad/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/khaichi11/tsunagupad/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -15,7 +15,7 @@ Wi-Fi, on your own network, with no account and no cloud.
 
 [Quick start](#quick-start) · [Guide](docs/GUIDE.md) · [Common problems](#common-problems) · [Bahasa Indonesia](README.id.md)
 
-![Writing "hello" on the iPad; it appears in a drawing window on the laptop at the same time](docs/media/draw.gif)
+![Four short scenes with a laptop: writing on an iPad, dragging a window to the iPad as a second monitor, switching an Android phone to its dark theme with the mouse, and opening the desktop of a Jetson over one USB-C cable](docs/media/tour.gif)
 
 </div>
 
@@ -23,10 +23,10 @@ Wi-Fi, on your own network, with no account and no cloud.
 
 | | |
 |---|---|
-| **iPad as a display** | Mirror a monitor, or add the iPad as a real extra monitor. Touch, Apple Pencil with pressure and tilt, trackpad, and keyboard come back to the computer. Nothing to install on the iPad: it opens in Safari. |
-| **iPad on the computer** | Its screen appears in a window through Screen Mirroring, and the computer's mouse and keyboard control it over Bluetooth. |
-| **Android phone on the computer** | Plug in the USB cable, and see and control the phone. No USB debugging. Wi-Fi works too. |
-| **Jetson over one USB-C cable** | Its desktop opens on the laptop as if you had plugged in a monitor. |
+| **A second monitor you can draw on** | Mirror a monitor to an iPad, or add the iPad as a real extra one. Touch, Apple Pencil with pressure and tilt, trackpad, and keyboard come back to the computer. Nothing to install: it opens in Safari. An Android phone or tablet can show the screen too, in Chrome. |
+| **Your Android phone in a window** | Plug in the USB cable, and see and control the phone. No USB debugging. Wi-Fi works too. |
+| **Your iPad in a window** | Its screen appears through Screen Mirroring, and the computer's mouse and keyboard control it over Bluetooth. |
+| **Your Jetson over one USB-C cable** | Its desktop opens on the laptop as if you had plugged in a monitor. |
 | **Send files both ways** | From a web page, or from the Share menu through LocalSend. Incoming files are held apart until you have looked at them. |
 | **No shared Wi-Fi? No problem** | The laptop makes its own hotspot and stays online while doing so. |
 
@@ -38,9 +38,9 @@ Files are held until you have looked at them. This one only pretends to be an in
 
 <img src="docs/media/files.png" width="760" alt="Review window warning that invoice.pdf.exe is a Windows program made to look like a PDF">
 
-<sub>The screens are captures of the program on a hidden test desktop, with a browser of iPad
-size and an Android emulator. The device frames are drawn, and the animation is put together
-frame by frame, so it does not show the real delay.
+<sub>The screens are captures of the program on hidden test desktops: the iPad is a browser of
+its size, the phone an emulator, and the Jetson a second desktop. The devices are drawn, and
+the animation is put together frame by frame, so it does not show the real delay.
 [Make them yourself](docs/capture/capture.mjs).</sub>
 
 ## Quick start
