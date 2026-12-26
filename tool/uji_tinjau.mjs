@@ -199,6 +199,14 @@ try {
   const sebelum = isiKarantina().length;
   await klik('buang');
   harap('dibuang sesudah ditegaskan', await kejadian('dibuang', 'liburan.jpg') && isiKarantina().length === sebelum - 2, isiKarantina().length);
+  /* Berkas yang hilang saat akan disimpan, mis. dihapus antivirus: hitungan di panel ikut turun,
+   * kalau tidak peninjauannya tidak pernah bisa dimatikan. */
+  await pilih('kosong.txt');
+  const sisaSebelum = await h.nilai('berkas.length');
+  fs.unlinkSync(path.join(karantina, await h.nilai('pilihan.id')));
+  await klik('simpan');
+  const hilang = await kejadian('menunggu', 'kosong.txt');
+  harap('berkas yang hilang tidak lagi dihitung menunggu', hilang?.jumlah === String(sisaSebelum - 1) && await h.sampai(`berkas.length === ${sisaSebelum - 1}`), hilang);
   await klik('simpan-semua');
   const sisa = ['foto_gpj.exe', 'arsip.zip', 'surat.docx'];
   harap('simpan semua melewatkan yang berbahaya', await h.sampai(`berkas.map((b) => b.nama).sort().join() === '${[...sisa].sort().join()}'`), await h.nilai('berkas.map((b) => b.nama)'));

@@ -59,14 +59,17 @@ try {
   harap('panel diberi tahu', d.kejadian.find((k) => k.event === 'ipad' && k.state === 'tersambung')?.nama === 'iPad Uji ✓', d.kejadian);
 
   /* ---------- mengendalikan ---------- */
+  await tetikus('mouseMoved', 200, 80);     // tanpa ini gerakan pertama tidak punya titik awal dan dihitung nol
   await klik(200, 80);
   harap('satu klik: mouse dipegang iPad', await sampai(() => j.nilai('dipegang()')), await tulisan());
   await tunggu(200);
   w.kabar.length = 0;
   for (let i = 1; i <= 10; i++) await tetikus('mouseMoved', 200 + i * 3, 80 + i * 2);
-  await tunggu(300);
-  const gerak = w.laporan('A').filter(([n]) => n === 3).map(([, b]) => [b.readInt16LE(1), b.readInt16LE(3)]);
-  harap('gerakan mouse sampai utuh', gerak.reduce((a, [x]) => a + x, 0) === 30 && gerak.reduce((a, [, y]) => a + y, 0) === 20, gerak);
+  const gerak = () => w.laporan('A').filter(([n]) => n === 3).map(([, b]) => [b.readInt16LE(1), b.readInt16LE(3)]);
+  const total = (i) => gerak().reduce((a, g) => a + g[i], 0);
+  await sampai(() => total(0) >= 30 && total(1) >= 20, 3000);
+  await tunggu(200);
+  harap('gerakan mouse sampai utuh', total(0) === 30 && total(1) === 20, gerak());
   w.kabar.length = 0;
   await klik(320, 160);
   await sampai(() => w.laporan('A').length >= 2);

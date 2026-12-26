@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "../bthid.h"
+#include "lahirkan.h"
 #include "win.h"
 
 /* Sesudah jendelanya ditutup, iPad masih terhubung sebentar: membukanya lagi tidak perlu
@@ -147,49 +148,16 @@ static gpointer baca(gpointer data)
     return NULL;
 }
 
-/* Hanya ketiga pegangan ini yang diwariskan. Pipa program ini sendiri tidak ikut, supaya
- * panel langsung tahu bila program ini berhenti. */
-static gboolean lahirkan(wchar_t *baris, HANDLE masuk, HANDLE keluar, PROCESS_INFORMATION *pi)
-{
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
-    HANDLE galat;
-    if (!DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_ERROR_HANDLE), GetCurrentProcess(), &galat, 0, TRUE, DUPLICATE_SAME_ACCESS))
-        galat = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
-    HANDLE waris[] = { masuk, keluar, galat };
-    SIZE_T n = 0;
-    InitializeProcThreadAttributeList(NULL, 1, 0, &n);
-    LPPROC_THREAD_ATTRIBUTE_LIST sifat = g_malloc(n);
-    STARTUPINFOEXW si = { .StartupInfo.cb = sizeof si, .lpAttributeList = sifat };
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = masuk;
-    si.StartupInfo.hStdOutput = keluar;
-    si.StartupInfo.hStdError = galat;
-    BOOL ok = InitializeProcThreadAttributeList(sifat, 1, 0, &n);
-    if (ok) {
-        ok = UpdateProcThreadAttribute(sifat, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, waris, sizeof waris, NULL, NULL) &&
-             CreateProcessW(NULL, baris, NULL, NULL, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, NULL, NULL,
-                            &si.StartupInfo, pi);
-        DeleteProcThreadAttributeList(sifat);
-    }
-    g_free(sifat);
-    CloseHandle(galat);
-    return ok;
-}
-
 static gboolean jalankan(Bthid *b)
 {
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE masuk_r, masuk_w, keluar_r, keluar_w;
-    if (!CreatePipe(&masuk_r, &masuk_w, &sa, 0))
+    if (!CreatePipe(&masuk_r, &masuk_w, NULL, 0))
         return FALSE;
-    if (!CreatePipe(&keluar_r, &keluar_w, &sa, 0)) {
+    if (!CreatePipe(&keluar_r, &keluar_w, NULL, 0)) {
         CloseHandle(masuk_r);
         CloseHandle(masuk_w);
         return FALSE;
     }
-    SetHandleInformation(masuk_w, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(keluar_r, HANDLE_FLAG_INHERIT, 0);
-
     GPtrArray *a = perintah();
     char *dir = win_state_dir();
     g_ptr_array_add(a, g_strdup("--ulang"));
@@ -200,7 +168,7 @@ static gboolean jalankan(Bthid *b)
     char *baris = win_quote_args((const char *const *) a->pdata);
     wchar_t *w = win_utf16(baris);
     PROCESS_INFORMATION pi = { 0 };
-    gboolean ok = lahirkan(w, masuk_r, keluar_w, &pi);
+    gboolean ok = win_lahirkan(w, CREATE_NO_WINDOW, masuk_r, keluar_w, GetStdHandle(STD_ERROR_HANDLE), &pi);
     g_free(w);
     g_free(baris);
     g_free(dir);

@@ -15,6 +15,7 @@
 #include <string.h>
 #include <tlhelp32.h>
 
+#include "lahirkan.h"
 #include "win.h"
 
 static HANDLE child, job;
@@ -115,17 +116,11 @@ gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer 
     }
 
     /* stdin milik panel hanya untuk program ini; UxPlay diberi NUL. */
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
-    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
-    STARTUPINFOW si = { .cb = sizeof si };
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = nul;
-    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     PROCESS_INFORMATION pi = { 0 };
     char *cmdline = win_quote_args(args);
     wchar_t *wcmd = win_utf16(cmdline);
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    BOOL ok = win_lahirkan(wcmd, CREATE_SUSPENDED, nul, GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE), &pi);
     DWORD galat = GetLastError();
     g_free(wcmd);
     g_free(cmdline);

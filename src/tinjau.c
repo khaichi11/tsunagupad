@@ -208,12 +208,12 @@ static void kirim_daftar(void)
     kirim(o);
 }
 
-static void kabar_berkas(const char *keadaan, const char *nama, const char *dari, const char *path)
+static void kabar_berkas(const char *keadaan, const char *nama, const char *dari, const char *path, const char *galat)
 {
     char jumlah[16];
     g_snprintf(jumlah, sizeof jumlah, "%u", tahanan->len);
     tsunagu_event("berkas", "state", keadaan, "nama", nama, "dari", dari ? dari : "", "path", path ? path : "",
-                  "jumlah", jumlah, NULL);
+                  "jumlah", jumlah, galat ? "message" : NULL, galat, NULL);
 }
 
 /* ---------- memindai dengan ClamAV ---------- */
@@ -380,10 +380,10 @@ static void tugas_selesai(GObject *sumber, GAsyncResult *hasil, gpointer data)
         b->sibuk = FALSE;
         if (!e || !g_file_test(isi, G_FILE_TEST_EXISTS))
             g_ptr_array_remove(tahanan, b);
-        if (!e)
-            kabar_berkas(t->simpan ? "disimpan" : "dibuang", t->nama, dari, path);
-        else if (halaman == NULL)
-            tsunagu_event("berkas", "state", "gagal", "message", e->message, "dari", dari, NULL);
+        /* Yang gagal juga dikabarkan: berkasnya mungkin sudah tidak ada, mis. dihapus antivirus,
+         * jadi hitungan di panel ikut turun. Sebabnya ditulis di jendelanya bila masih terbuka. */
+        kabar_berkas(!e ? (t->simpan ? "disimpan" : "dibuang") : halaman ? "menunggu" : "gagal", t->nama, dari, path,
+                     e && !halaman ? e->message : NULL);
         JsonObject *o = json_object_new();
         char *nama = path ? g_path_get_basename(path) : g_strdup(t->nama);
         json_object_set_string_member(o, "t", "hasil");
@@ -665,13 +665,13 @@ void tinjau_masuk(const char *id, const char *nama, const char *dari, guint64 uk
     g_ptr_array_add(tahanan, b);
     pindai_lanjut();
     kirim_daftar();
-    kabar_berkas("ditahan", nama, dari, NULL);
+    kabar_berkas("ditahan", nama, dari, NULL, NULL);
 }
 
 void tinjau_kabari(void)
 {
     if (aplikasi && tahanan->len)
-        kabar_berkas("menunggu", ((Tahanan *) tahanan->pdata[tahanan->len - 1])->nama, NULL, NULL);
+        kabar_berkas("menunggu", ((Tahanan *) tahanan->pdata[tahanan->len - 1])->nama, NULL, NULL, NULL);
 }
 
 void tinjau_mulai(App *app)

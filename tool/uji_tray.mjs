@@ -56,10 +56,14 @@ const sampai = async (f, ms = 15000) => {
   }
   return null;
 };
-const pidProgram = () => powershell(`(Get-Process tsunagupad -ErrorAction SilentlyContinue).Id -join ' '`);
+/* Yang melayani port itu, bukan sembarang tsunagupad.exe: panel juga menjalankannya sebentar
+ * untuk bertanya, mis. keadaan hotspot. Kosong bila prosesnya sudah tidak ada. */
+const pidProgram = () => powershell(`Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object { Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue } | Select-Object -First 1 -ExpandProperty Id`);
+const setelan = path.join(rumah, 'tsunagupad');
+const setelanPanel = () => JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8'));
 
 harap('port 8765 kosong sebelum diuji', !await terbuka());
-const setelan = path.join(rumah, 'tsunagupad');
 fs.writeFileSync(path.join(setelan, 'panel.json'), JSON.stringify({ mode: 'receive', autoReceive: true }));
 for (const tanda of ['autostart-asked', 'tray-promoted']) fs.writeFileSync(path.join(setelan, tanda), '');
 
@@ -69,7 +73,7 @@ const p = spawn(tray, ['--autostart'], { env, stdio: 'ignore' });
 let hp = null;
 try {
   harap('siap menerima sejak masuk Windows', await sampai(terbuka, 40000));
-  const simpan = JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8'));
+  const simpan = setelanPanel();
   harap('setelan tetap tersimpan', simpan.autoReceive === true && simpan.mode === 'receive', simpan);
   const tautan = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'SendTo', 'Tsunagu-Pad.lnk');
   harap('pintasan "Kirim ke" dibuat', await sampai(() => fs.existsSync(tautan)));
@@ -96,7 +100,7 @@ try {
   const tertutup = ukuran();
   harap('pilihan terbuka lalu tertutup lagi', terbuka2[1] >= tinggi && tertutup[1] === tinggi, [terbuka2, tertutup]);
   perintah('KUALITAS_TAJAM');
-  harap('pilihan kualitas tersimpan', await sampai(() => JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8')).quality === 'tajam', 5000));
+  harap('pilihan kualitas tersimpan', await sampai(() => setelanPanel().quality === 'tajam', 5000));
   perintah('COPY');
   const alamat = powershell('Start-Sleep -Milliseconds 500; Get-Clipboard');
   harap('alamat sambungan di papan klip', /^http:\/\/[\d.]+:8765\/#k=/.test(alamat) && alamat.endsWith(kode()), alamat.replace(kode(), 'KODE'));
@@ -121,6 +125,7 @@ try {
   harap('jendelanya berjudul', powershell(`(@('Tinjau berkas', 'Review files') | Where-Object { [Uji.W]::FindWindowW([NullString]::Value, $_) -ne [IntPtr]::Zero }).Count`) === '1');
   await tinjau.nilai(`$('simpan-semua').click(); true`);
   harap('sesudah disimpan ada di Unduhan', await sampai(tersimpan), simpanan);
+  harap('lalu tidak ada lagi yang menunggu', await tinjau.sampai('berkas.length === 0', 20000));   // antivirus selesai memeriksa
   try { fs.unlinkSync(simpanan); } catch { /* tidak ada */ }
   await tinjau.tutup();
 
@@ -135,8 +140,10 @@ try {
   hp.tutup();
   const sebelum = pidProgram();
   perintah('TINJAU_DULU');
-  harap('peninjauan bisa dimatikan', await sampai(async () => JSON.parse(fs.readFileSync(path.join(setelan, 'panel.json'), 'utf8')).tinjau === false
-    && await terbuka() && pidProgram() !== sebelum, 25000));
+  harap('peninjauan bisa dimatikan', await sampai(async () => {
+    const pid = setelanPanel().tinjau === false && await terbuka() && pidProgram();
+    return pid && pid !== sebelum;
+  }, 25000), [sebelum, pidProgram(), setelanPanel().tinjau]);
   hp = await hpJaringan();
   harap('HP tersambung lagi', await hp.sampai((m) => m.isi.type === 'welcome', 8000), hp.kodeTutup);
   hp.info(false);
@@ -150,7 +157,10 @@ try {
   hp.tutup();
   const lama = pidProgram();
   spawnSync('taskkill', ['/F', '/IM', 'tsunagupad.exe']);
-  harap('dinyalakan lagi sesudah mati mendadak', await sampai(async () => await terbuka() && pidProgram() !== lama, 25000), [lama, pidProgram()]);
+  harap('dinyalakan lagi sesudah mati mendadak', await sampai(async () => {
+    const pid = await terbuka() && pidProgram();
+    return pid && pid !== lama;
+  }, 25000), [lama, pidProgram()]);
   hp = await hpJaringan();
   harap('HP yang sudah diizinkan langsung masuk', await hp.sampai((m) => m.isi.type === 'welcome', 8000), hp.pesan.map((m) => m.isi.type));
   hp.tutup();
@@ -171,5 +181,7 @@ try {
 } finally {
   if (p.exitCode === null) p.kill();
 }
+/* Tanpa jejaknya, kegagalan yang hanya sesekali tidak bisa ditelusuri. */
+if (!lulus()) console.log(fs.readFileSync(path.join(setelan, 'catatan.txt'), 'utf8').replaceAll(kode(), 'KODE'));
 await bersihkan();
 process.exit(lulus() ? 0 : 1);

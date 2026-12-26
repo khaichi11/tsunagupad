@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 #include <wtsapi32.h>
 
+#include "lahirkan.h"
 #include "win.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -617,31 +618,22 @@ static DWORD WINAPI feed_stdin(LPVOID p)
 gboolean win_run(const char *const *argv, const char *input, char **output, int *exit_code,
                  GError **error)
 {
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE out_r = NULL, out_w = NULL, in_r = NULL, in_w = NULL;
-    if (!CreatePipe(&out_r, &out_w, &sa, 0) || !CreatePipe(&in_r, &in_w, &sa, 0)) {
+    if (!CreatePipe(&out_r, &out_w, NULL, 0) || !CreatePipe(&in_r, &in_w, NULL, 0)) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Pipa proses gagal dibuat");
         return FALSE;
     }
-    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
-
-    STARTUPINFOW si = { .cb = sizeof si };
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdInput = in_r;
-    si.hStdOutput = out_w;
-    si.hStdError = out_w;
     PROCESS_INFORMATION pi = { 0 };
     char *cmdline = win_quote_args(argv);
     wchar_t *wcmd = win_utf16(cmdline);
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    BOOL ok = win_lahirkan(wcmd, CREATE_NO_WINDOW, in_r, out_w, out_w, &pi);
+    DWORD sebab = GetLastError();
     g_free(wcmd);
     g_free(cmdline);
     CloseHandle(out_w);
     CloseHandle(in_r);
     if (!ok) {
-        char *msg = g_win32_error_message(GetLastError());
+        char *msg = g_win32_error_message(sebab);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s tidak bisa dijalankan: %s", argv[0], msg);
         g_free(msg);
         CloseHandle(out_r);
@@ -851,21 +843,16 @@ int win_cmd_on(int argc, char **argv)
         return 1;
     }
 
-    STARTUPINFOW si = { .cb = sizeof si };
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    si.hStdOutput = fh;
-    si.hStdError = fh;
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     PROCESS_INFORMATION pi = { 0 };
     wchar_t *wcmd = win_utf16(cmdline);
     /* Lepas dari konsol dan dari job terminal ini, supaya proses tetap
      * berjalan setelah jendela terminal atau sesi SSH ditutup. */
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE,
-                             CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
-                             NULL, NULL, &si, &pi);
-    if (!ok)
-        ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-                            NULL, NULL, &si, &pi);
+    DWORD bendera = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    BOOL ok = win_lahirkan(wcmd, bendera | CREATE_BREAKAWAY_FROM_JOB, nul, fh, fh, &pi) ||
+              win_lahirkan(wcmd, bendera, nul, fh, fh, &pi);
+    if (nul != INVALID_HANDLE_VALUE)
+        CloseHandle(nul);
     g_free(wcmd);
     g_free(cmdline);
     CloseHandle(fh);

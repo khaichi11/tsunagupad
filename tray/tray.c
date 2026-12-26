@@ -23,6 +23,8 @@
 #include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
 
+#include "../src/win/lahirkan.h"
+
 #define WM_TRAY        (WM_APP + 1)
 #define WM_CHILD_LINE  (WM_APP + 2)
 #define WM_CHILD_EXIT  (WM_APP + 3)
@@ -293,22 +295,14 @@ static char *run_tool(const char *const *args, const char *input, int *code)
     char *cmd = quote_args((const char *const *) argv->pdata);
     g_ptr_array_free(argv, TRUE);
 
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE out_r, out_w, in_r, in_w;
-    if (!CreatePipe(&out_r, &out_w, &sa, 0) || !CreatePipe(&in_r, &in_w, &sa, 0)) {
+    if (!CreatePipe(&out_r, &out_w, NULL, 0) || !CreatePipe(&in_r, &in_w, NULL, 0)) {
         g_free(cmd);
         return NULL;
     }
-    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOW si = { .cb = sizeof si };
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in_r;
-    si.hStdOutput = out_w;
-    si.hStdError = out_w;
     PROCESS_INFORMATION pi = { 0 };
     wchar_t *wcmd = W(cmd);
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    BOOL ok = win_lahirkan(wcmd, CREATE_NO_WINDOW, in_r, out_w, out_w, &pi);
     g_free(wcmd);
     g_free(cmd);
     CloseHandle(out_w);
@@ -1020,25 +1014,18 @@ static gboolean child_spawn(GPtrArray *args, const char *kind)
     char *mulai = g_strdup_printf("mulai: %s", cmd);
     catat(mulai);
     g_free(mulai);
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE out_r, out_w;
-    if (!CreatePipe(&out_r, &out_w, &sa, 0)) {
+    if (!CreatePipe(&out_r, &out_w, NULL, 0)) {
         g_free(cmd);
         return FALSE;
     }
-    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
     HANDLE in_r = NULL, in_w = NULL;
-    if (CreatePipe(&in_r, &in_w, &sa, 0))
-        SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOW si = { .cb = sizeof si };
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in_r;
-    si.hStdOutput = out_w;
-    si.hStdError = out_w;   /* digabung, supaya pesan UxPlay/GStreamer tidak membisu */
+    if (!CreatePipe(&in_r, &in_w, NULL, 0))
+        in_r = in_w = NULL;
     PROCESS_INFORMATION pi = { 0 };
     wchar_t *wcmd = W(cmd);
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                             NULL, NULL, &si, &pi);
+    /* Galat digabung ke keluaran, supaya pesan UxPlay/GStreamer tidak membisu. */
+    BOOL ok = win_lahirkan(wcmd, CREATE_NO_WINDOW | CREATE_SUSPENDED, in_r, out_w, out_w, &pi);
     g_free(wcmd);
     g_free(cmd);
     CloseHandle(out_w);
