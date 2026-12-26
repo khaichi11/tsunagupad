@@ -87,6 +87,33 @@
   color: rgba(235, 235, 245, 0.55);
 }
 
+/* Selebar tombol di atasnya. Tema yang mengecilkannya memotong tulisan tombol dan alamat. */
+.quick-toggle-menu.tsunagupad-menu {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Baris yang dibuka dan isinya: dua kotak bersudut bulat dengan celah. Tema menyambungnya
+ * jadi satu, dan tema dengan baris berbentuk kapsul (WhiteSur) membuat sambungannya patah,
+ * karena itu bentuknya ditetapkan di sini dan harus menang dari !important milik tema. */
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item,
+.quick-toggle-menu.tsunagupad-menu .popup-menu-item:checked {
+  border-radius: 12px !important;
+}
+
+.quick-toggle-menu.tsunagupad-menu .popup-sub-menu {
+  margin: 4px 0;
+  padding: 4px;
+  border: none !important;
+  border-radius: 14px !important;
+  background-color: rgba(118, 118, 128, 0.18) !important;
+}
+
+.quick-toggle-menu.tsunagupad-menu .popup-sub-menu .popup-menu-item {
+  margin: 0;
+  border-radius: 10px !important;
+}
+
 /* Pilihan dengan penjelasannya, di dalam baris yang dibuka */
 .tsunagupad-pilihan {
   padding-top: 6px;
