@@ -203,6 +203,13 @@ function ukuran(n) {
   return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${s[i]}`;
 }
 
+function gambarIkon(kelas) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.innerHTML = IKON[kelas] ?? IKON.lain;
+  return svg;
+}
+
 function gambarBaris(b) {
   if (!b.li) {
     b.li = elemen('li', { role: 'option' }, elemen('b', { textContent: b.nama, title: b.nama }), elemen('span'), elemen('i'));
@@ -212,14 +219,7 @@ function gambarBaris(b) {
   if (b.ikon !== (b.kecil instanceof Element ? 'kecil' : kelas)) {
     b.ikon = b.kecil instanceof Element ? 'kecil' : kelas;
     b.li.querySelector('svg, canvas')?.remove();
-    if (b.ikon === 'kecil') {
-      b.li.prepend(b.kecil);
-    } else {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.innerHTML = IKON[kelas] ?? IKON.lain;
-      b.li.prepend(svg);
-    }
+    b.li.prepend(b.ikon === 'kecil' ? b.kecil : gambarIkon(kelas));
   }
   b.li.children[2].textContent = b.dari ? `${ukuran(b.ukuran)} · ${b.dari}` : ukuran(b.ukuran);
   b.li.className = [b.sibuk && 'sibuk', bahaya(b) ? 'bahaya' : b.hasil?.tanda.length && 'hati'].filter(Boolean).join(' ');
@@ -284,7 +284,7 @@ const TEKS_MAKS = 256 * 1024;
 
 async function tampilkan(b) {
   const { kelas, jenis, arsip } = b.hasil, masih = () => pilihan === b;
-  const tulis = (teks) => bersihkan(elemen('p', { textContent: teks }));
+  const tulis = (teks) => bersihkan(elemen('p', { className: bahaya(b) ? 'bahaya' : '' }, gambarIkon(kelas), teks));
   const gagal = () => { if (masih()) tulis(KATA.putar); };
   try {
     if (!b.ukuran) return tulis(KATA.kosong);

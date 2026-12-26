@@ -189,7 +189,14 @@ void hp_jendela(Hp *hp)
     acak_hex(hp->karcis);
     char *url = g_strdup_printf("http://127.0.0.1:%u/hp.html#%s", hp->app->port, hp->karcis);
     GError *e = NULL;
-    int t = 860, l = hp->h > 0 ? (int) CLAMP((gint64) t * hp->w / hp->h, 320, 1200) : 420;
+    /* Jendelanya sebentuk layar HP, supaya tidak ada garis hitam di samping gambarnya. Bilah judul
+     * dan bilah tombol (web/hp.css), kira-kira 80, tidak ikut perbandingan itu. */
+    int l = 420, t = 860;
+    if (hp->w > 0 && hp->h > 0) {
+        double skala = MIN(780.0 / hp->h, 1200.0 / hp->w);
+        l = MAX(320, (int) (hp->w * skala));
+        t = (int) (hp->h * skala) + 80;
+    }
     hp->jendela = jendela_buka(url, "hp", l, t, NULL, jendela_selesai, hp, &e);
     if (!hp->jendela) {
         tsunagu_event("error", "message", e->message, NULL);

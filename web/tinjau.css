@@ -22,7 +22,8 @@ main { flex: 1; min-height: 0; display: flex; }
 #daftar .bahaya i { background: var(--bahaya); }
 #daftar .hati i { background: var(--hati); }
 
-#pratinjau { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; background: #000; }
+#pratinjau { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; background: #161618; }
+#pratinjau:has(> img, > video) { background: #000; }
 #pratinjau > img, #pratinjau > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pratinjau > img { padding: 12px; }
 #pratinjau > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
@@ -34,6 +35,8 @@ main { flex: 1; min-height: 0; display: flex; }
 #pratinjau > ol li.bahaya { color: var(--bahaya); }
 #pratinjau > ol span { flex: none; color: var(--redup); font-variant-numeric: tabular-nums; }
 #pratinjau > p { max-width: 380px; margin: 0; padding: 0 24px; color: var(--redup); text-align: center; }
+#pratinjau > p svg { display: block; width: 76px; height: 76px; margin: 0 auto 14px; padding: 18px; border-radius: 20px; background: rgba(255, 255, 255, .07); fill: none; stroke: var(--redup); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+#pratinjau > p.bahaya svg { background: rgba(255, 105, 97, .14); stroke: var(--bahaya); }
 
 #bilah { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding: 12px 16px; border-top: 1px solid var(--garis); }
 #info { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; }
