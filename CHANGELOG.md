@@ -1,0 +1,49 @@
+# Changelog
+
+## 0.3.0
+
+One desk for all your screens: the iPad was only the start.
+
+**New**
+
+- Your Android phone in a window on the computer, over the USB cable or Wi-Fi, with mouse,
+  keyboard, and files. USB debugging stays off.
+- Your iPad in the same kind of window: the picture over Screen Mirroring, the mouse and
+  keyboard over Bluetooth.
+- A Jetson without a monitor: its desktop on the iPad over Wi-Fi, or in a window on the
+  laptop over one USB-C cable.
+- The iPad as a real extra monitor, and the sign-in screen on the iPad.
+- Files in both directions, also through LocalSend. Incoming files are held apart and shown
+  in an isolated window before anything is saved.
+- A hotspot from the laptop that keeps its own internet connection.
+- Presentation mode: slides, notes, and drawing from a phone or iPad.
+- Windows 10 and 11: an installer with the panel, the second monitor, the sign-in screen,
+  and everything above.
+- English everywhere, Indonesian on an Indonesian system.
+
+**Better**
+
+- New devices have to be allowed on the computer, and every message is encrypted.
+- Nothing is sent while nothing changes: 0% CPU when no device is connected.
+- The picture returns by itself after sleep, a new network, or a monitor that was plugged in.
+
+**Good to know**
+
+- The Windows installer has no paid signature. If Windows does not know the publisher, choose
+  **More info**, then **Run anyway**.
+- The Jetson and the Android phone were tested with simulated devices so far.
+  [Tell us](https://github.com/khaichi11/tsunagupad/issues) how it goes on yours.
+- [Step by step](https://github.com/khaichi11/tsunagupad/blob/main/docs/SETUP.md) shows what
+  to install where and where every button is.
+
+| Download | For |
+|---|---|
+| `tsunagupad_0.3.0_amd64.deb` | Ubuntu 24.04 or newer on a PC |
+| `tsunagupad_0.3.0_arm64.deb` | Jetson with JetPack 7, and other ARM computers with Ubuntu 24.04 |
+| `Tsunagu-Pad-0.3.0-setup.exe` | Windows 10 (1809 or newer) and Windows 11 |
+| `Tsunagu-Pad-0.3.0-windows-x64.zip` | Windows without installing; no extra monitor or sign-in screen |
+| `tsunagupad.apk`, `tsunagupad-kontrol.apk` | Not needed: the computer hands out the app itself |
+
+## 0.1.0
+
+The Ubuntu screen on an iPad in Safari, with touch and Apple Pencil.

@@ -23,7 +23,10 @@ jobs:
       - uses: actions/checkout@v6
       - name: Tag cocok dengan versinya
         if: github.ref_type == 'tag'
-        run: grep -qx "VERSION *:= *${GITHUB_REF_NAME#v}" Makefile || { echo "::error::Tag $GITHUB_REF_NAME, tetapi versi di Makefile lain"; exit 1; }
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          grep -qx "VERSION *:= *$v" Makefile || { echo "::error::Tag $GITHUB_REF_NAME, tetapi versi di Makefile lain"; exit 1; }
+          grep -qx "## $v" CHANGELOG.md || { echo "::error::CHANGELOG.md belum memuat $v"; exit 1; }
       - name: Bangun APK
         env:
           KUNCI_B64: ${{ secrets.TSUNAGUPAD_KUNCI_B64 }}
@@ -685,6 +688,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
           path: out
@@ -692,6 +696,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Tsunagu-Pad ${GITHUB_REF_NAME#v}" \
-            --notes "Ubuntu: tsunagupad_*_amd64.deb. Jetson dan Raspberry Pi: tsunagupad_*_arm64.deb. Windows: Tsunagu-Pad-*-setup.exe (atau arsip .zip portabel). Android: tsunagupad.apk (sudah ikut di dalam paket laptop)." \
+          v=${GITHUB_REF_NAME#v}
+          awk -v v="$v" '/^## / { ada = $2 == v; next } ada' CHANGELOG.md > catatan.md
+          gh release create "$GITHUB_REF_NAME" --title "Tsunagu-Pad $v" --notes-file catatan.md \
             out/tsunagupad-ubuntu*/*.deb out/tsunagupad-windows/*.exe out/tsunagupad-windows/*.zip out/tsunagupad-android/*.apk
