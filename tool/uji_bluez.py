@@ -304,7 +304,7 @@ async def uji(laptop, ipad):
             break
         await asyncio.sleep(0.02)
     harap('500 gerakan sampai semua', len(ipad.masuk) == 500, len(ipad.masuk))
-    await asyncio.sleep(4)      # BlueZ sebelum 5.85: layanannya dipasang ulang sekali
+    await asyncio.sleep(2)
     await sampai_utuh('masih sampai beberapa detik kemudian', laptop, ipad)
 
     # ---------- pergi dan kembali ----------

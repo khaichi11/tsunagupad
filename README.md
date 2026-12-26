@@ -235,6 +235,10 @@ On Windows the iPad sometimes lists the computer twice; connect both. The comput
 needs a Bluetooth radio that can act as an accessory, as most built in ones can; if
 it cannot, the **Control the iPad** button is not shown.
 
+Ubuntu 24.04 has an older Bluetooth system. If the program is restarted soon after the
+first pairing, the iPad may have to be paired once more; the window says so, and after
+that it keeps working. Newer Ubuntu versions do not need this.
+
 <a id="hp"></a>
 
 ### Show and control an Android phone

@@ -614,7 +614,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     }
     if (l->sesi) {
         /* Perangkat yang sama memulai lagi: kirimannya yang tadi sudah ditinggalkan. */
-        gboolean sama = g_str_equal(l->sesi->ip, ip) && !l->sesi->jalan;
+        gboolean sama = g_strcmp0(l->sesi->ip, ip) == 0 && !l->sesi->jalan;
         if (!sama && (l->sesi->menunggu || l->sesi->jalan || g_get_monotonic_time() - l->sesi->terakhir < BATAS_DIAM)) {
             soup_server_message_set_status(m, SOUP_STATUS_CONFLICT, NULL);
             g_object_unref(p);
@@ -877,7 +877,7 @@ static void permintaan(SoupServer *server, SoupServerMessage *m, const char *pat
     } else if (kirim && g_strcmp0(path, API "cancel") == 0) {
         const char *sid = q ? g_hash_table_lookup(q, "sessionId") : NULL;
         /* Selagi menunggu jawaban, pengirim belum tahu nomor sesinya. */
-        if (l->sesi && g_str_equal(l->sesi->ip, ip) && (l->sesi->menunggu || g_strcmp0(sid, l->sesi->id) == 0))
+        if (l->sesi && g_strcmp0(l->sesi->ip, ip) == 0 && (l->sesi->menunggu || g_strcmp0(sid, l->sesi->id) == 0))
             sesi_tutup(l->sesi);
         soup_server_message_set_status(m, SOUP_STATUS_OK, NULL);
     } else {

@@ -124,11 +124,12 @@ struct _Bthid {
     char *perangkat, *nama;         /* iPad yang sedang tersambung */
     char *tamu, *nama_tamu;         /* sudah menyambung, belum berlangganan laporannya */
     gint64 tamu_sejak;
-    gboolean tamu_dilihat, tamu_terpasang;
+    gboolean tamu_dilihat, tamu_terpasang, tamu_ditahan;
     gboolean tamu_lama;             /* sudah dipasangkan sejak sebelum menyambung */
     guint tamu_timer, ganda_timer;
     gboolean diumumkan_ulang;
     gboolean ganda_nanti;           /* iPad pergi sebelum layanannya sempat dipasang ulang */
+    gboolean ganda_lupa;            /* iPad dikira tidak mengikuti layanan yang dipasang ulang */
     gint64 ditolak_sejak;           /* perangkat yang pergi lagi seketika tanpa memasangkan */
     GDBusMethodInvocation *tanya;   /* pemasangan yang menunggu jawaban pengguna */
     gboolean terpasang, rusak;
@@ -364,8 +365,10 @@ static gboolean ganda_dicek(gpointer data)
 {
     Bthid *b = data;
     b->ganda_timer = 0;
-    if (!b->langganan)          /* iPad tidak mengikuti layanan yang dipasang ulang */
+    if (!b->langganan) {
+        b->ganda_lupa = TRUE;
         b->kabar(BTHID_LUPA, b->nama ? b->nama : "iPad", b->user);
+    }
     return G_SOURCE_REMOVE;
 }
 
@@ -439,7 +442,7 @@ static void tamu_datang(Bthid *b, const char *path)
         tamu_pergi(b);
         b->tamu = g_strdup(path);
         b->tamu_sejak = g_get_monotonic_time();
-        b->tamu_dilihat = b->tamu_terpasang = b->tamu_lama = FALSE;
+        b->tamu_dilihat = b->tamu_terpasang = b->tamu_ditahan = b->tamu_lama = FALSE;
     }
     sifatnya(b, path, tamu_dapat);
 }
@@ -479,6 +482,7 @@ static void terputus(Bthid *b)
         g_source_remove(b->ganda_timer);
         b->ganda_timer = 0;
     }
+    b->ganda_lupa = FALSE;
     lepas(b);
     g_clear_pointer(&b->perangkat, g_free);
     if (b == istirahat)
@@ -631,6 +635,18 @@ static const Unsur *cari_unsur(const char *path)
     return NULL;
 }
 
+/* BlueZ sebelum 5.85 mencatat langganan pada alamat iPad saat itu. Begitu dipasangkan, kernel
+ * masih memberi alamat sementaranya selama 200 ms, dan langganan itu dihapus ketika iPad kembali
+ * dengan alamat lain: tersambung, tetapi mouse dan keyboardnya diam. iPad berlangganan sesudah
+ * selesai membaca, jadi bacaan pertamanya dijawab belakangan. */
+#define TAHAN_JAWABAN 500
+
+static gboolean jawab_ditahan(gpointer inv)
+{
+    g_dbus_method_invocation_return_value(inv, g_object_get_data(G_OBJECT(inv), "jawaban"));
+    return G_SOURCE_REMOVE;
+}
+
 static void unsur_panggil(GDBusConnection *c, const char *pengirim, const char *path, const char *iface,
                           const char *metode, GVariant *p, GDBusMethodInvocation *inv, gpointer data)
 {
@@ -639,9 +655,15 @@ static void unsur_panggil(GDBusConnection *c, const char *pengirim, const char *
     if (g_str_equal(metode, "GetManagedObjects")) {
         g_dbus_method_invocation_return_value(inv, daftar_unsur());
     } else if (g_str_equal(metode, "ReadValue") && u) {
-        GVariant *opsi = g_variant_get_child_value(p, 0);
-        g_dbus_method_invocation_return_value(inv, g_variant_new("(@ay)", nilai_unsur(u, opsi)));
+        GVariant *opsi = g_variant_get_child_value(p, 0), *jawaban = g_variant_new("(@ay)", nilai_unsur(u, opsi));
         g_variant_unref(opsi);
+        if (b->kuno && b->tamu && !b->tamu_lama && !b->tamu_ditahan && g_str_equal(u->flags[0], "encrypt-read")) {
+            b->tamu_ditahan = TRUE;
+            g_object_set_data_full(G_OBJECT(inv), "jawaban", g_variant_ref_sink(jawaban), (GDestroyNotify) g_variant_unref);
+            g_timeout_add(TAHAN_JAWABAN, jawab_ditahan, inv);
+        } else {
+            g_dbus_method_invocation_return_value(inv, jawaban);
+        }
         if (b->tamu_timer)
             tamu_tunggu(b, TUNGGU_BACA);
     } else if (g_str_equal(metode, "AcquireNotify") && u) {
@@ -652,16 +674,17 @@ static void unsur_panggil(GDBusConnection *c, const char *pengirim, const char *
         g_dbus_method_invocation_return_dbus_error(inv, "org.bluez.Error.NotSupported", "NotSupported");
         if (u->laporan && g_variant_lookup(opsi, "device", "&o", &perangkat)) {
             guint bit = 1u << u->laporan;
-            /* Dipasangkan ulang: BlueZ masih menyimpan langganannya yang lama dan mengirim
-             * tiap laporan dua kali. */
             gboolean lagi = b->langganan & bit && g_hash_table_contains(b->pelanggan, perangkat);
-            /* Baru dipasangkan: BlueZ sebelum 5.85 mencatat langganan ini pada alamat sementara
-             * iPad, dan menghapusnya begitu iPad kembali dengan alamat lain. */
-            gboolean sementara = b->kuno && b->tamu && !b->tamu_lama;
             g_hash_table_add(b->pelanggan, g_strdup(perangkat));
             b->langganan |= bit;
             tersambung(b, perangkat);
-            if (lagi || sementara)      /* dua-duanya beres bila layanannya dipasang ulang */
+            if (b->ganda_lupa) {        /* ternyata hanya lambat */
+                b->ganda_lupa = FALSE;
+                sifatnya(b, perangkat, perangkat_dapat);
+            }
+            /* Dipasangkan ulang: BlueZ masih menyimpan langganannya yang lama dan mengirim tiap
+             * laporan dua kali, sampai layanannya dipasang ulang. */
+            if (lagi)
                 ganda_tunggu(b);
         }
         g_variant_unref(opsi);
