@@ -1528,7 +1528,7 @@ static void lanjut_masuk(Client *c)
         send_builder(c, b);
         g_object_unref(b);
         if (c->hp) {
-            soup_websocket_connection_set_max_incoming_payload_size(c->conn, MAX_MESSAGE_HP);
+            server_batas_pesan(c->conn, MAX_MESSAGE_HP);
             hp_jaringan_mulai(app->hp, c, c->nama);
         } else {
             g_ptr_array_add(penerima_berkas, c);
@@ -1733,6 +1733,15 @@ static void on_closed(SoupWebsocketConnection *conn, gpointer user_data)
     client_free(c);
 }
 
+/* Ukuran terbesar satu pesan dari sana. libsoup 3.8 menambahkan batas kedua untuk pesan yang
+ * dipecah-pecah, bawaannya 128 KB: gambar utuh dari HP yang lebih besar memutus sambungannya. */
+void server_batas_pesan(SoupWebsocketConnection *conn, guint64 byte)
+{
+    soup_websocket_connection_set_max_incoming_payload_size(conn, byte);
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(conn), "max-total-message-size"))
+        g_object_set(conn, "max-total-message-size", byte, NULL);
+}
+
 /* ---------- sambungan gambar untuk jalur kabel ---------- */
 
 static void on_kabel_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gpointer user_data)
@@ -1773,7 +1782,7 @@ static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char
     GSocket *sock = soup_server_message_get_socket(msg);
     if (sock)
         g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
-    soup_websocket_connection_set_max_incoming_payload_size(conn, 1024);
+    server_batas_pesan(conn, 1024);
     soup_websocket_connection_set_keepalive_interval(conn, 5);
     g_signal_connect(conn, "message", G_CALLBACK(on_kabel_pesan), c);
     g_signal_connect(conn, "closed", G_CALLBACK(on_kabel_tutup), c);
@@ -1882,7 +1891,7 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
     if (sock)
         g_socket_set_option(sock, IPPROTO_TCP, TCP_NODELAY, 1, NULL);
 
-    soup_websocket_connection_set_max_incoming_payload_size(conn, MAX_MESSAGE);
+    server_batas_pesan(conn, MAX_MESSAGE);
     soup_websocket_connection_set_keepalive_interval(conn, DENYUT_DETIK);
     g_signal_connect(conn, "pong", G_CALLBACK(on_pong), c);
     c->hidup_timer = g_timeout_add_seconds(DENYUT_DETIK, periksa_hidup, c);

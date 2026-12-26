@@ -501,7 +501,7 @@ void ipad_halaman(Ipad *p, SoupWebsocketConnection *conn)
     p->halaman = g_object_ref(conn);
     p->belum = 0;
     jendela_tampil(p->jendela);
-    soup_websocket_connection_set_max_incoming_payload_size(conn, 64);
+    server_batas_pesan(conn, 64);
     g_signal_connect(conn, "message", G_CALLBACK(on_pesan), p);
     g_signal_connect(conn, "closed", G_CALLBACK(on_tutup), p);
     if (p->sepi_timer)

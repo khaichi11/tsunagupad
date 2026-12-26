@@ -467,7 +467,7 @@ void hp_penonton(Hp *hp, SoupWebsocketConnection *conn)
     Penonton *w = g_new0(Penonton, 1);
     w->hp = hp;
     w->conn = g_object_ref(conn);
-    soup_websocket_connection_set_max_incoming_payload_size(conn, 256 * 1024);
+    server_batas_pesan(conn, 256 * 1024);
     g_signal_connect(conn, "message", G_CALLBACK(on_penonton_pesan), w);
     g_signal_connect(conn, "closed", G_CALLBACK(on_penonton_tutup), w);
     g_ptr_array_add(hp->penonton, w);

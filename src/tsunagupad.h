@@ -141,6 +141,7 @@ void server_client_tolak(Client *c, const char *message);
 const char *server_client_jalur(Client *c);     /* lihat tsunagu_jalur */
 gboolean server_kirim_berkas(App *app, const char *path, GError **error);
 gboolean server_alamat_lokal(GSocketAddress *sa);
+void server_batas_pesan(SoupWebsocketConnection *conn, guint64 byte);
 void server_minta_kiriman(const char *id, const char *dari, const char *isi);  /* tanyakan ke pengguna */
 void server_minta_tujuan(const char *id, const char *ke, const char *isi);     /* sama, sebelum mengirim ke perangkat baru */
 

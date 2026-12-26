@@ -641,7 +641,7 @@ void tinjau_halaman(SoupWebsocketConnection *conn)
     sepi_batal();
     halaman = g_object_ref(conn);
     jendela_tampil(jendela);
-    soup_websocket_connection_set_max_incoming_payload_size(conn, 512);
+    server_batas_pesan(conn, 512);
     g_signal_connect(conn, "message", G_CALLBACK(on_pesan), &halaman);
     g_signal_connect(conn, "closed", G_CALLBACK(on_tutup), &halaman);
     kirim_daftar();
