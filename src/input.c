@@ -614,6 +614,12 @@ void input_handle(Input *in, JsonObject *o)
 {
     const char *type = str_member(o, "type");
 
+    /* Selagi layar komputer terkunci tidak ada yang diteruskan. Tablet virtual tetap terpasang, jadi
+     * tanpa ini pena masih sampai ke layar kuncinya. */
+    if ((in->virtmon && !virtmon_siap(in->virtmon)) || (in->portal && !portal_siap(in->portal))) {
+        input_release_all(in);
+        return;
+    }
     if (g_str_equal(type, "pen")) {
         JsonArray *pts = NULL;
         if (json_object_has_member(o, "pts") &&

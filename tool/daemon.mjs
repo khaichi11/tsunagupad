@@ -35,6 +35,7 @@ export const lingkungan = {
   ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), XDG_DATA_HOME: path.join(rumah, 'data'), LOCALAPPDATA: rumah,
   TSUNAGUPAD_BROWSER: cariPeramban(false) ?? 'tanpa-peramban',   // tidak semua uji membuka jendela
   TSUNAGUPAD_BROWSER_ARGS: `--headless=new --remote-debugging-port=${portJendela}${process.env.CI && !windows ? ' --no-sandbox' : ''}`,
+  ...(windows ? {} : { G_DEBUG: 'fatal-criticals' }),   // salah pakai GLib langsung menghentikan programnya
 };
 delete lingkungan.DISPLAY;
 delete lingkungan.WAYLAND_DISPLAY;

@@ -4,12 +4,13 @@
  * sampai, kendali yang mendarat di titik yang benar, dan pulih sendiri sesudah layar
  * dikunci atau resolusinya diubah.
  *
- *   dbus-run-session -- node tool/uji_layar.mjs PROGRAM [--encoder E] [--ukur]
+ *   dbus-run-session -- node tool/uji_layar.mjs PROGRAM [--encoder E] [--colok MONITOR] [--ukur]
  *
+ * --colok: hasil build tool/monitor_colok.c, monitor lain yang dicolok dan dicabut selama uji.
  * --ukur hanya mengukur jeda dan kelancaran untuk tiap kualitas.
  * SPDX-License-Identifier: MIT
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +23,7 @@ const program = path.resolve(process.argv[2]), sisa = process.argv.slice(3);
 const nilai = (nama, bawaan) => (sisa.includes(nama) ? sisa[sisa.indexOf(nama) + 1] : bawaan);
 const encoder = nilai('--encoder', 'auto');
 const ukuran = nilai('--ukuran', '2560x1600');
+const colok = nilai('--colok', '') && path.resolve(nilai('--colok', ''));
 const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
 /* Lewat alamat jaringan, seperti iPad: 127.0.0.1 dianggap kabel dan tidak memakai WebRTC. */
 const alamat = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
@@ -80,26 +82,28 @@ async function ukur(h, lama = 4000) {
 const buka = (alamatnya = alamat) => peramban.halaman(`http://${alamatnya}:${port}/#k=${kode()}`, AWAL);
 const TAMPIL = `ready && overlay.hidden && video.videoWidth > 0 && video.currentTime > 0`;
 const keadaan = (h) => h.nilai(`document.body.innerText.trim().replace(/\\s+/g, ' ').slice(0, 200)`);
-/* Kotak hijau di tengah layar; sekaligus tombol yang menghitung kliknya. */
+/* Kotak hijau di tengah monitor utama; sekaligus tombol yang menghitung kliknya. */
 const PASANG_KOTAK = `const {St} = imports.gi; global.kotak?.destroy(); global.diklik = 0;
-  const w = global.stage.width, h = global.stage.height;
-  const b = global.kotak = new St.Button({style: 'background-color: #20c060', x: Math.round(w * .4), y: Math.round(h * .4), width: Math.round(w * .2), height: Math.round(h * .2)});
+  const {x, y, width: w, height: h} = Main.layoutManager.primaryMonitor;
+  const b = global.kotak = new St.Button({style: 'background-color: #20c060', x: x + Math.round(w * .4), y: y + Math.round(h * .4), width: Math.round(w * .2), height: Math.round(h * .2)});
   Main.layoutManager.addTopChrome(b); b.connect('clicked', () => { global.diklik++; }); return true;`;
 /* Warna gambar yang diterima di titik itu (0..1). */
 const WARNA = (x, y) => `(() => { const v = window.kabel?.kanvas ?? (kabel ? kabel.kanvas : video), w = kabel?.lebar || video.videoWidth, t = kabel?.tinggi || video.videoHeight;
   const c = new OffscreenCanvas(1, 1), g = c.getContext('2d'); g.drawImage(v, ${x} * w, ${y} * t, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`;
 const hijau = (c) => c && c[1] > 140 && c[0] < 110 && c[2] < 150;
-/* Tiap perubahan harus sampai, bukan hanya gambar pertamanya. */
-async function berubah(h, nama) {
+/* Tiap perubahan harus sampai, bukan hanya gambar pertamanya. Dengan animasi, warnanya baru
+ * berganti di frame terakhir, tepat sesudah frame sebelumnya, dan tidak ada lagi yang menyusul. */
+async function berubah(h, nama, animasi = 0) {
   const lama = [];
-  for (let i = 0; i < 8; i++) {
-    const mulai = Date.now();
-    gnome.js(`global.kotak.style = 'background-color: ${i % 2 ? '#20c060' : '#2040e0'}'; return 1;`);
+  for (let i = 0; i < (animasi ? 16 : 8); i++) {
+    const mulai = Date.now() + animasi, jadi = `global.kotak.style = 'background-color: ${i % 2 ? '#20c060' : '#2040e0'}'`;
+    gnome.js(animasi ? `const {Clutter} = imports.gi, k = global.kotak, l = global.garis = new Clutter.Timeline({actor: k, duration: ${animasi}}); let n = 0;
+      l.connect('new-frame', () => { k.style = 'background-color: #' + (n++ % 2 ? 'd02020' : 'c03010'); }); l.connect('completed', () => { ${jadi}; }); l.start(); return 1;` : `${jadi}; return 1;`);
     const ok = await h.sampai(`(([r, g, b]) => ${i % 2 ? 'g > 140 && b < 150' : 'b > 150 && g < 120'})(${WARNA(.5, .5)})`, 3000);
-    lama.push(ok ? Date.now() - mulai : -1);
+    lama.push(ok ? Date.now() - mulai : 9999);
     await tunggu(120);
   }
-  harap(nama, lama.every((x) => x >= 0 && x < 1000) && persen(lama, .5) < 300, lama);
+  harap(nama, Math.max(...lama) < 1000 && persen(lama, .5) < 300, lama);
 }
 /* Titik di gambar (0..1) menjadi titik di halaman, seperti jari yang menyentuhnya. */
 const DI_HALAMAN = (x, y) => `(() => { const k = (kabel ? kabel.kanvas : video).getBoundingClientRect(), vw = kabel?.lebar || video.videoWidth, vh = kabel?.tinggi || video.videoHeight;
@@ -122,9 +126,17 @@ async function mendarat(h, nama, titik, area) {
   }
   harap(nama, hasil.every(([x, y, gx, gy]) => Math.abs(x - gx) < .01 && Math.abs(y - gy) < .01), hasil);
 }
-const UTAMA = `const m = Main.layoutManager.monitors[0]; return {x: m.x, y: m.y, width: m.width, height: m.height};`;
-const KEDUA = UTAMA.replace('[0]', '.find((m) => m !== Main.layoutManager.primaryMonitor)');
+const UTAMA = `const m = Main.layoutManager.primaryMonitor; return {x: m.x, y: m.y, width: m.width, height: m.height};`;
+const KEDUA = UTAMA.replace('primaryMonitor', 'monitors.find((m) => m !== Main.layoutManager.primaryMonitor)');
 const TITIK = [[.1, .2], [.5, .5], [.9, .85]];
+/* Dua monitor ditata seperti lewat Pengaturan GNOME: yang bukan utama di kiri atau di kanan. */
+const TATA = (diKiri) => `const {Gio, GLib} = imports.gi; const D = 'org.gnome.Mutter.DisplayConfig', J = '/org/gnome/Mutter/DisplayConfig';
+  Gio.DBus.session.call(D, J, D, 'GetCurrentState', null, null, 0, -1, null, (b, r) => { const st = b.call_finish(r).recursiveUnpack();
+    const satu = (utama) => { const l = st[2].find((q) => q[4] === utama), n = l[5][0][0], m = st[1].find((q) => q[0][0] === n)[1].find((q) => q[6]['is-current']);
+      return {skala: l[2], lebar: Math.round(m[1] / l[2]), isi: [[n, m[0], {}]]}; };
+    const u = satu(true), k = satu(false);
+    b.call(D, J, D, 'ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [st[0], 1, [
+      [${diKiri} ? k.lebar : 0, 0, u.skala, 0, true, u.isi], [${diKiri} ? 0 : u.lebar, 0, k.skala, 0, false, k.isi]], {}]), null, 0, -1, null, null); }); return true;`;
 /* Skala monitor diubah seperti lewat Pengaturan GNOME. */
 const SKALA = (s) => `const {Gio, GLib} = imports.gi; const D = 'org.gnome.Mutter.DisplayConfig', J = '/org/gnome/Mutter/DisplayConfig';
   Gio.DBus.session.call(D, J, D, 'GetCurrentState', null, null, 0, -1, null, (b, r) => { const st = b.call_finish(r).recursiveUnpack();
@@ -181,6 +193,11 @@ async function dikunci(h) {
   gnome.js(`Main.sessionMode.pushMode('unlock-dialog'); global.backend.get_remote_access_controller().inhibit_remote_access(); return 1;`);
   harap('dikunci: iPad diberi tahu', await d.sampai((k) => d.kejadian.indexOf(k) >= awal && k.event === 'portal' && k.state === 'locked', 8000)
     && await h.sampai(`document.body.innerText.includes('terkunci')`, 3000), await keadaan(h));
+  /* Yang disentuh atau diketik di iPad selagi terkunci tidak ke mana-mana, juga tidak mematikan programnya. */
+  await h.nilai(`for (const p of [{ type: 'mouse', e: 'click', x: .5, y: .5 }, { type: 'scroll', x: .5, y: .5, dy: 2 }, { type: 'key', e: 'down', code: 'KeyA' },
+    { type: 'key', e: 'up', code: 'KeyA' }, { type: 'text', s: 'a' }, { type: 'pen', e: 'hover', pts: [[.4, .4, .5]] }]) send(p); true`);
+  await tunggu(300);
+  harap('  disentuh selagi terkunci: programnya tetap jalan', d.p.exitCode === null && d.p.signalCode === null, [d.p.exitCode, d.p.signalCode]);
 }
 async function kunciDibuka(h) {
   await h.nilai('window.lama = video.srcObject; true');
@@ -192,7 +209,7 @@ async function kunciDibuka(h) {
 const pecahan = (w) => `global.skalaUji % 1 > .2 && Math.abs(global.stage.width - ${w} / global.skalaUji) < 4`;
 const cpu = () => ['cpu', 'cpu-sw', 'vic-x264'].includes(d.kejadian.find((k) => k.event === 'ready')?.encoder);
 
-let d = null;
+let d = null, lain = null;
 const peramban = await bukaPeramban();
 /* Nyala, lalu halaman iPad dibuka sampai gambarnya tampil. */
 async function mulai(nama, argumen, { siapMs = 20000, di } = {}) {
@@ -289,10 +306,72 @@ try {
     await mendarat(h, 'sentuhan tetap tepat', TITIK, UTAMA);
     await h.tutup();
 
-    /* ---------- kabel USB-C ---------- */
-    lingkungan.TSUNAGUPAD_UJI_KABEL = '127.0.0.1';
+    /* ---------- monitor lain dicolok, digeser, dan dicabut ---------- */
+    if (colok) {
+      const dua = 'Main.layoutManager.monitors.length === 2', satu = 'Main.layoutManager.monitors.length === 1';
+      const pasang = async () => {
+        lain = spawn(colok, ['1024', '768'], { env: lingkungan, stdio: 'inherit' });
+        return gnome.sampai(dua, 8000);
+      };
+      /* Dicolok di sebelah kiri: monitor yang dibagikan bergeser, dan GNOME menghentikan rekamannya. */
+      h = await mulai('sebelum monitor lain dicolok', ['--quality', 'hemat', '--monitor', daftar[0].device]);
+      harap('monitor lain dicolok', await pasang());
+      await tunggu(500);
+      gnome.js(TATA(true));
+      harap('di sebelah kiri', await gnome.sampai('Main.layoutManager.primaryMonitor.x === 1024', 5000), gnome.js(UTAMA));
+      await tunggu(1500);
+      gnome.js(PASANG_KOTAK);
+      await berubah(h, 'monitor yang bergeser tetap tampil');
+      await berubah(h, 'frame terakhir sebuah animasi tidak tertinggal', 200);
+      await mendarat(h, 'dan tetap bisa dikendalikan sesudah bergeser', [[.3, .3], [.9, .85]], UTAMA);
+      for (const kiri of [false, true, false, true]) {
+        gnome.js(TATA(kiri));
+        await tunggu(400);
+      }
+      await tunggu(1500);
+      gnome.js(PASANG_KOTAK);
+      await berubah(h, 'digeser empat kali berturut-turut: tetap tampil');
+      await h.tutup();
+      harap('programnya tidak perlu diulang', d.p.exitCode === null && await d.berhenti() === 0);
+      /* Yang dibagikan dicabut, lalu dipasang lagi: panel menyalakan ulang karena kode 3. */
+      const nama = JSON.parse(spawnSync(program, ['monitors'], { env: gnome.env, encoding: 'utf8' }).stdout).monitors.find((m) => !m.primary)?.device;
+      const kodenya = async (aksi) => {
+        d = berbagi('--quality', 'hemat', '--monitor', nama);
+        await d.sampai((k) => k.event === 'ready', 20000);
+        const usai = new Promise((ok) => { d.p.once('exit', ok); });
+        await aksi();
+        return Promise.race([usai, tunggu(8000).then(() => 'masih jalan')]);
+      };
+      const dicabut = await kodenya(() => lain.kill('SIGTERM'));
+      await gnome.sampai(satu);
+      harap('monitor yang dibagikan dicabut: keluar dengan kode 3', dicabut === 3, [nama, dicabut, d.kejadian.slice(-2)]);
+      const kembali = await kodenya(pasang);
+      harap('dipasang lagi: kembali ke monitor itu', kembali === 3, [nama, kembali, d.kejadian.slice(-2)]);
+      lain.kill('SIGTERM');
+      await gnome.sampai(satu);
+      gnome.js(PASANG_KOTAK);
+    }
+
+    /* Dinyalakan dari terminal (`tsunagupad on`): tidak ada panel yang menyalakannya lagi, jadi
+     * programnya mengulang dirinya sendiri dengan kode akses yang sama. */
+    await d.berhenti();
+    lingkungan.TSUNAGUPAD_DETACHED = '1';
+    d = berbagi('--quality', 'hemat', '--reset-token');
+    delete lingkungan.TSUNAGUPAD_DETACHED;
+    const siap = () => d.kejadian.filter((k) => k.event === 'ready');
+    await d.sampai((k) => k.event === 'ready', 20000);
+    const semula = kode();
     gnome.js(SKALA(1.3333));
     await gnome.sampai(pecahan(W));
+    for (let i = 0; i < 100 && siap().length < 2; i++) await tunggu(200);
+    harap('dari terminal: menyala lagi sendiri', siap().length === 2 && siap()[0].urls === siap()[1].urls && kode() === semula && d.p.exitCode === null, [siap().length, d.p.exitCode]);
+    h = await buka();
+    harap('dan gambarnya tampil', await h.sampai(TAMPIL, 15000), await keadaan(h));
+    await h.tutup();
+    harap('lalu berhenti rapi', await d.berhenti() === 0);
+
+    /* ---------- kabel USB-C ---------- */
+    lingkungan.TSUNAGUPAD_UJI_KABEL = '127.0.0.1';
     await tunggu(800);
     gnome.js(PASANG_KOTAK);
     h = await mulai('kabel', ['--quality', 'tajam'], { di: '127.0.0.1' });
@@ -316,6 +395,26 @@ try {
     harap('dikirim utuh', await h.nilai('video.videoWidth') === 2360, await h.nilai('[video.videoWidth, video.videoHeight]'));
     harap('GNOME menaruhnya di sisi yang dipilih', await gnome.sampai(diKiri, 8000), susunan());
     await mendarat(h, 'sentuhan di layar tambahan', TITIK, KEDUA);
+    await h.nilai(`send({ type: 'gambar', aksi: 'mulai', x: .25, y: .5 }); true`);
+    const coretan = await d.sampai((k) => k.event === 'gambar' && k.aksi === 'mulai', 3000), di = gnome.js(KEDUA);
+    harap('coretan jatuh di layar tambahan', coretan && Math.abs(coretan.x - di.x - di.width / 4) < 2 && Math.abs(coretan.y - di.y - di.height / 2) < 2, [coretan, di]);
+    /* Digeser pengguna: dicatat. Ditata ulang GNOME karena monitor lain dicolok: tidak. */
+    const catatan = () => fs.readFileSync(letak, 'utf8').trim(), lebarUtama = gnome.js(UTAMA).width;
+    gnome.js(TATA(false));
+    await gnome.sampai('Main.layoutManager.primaryMonitor.x === 0', 5000);
+    for (let i = 0; i < 20 && catatan() !== `${lebarUtama} 0`; i++) await tunggu(100);
+    harap('letak yang dipilih pengguna dicatat', catatan() === `${lebarUtama} 0`, catatan());
+    gnome.js(TATA(true));
+    await gnome.sampai(diKiri, 5000);
+    for (let i = 0; i < 20 && catatan() !== '-2360 0'; i++) await tunggu(100);
+    if (colok) {
+      lain = spawn(colok, ['1024', '768'], { env: lingkungan, stdio: 'inherit' });
+      await gnome.sampai('Main.layoutManager.monitors.length === 3', 8000);
+      await tunggu(800);
+      harap('monitor lain dicolok: pilihannya tidak tertimpa', catatan() === '-2360 0', [catatan(), gnome.js('return Main.layoutManager.monitors.map((m) => [m.x, m.width]);')]);
+      lain.kill('SIGTERM');
+      await gnome.sampai(diKiri, 8000);
+    }
     gnome.js('Main.overview.show(); return 1;');
     await tunggu(700);
     await ketik(h, 'ketikan sampai dari layar tambahan');
@@ -340,6 +439,7 @@ try {
   harap(`terhenti: ${e.stack}`, false);
   console.log(d?.kejadian.slice(-5));
 } finally {
+  lain?.kill('SIGTERM');
   await d?.berhenti();
   await peramban.tutup();
   await gnome.tutup();

@@ -30,7 +30,12 @@ struct _Virtmon {
     int width, height;
     double want;            /* skala pilihan pengguna; 0 = ikut monitor utama */
     gint64 sebelum;         /* nomor "Meta-" terbesar sebelum monitor ini dibuat; -1 = tidak ada */
+    char *konektor;         /* namanya, diketahui sesudah ditempatkan */
     guint watch;            /* langganan sinyal MonitorsChanged */
+    /* Terakhir dilihat, lihat lihat_letak: monitor apa saja yang terpasang, letaknya terhadap
+     * monitor utama, dan tempatnya di desktop. */
+    char *susunan;
+    int dx, dy, x, y, w, h;
 };
 
 static gboolean is_wayland(void)
@@ -58,23 +63,27 @@ gboolean virtmon_available(void)
 
 typedef struct {
     GMainLoop *loop;
-    guint32 node;
-    gboolean got;
+    const char *pemicu;     /* jalur aliran pemicu, atau NULL */
+    guint32 node, node_pemicu;
+    guint batas;
 } NodeWait;
 
+/* Tiap aliran punya sambungan PipeWire sendiri, jadi urutan kabarnya tidak tentu. */
 static void on_stream_added(GDBusConnection *bus, const char *sender, const char *path,
                             const char *iface, const char *signal, GVariant *params,
                             gpointer data)
 {
     NodeWait *w = data;
-    g_variant_get(params, "(u)", &w->node);
-    w->got = TRUE;
-    g_main_loop_quit(w->loop);
+    g_variant_get(params, "(u)", g_strcmp0(path, w->pemicu) ? &w->node : &w->node_pemicu);
+    if (w->node && (w->node_pemicu || !w->pemicu))
+        g_main_loop_quit(w->loop);
 }
 
 static gboolean node_timeout(gpointer data)
 {
-    g_main_loop_quit(((NodeWait *) data)->loop);
+    NodeWait *w = data;
+    w->batas = 0;
+    g_main_loop_quit(w->loop);
     return G_SOURCE_REMOVE;
 }
 
@@ -101,8 +110,9 @@ static char *mutter_path(GDBusConnection *bus, const char *name, const char *pat
 
 /* Satu sesi untuk gambar dan masukan sekaligus. Tanpa konektor Mutter membuat
  * monitor virtual baru; dengan konektor monitor yang sudah ada yang direkam.
+ * pemicu: titik x, y untuk aliran kecil yang dipakai pwcap_picu, atau NULL.
  * Bila gagal, yang sudah terisi tetap harus ditutup pemanggil. */
-gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, MutterSesi *s, GError **error)
+gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, const int *pemicu, MutterSesi *s, GError **error)
 {
     s->rd = mutter_path(bus, MUTTER_RD, MUTTER_RD_PATH, MUTTER_RD, "CreateSession", NULL, error);
     if (!s->rd)
@@ -124,6 +134,8 @@ gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, 
     if (!sc)
         return FALSE;
 
+    g_autofree char *petak = pemicu ? mutter_path(bus, MUTTER_SC, sc, MUTTER_SC ".Session", "RecordArea",
+        g_variant_new("(iiii@a{sv})", pemicu[0], pemicu[1], 16, 16, g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0)), NULL) : NULL;
     g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&b, "{sv}", "cursor-mode", g_variant_new_uint32(kursor));
     s->stream = mutter_path(bus, MUTTER_SC, sc, MUTTER_SC ".Session", konektor ? "RecordMonitor" : "RecordVirtual",
@@ -132,25 +144,28 @@ gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, 
     if (!s->stream)
         return FALSE;
 
-    NodeWait wait = { g_main_loop_new(NULL, FALSE), 0, FALSE };
-    guint sub = g_dbus_connection_signal_subscribe(bus, MUTTER_SC, MUTTER_SC ".Stream",
-                                                   "PipeWireStreamAdded", s->stream, NULL,
-                                                   G_DBUS_SIGNAL_FLAGS_NONE, on_stream_added,
-                                                   &wait, NULL);
+    NodeWait wait = { g_main_loop_new(NULL, FALSE), petak, 0, 0, 0 };
+    const char *jalur[] = { s->stream, petak };
+    guint sub[G_N_ELEMENTS(jalur)] = { 0 };
+    for (guint i = 0; i < G_N_ELEMENTS(jalur) && jalur[i]; i++)
+        sub[i] = g_dbus_connection_signal_subscribe(bus, MUTTER_SC, MUTTER_SC ".Stream", "PipeWireStreamAdded", jalur[i],
+                                                    NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_stream_added, &wait, NULL);
     reply = mutter_call(bus, MUTTER_RD, s->rd, MUTTER_RD ".Session", "Start", NULL, NULL, error);
     if (reply) {
         g_variant_unref(reply);
-        guint timer = g_timeout_add_seconds(5, node_timeout, &wait);
+        wait.batas = g_timeout_add_seconds(5, node_timeout, &wait);
         g_main_loop_run(wait.loop);
-        if (wait.got)
-            g_source_remove(timer);
-        else
+        if (wait.batas)
+            g_source_remove(wait.batas);
+        if (!wait.node)
             g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "GNOME tidak memberi aliran gambar");
     }
-    g_dbus_connection_signal_unsubscribe(bus, sub);
+    for (guint i = 0; i < G_N_ELEMENTS(sub) && sub[i]; i++)
+        g_dbus_connection_signal_unsubscribe(bus, sub[i]);
     g_main_loop_unref(wait.loop);
     s->node = wait.node;
-    return wait.got;
+    s->pemicu = wait.node_pemicu;
+    return wait.node != 0;
 }
 
 void mutter_tutup(GDBusConnection *bus, MutterSesi *s)
@@ -162,7 +177,7 @@ void mutter_tutup(GDBusConnection *bus, MutterSesi *s)
     }
     g_clear_pointer(&s->stream, g_free);
     g_clear_pointer(&s->rd, g_free);
-    s->node = 0;
+    s->node = s->pemicu = 0;
 }
 
 void mutter_masukan(GDBusConnection *bus, const MutterSesi *s, const char *method, GVariant *args)
@@ -286,7 +301,7 @@ static gint64 nomor_meta(const char *konektor)
 
 static gboolean milik_ini(const Virtmon *v, const char *konektor)
 {
-    return nomor_meta(konektor) > v->sebelum;
+    return v->konektor ? g_strcmp0(konektor, v->konektor) == 0 : nomor_meta(konektor) > v->sebelum;
 }
 
 static gboolean virt_buka(Virtmon *v, GError **error)
@@ -296,7 +311,7 @@ static gboolean virt_buka(Virtmon *v, GError **error)
     for (guint i = 0; i < ada->len; i++)
         v->sebelum = MAX(v->sebelum, nomor_meta(((const Layar *) ada->pdata[i])->konektor));
     g_ptr_array_unref(ada);
-    if (!mutter_rekam(v->bus, NULL, v->kursor, &v->sesi, error)) {
+    if (!mutter_rekam(v->bus, NULL, v->kursor, NULL, &v->sesi, error)) {
         mutter_tutup(v->bus, &v->sesi);
         return FALSE;
     }
@@ -305,6 +320,7 @@ static gboolean virt_buka(Virtmon *v, GError **error)
     if (v->watch)
         g_dbus_connection_signal_unsubscribe(v->bus, v->watch);
     v->watch = 0;
+    g_clear_pointer(&v->konektor, g_free);
     return TRUE;
 }
 
@@ -340,7 +356,7 @@ Virtmon *virtmon_open(App *app, int width, int height, gboolean hide_cursor, dou
     return v;
 }
 
-gboolean virtmon_siap(Virtmon *v) { return v->sesi.rd != NULL; }
+gboolean virtmon_siap(Virtmon *v) { return v->sesi.node != 0; }
 
 guint32 virtmon_node(Virtmon *v) { return v->sesi.node; }
 
@@ -486,74 +502,57 @@ static void free_mode(gpointer data)
     g_free(info);
 }
 
-/* Mencatat letak monitor virtual sekarang, supaya sesi berikutnya memakainya.
- * Dipanggil setiap kali susunan layar berubah, termasuk saat pengguna
- * menggesernya sendiri lewat Pengaturan. */
-static void record_layout(Virtmon *v)
+static int banding_nama(gconstpointer a, gconstpointer b)
 {
-    GVariant *state = g_dbus_connection_call_sync(
-        v->bus, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-        "org.gnome.Mutter.DisplayConfig", "GetCurrentState", NULL,
-        G_VARIANT_TYPE(STATE_TYPE), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
-    if (!state)
-        return;
+    return g_strcmp0(*(char *const *) a, *(char *const *) b);
+}
 
-    guint32 serial = 0;
-    GVariant *monitors = NULL, *logical = NULL, *props = NULL;
-    g_variant_get(state, "(u@a((ssss)a(siiddada{sv})a{sv})@a(iiduba(ssss)a{sv})@a{sv})",
-                  &serial, &monitors, &logical, &props);
-
-    gint32 px = 0, py = 0, vx = 0, vy = 0;
-    gboolean have_main = FALSE, have_virt = FALSE;
-    GVariantIter iter;
-    gint32 lx = 0, ly = 0;
-    gdouble scale = 1.0;
-    guint32 transform = 0;
-    gboolean primary = FALSE;
-    GVariant *members = NULL, *lprops = NULL;
-    g_variant_iter_init(&iter, logical);
-    while (g_variant_iter_next(&iter, "(iidub@a(ssss)@a{sv})", &lx, &ly, &scale, &transform,
-                               &primary, &members, &lprops)) {
-        GVariantIter mit;
-        GVariant *member = NULL;
-        g_variant_iter_init(&mit, members);
-        while (g_variant_iter_next(&mit, "@(ssss)", &member)) {
-            char *connector = NULL;
-            g_variant_get_child(member, 0, "s", &connector);
-            if (milik_ini(v, connector)) {
-                vx = lx;
-                vy = ly;
-                have_virt = TRUE;
-            }
-            g_free(connector);
-            g_variant_unref(member);
-        }
-        if (primary) {
-            px = lx;
-            py = ly;
-            have_main = TRUE;
-        }
-        g_clear_pointer(&members, g_variant_unref);
-        g_clear_pointer(&lprops, g_variant_unref);
+/* Letak monitor virtual sekarang. Yang digeser pengguna lewat Pengaturan dicatat, supaya sesi
+ * berikutnya memakainya. Saat monitor lain dicolok atau dicabut GNOME menyusun semuanya dari
+ * awal; letak dari susunan itu bukan pilihan pengguna, jadi hanya dilihat. */
+static void lihat_letak(Virtmon *v, gboolean catat)
+{
+    GPtrArray *daftar = layar_daftar(), *nama = g_ptr_array_new();
+    const Layar *utama = layar_cari(daftar, NULL), *ini = v->konektor ? layar_cari(daftar, v->konektor) : NULL;
+    for (guint i = 0; i < daftar->len; i++)
+        g_ptr_array_add(nama, ((const Layar *) daftar->pdata[i])->konektor);
+    g_ptr_array_sort(nama, banding_nama);
+    g_ptr_array_add(nama, NULL);
+    char *susunan = g_strjoinv(" ", (char **) nama->pdata);
+    if (ini) {
+        const int dx = ini->x - utama->x, dy = ini->y - utama->y;
+        if (catat && ini != utama && g_strcmp0(susunan, v->susunan) == 0 && (dx != v->dx || dy != v->dy))
+            layout_save(dx, dy);
+        v->dx = dx;
+        v->dy = dy;
+        v->x = ini->x;
+        v->y = ini->y;
+        v->w = ini->w;
+        v->h = ini->h;
     }
-
-    /* Letak yang sama berarti dicerminkan, atau monitor ini satu-satunya: tidak ada yang dicatat. */
-    if (have_main && have_virt && (vx != px || vy != py)) {
-        int dx = 0, dy = 0;
-        if (!layout_load(&dx, &dy) || dx != vx - px || dy != vy - py)
-            layout_save(vx - px, vy - py);
-    }
-    g_variant_unref(monitors);
-    g_variant_unref(logical);
-    g_variant_unref(props);
-    g_variant_unref(state);
+    g_free(v->susunan);
+    v->susunan = susunan;
+    g_ptr_array_unref(nama);
+    g_ptr_array_unref(daftar);
 }
 
 static void on_monitors_changed(GDBusConnection *bus, const char *sender, const char *path,
                                 const char *iface, const char *signal, GVariant *params,
                                 gpointer data)
 {
-    record_layout(data);
+    lihat_letak(data, TRUE);
+}
+
+/* Tempatnya di desktop; FALSE selama belum terpasang. */
+gboolean virtmon_geometry(Virtmon *v, int *x, int *y, int *w, int *h)
+{
+    if (!v->konektor || !v->w)
+        return FALSE;
+    *x = v->x;
+    *y = v->y;
+    *w = v->w;
+    *h = v->h;
+    return TRUE;
 }
 
 /* Ukuran monitor di tata letak desktop. */
@@ -730,6 +729,10 @@ static int tempatkan(Virtmon *v, int coba, GVariant *state, GError **error)
             else
                 g_clear_error(error);   /* tetap terpasang, hanya skalanya belum sesuai keinginan */
         }
+        if (hasil == 0) {
+            g_free(v->konektor);
+            v->konektor = g_steal_pointer(&virt);
+        }
     }
     g_array_unref(semua);
     g_hash_table_destroy(modes);
@@ -761,6 +764,7 @@ gboolean virtmon_place(Virtmon *v, GError **error)
         if (hasil == -1)
             return FALSE;
         if (hasil == 0) {
+            lihat_letak(v, FALSE);
             if (!v->watch)
                 v->watch = g_dbus_connection_signal_subscribe(
                     v->bus, "org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
@@ -787,5 +791,7 @@ void virtmon_close(Virtmon *v)
         g_dbus_connection_signal_unsubscribe(v->bus, v->watch);
     mutter_tutup(v->bus, &v->sesi);
     g_clear_object(&v->bus);
+    g_free(v->konektor);
+    g_free(v->susunan);
     g_free(v);
 }

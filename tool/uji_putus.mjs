@@ -2,11 +2,13 @@
 /* Uji sambungan yang hilang tanpa kabar: Wi-Fi mati, laptop tidur, HP dibawa pergi.
  * Kedua sisi harus sadar sendiri, lalu halamannya tersambung lagi tanpa disentuh.
  *
- *   node tool/uji_putus.mjs PROGRAM
+ *   node tool/uji_putus.mjs PROGRAM [libgstrapuh.so]
  *
- * Di Linux jalankan di dalam dbus-run-session.
+ * Di Linux jalankan di dalam dbus-run-session. Dengan berkas kedua (tool/encoder_rapuh.c)
+ * encoder yang rusak sesudah programnya jalan ikut diuji.
  * SPDX-License-Identifier: MIT
  */
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +16,7 @@ import { bersihkan, izinkan, jalankan, kode, perantara, port, rumah } from './da
 import { hex, hpJaringan, kirimSebagian, rahasia, sidik } from './hp_tiruan.mjs';
 import { bukaPeramban, harap, lulus, pilihBerkas, setujuiKirim, tunggu } from './peramban.mjs';
 
-const program = process.argv[2];
+const [program, rapuh] = process.argv.slice(2);
 const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
@@ -138,6 +140,25 @@ try {
 
   await kembali('mode presentasi', 'presentasi.html', 'siap && $("titik").classList.contains("ok")', mencoret, coretanIkut);
   harap('share berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
+
+  if (rapuh) {
+    /* Encoder milik GPU sungguhan disisihkan: yang tiruan memakai namanya. */
+    const asal = execFileSync('pkg-config', ['--variable=pluginsdir', 'gstreamer-1.0'], { encoding: 'utf8' }).trim();
+    const plugin = path.join(rumah, 'plugin'), tanda = path.join(rumah, 'encoder-rusak');
+    fs.mkdirSync(plugin);
+    for (const n of fs.readdirSync(asal)) if (n.endsWith('.so') && n !== 'libgstnvcodec.so') fs.symlinkSync(path.join(asal, n), path.join(plugin, n));
+    fs.symlinkSync(path.resolve(rapuh), path.join(plugin, 'libgstrapuh.so'));
+    d = jalankan(program, ['share', '--test-source', '--encoder', 'nvidia', '--no-input', '--no-localsend', '--no-cable'],
+      { GST_PLUGIN_SYSTEM_PATH_1_0: plugin, GST_REGISTRY: path.join(rumah, 'registry.bin'), RAPUH: tanda });
+    const siap = await d.sampai((k) => k.event === 'ready' || k.event === 'error', 30000);
+    harap('encoder tiruan terpakai', siap?.encoder === 'nvidia', siap);
+    fs.writeFileSync(tanda, '');
+    const h = await peramban.halaman(`http://127.0.0.1:${port}/#k=${kode()}`, AWAL);
+    harap('encoder yang tidak bisa dibuka lagi diganti sendiri',
+      await h.sampai('pc && pc.connectionState === "connected" && video.videoWidth > 0 && overlay.hidden', 20000),
+      [await h.nilai('document.body.innerText.slice(0, 120)'), d.kejadian.slice(-3)]);
+    await h.tutup();
+  }
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {

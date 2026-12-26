@@ -757,6 +757,7 @@ static int cmd_share(int argc, char **argv)
 #else
     if (!g_strv_contains((const char *const[]) { "auto", "x11", "gnome", "portal", NULL }, app.backend))
         return fail("Backend tidak dikenal (pilih auto, x11, gnome, atau portal)");
+    XSetErrorHandler(x11_galat);
     gboolean use_portal = g_str_equal(app.backend, "portal") || g_str_equal(app.backend, "gnome") ||
         (g_str_equal(app.backend, "auto") && !app.test_source && !region &&
          g_strcmp0(g_getenv("XDG_SESSION_TYPE"), "wayland") == 0);
@@ -843,7 +844,6 @@ static int cmd_share(int argc, char **argv)
         Display *dpy = XOpenDisplay(NULL);
         if (!dpy)
             return fail("Tidak bisa membuka display X11. Tsunagu-Pad saat ini butuh sesi \"Ubuntu on Xorg\".");
-        XSetErrorHandler(x11_galat);
         app.rw = DisplayWidth(dpy, DefaultScreen(dpy));
         app.rh = DisplayHeight(dpy, DefaultScreen(dpy));
         screen_watch.dpy = dpy;

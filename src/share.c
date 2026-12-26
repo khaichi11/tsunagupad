@@ -38,8 +38,10 @@ typedef struct {
     App *app;
     guint id;
     GstElement *webrtc;
+    gint64 mulai;
     gint gambar;            /* 1 sesudah layar memberi gambar pertama */
     gint kosong;            /* 1 sesudah layar memberi frame tanpa memori */
+    gint jadwal, tiba, diminta, balasan;        /* lihat minta_terbaru */
 } Session;
 
 static Session *current;
@@ -389,16 +391,28 @@ static void on_ice_state(GObject *webrtc, GParamSpec *pspec, gpointer data)
     post(data, "ice-state", NULL, state);
 }
 
-/* Jalur tercepat menyerahkan gambar layar antar-elemen di dalam GPU. Bila putus
- * karena galat, percobaan berikutnya memakai jalur yang lebih sederhana: tanpa
- * DMA-BUF, lalu tanpa VA sama sekali. Mengulang jalur yang sama hanya mengulang
- * galatnya. */
+#define GAGAL_AWAL (10 * G_USEC_PER_SEC)
+#ifdef G_OS_WIN32
+#define JEDA_AWAL 1000      /* ms; layar yang sedang dikunci atau menanyakan izin perlu waktu */
+#else
+#define JEDA_AWAL 500       /* ms, lebih lama dari jeda tata_dicek di portal.c */
+#endif
+
+#ifndef G_OS_WIN32
+/* Jalur tercepat menyerahkan gambar layar antar-elemen di dalam GPU. Bila gagal di awal
+ * aliran, percobaan berikutnya memakai jalur yang lebih sederhana: tanpa DMA-BUF, lalu
+ * tanpa VA sama sekali. Mengulang jalur yang sama hanya mengulang galatnya. */
 #define TANPA_DMABUF 1
 #define TANPA_VA     2
 static int turun;
 
-#ifndef G_OS_WIN32
-/* Batas laju yang diminta ke GNOME, sebagai potongan caps.
+/* Pencampur VA baru ada sejak GStreamer 1.22. */
+static gboolean va_bisa(void)
+{
+    return turun < TANPA_VA && gst_element_factory_find("vacompositor") && gst_element_factory_find("vapostproc");
+}
+
+/* Laju tangkap yang pas untuk fps, atau 0 bila tidak perlu dibatasi.
  *
  * GNOME melewatkan frame yang datang lebih cepat dari batasnya. Bila batasnya sama
  * dengan laju layar, selisih beberapa mikrodetik saja sudah membuat frame dibuang:
@@ -409,47 +423,31 @@ static int turun;
  *
  * Di GPU menyalin frame itu murah, jadi diambil yang di atas kebutuhan lalu pencampur
  * memakai yang terbaru. Lewat memori biasa gnome-shell sendiri yang terbebani. */
-static char *laju_tangkap(App *app, int fps, gboolean gpu)
+static double laju_tangkap(App *app, int fps, gboolean gpu)
 {
     double hz = portal_hz(app->portal);
     int bagi = (int) (hz / (fps * (gpu ? 0.98 : 0.83)));
-    return bagi < 2 ? g_strdup("") : g_strdup_printf(",max-framerate=%d/1", (int) (hz / bagi * 1.1));
+    return bagi < 2 ? 0 : (int) (hz / bagi * 1.1);
 }
 
-/* Pencampur VA berdetak sejak awal, sebelum layarnya memberi gambar pertama. Frame
- * yang masih kosong itu ditolak driver saat dibaca, dan seluruh aliran ikut berhenti:
- * "Internal data stream error", persis sesudah iPad tersambung. Jadi keluarannya
- * dibuang sampai gambar pertama masuk; satu lagi sesudahnya juga dibuang, karena
- * mungkin sudah disusun sebelum gambar itu tiba. */
-static GstPadProbeReturn on_mix_masuk(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+/* Frame yang dilewatkan GNOME diminta digambar lagi olehnya, tetapi permintaan itu selalu
+ * jatuh ke monitor di pojok kiri atas (GNOME 46 sampai 50 sama). Di monitor lain perubahan
+ * terakhirnya tidak pernah sampai: slide yang baru dipindah tetap slide lama di iPad. Di sana
+ * GNOME memberi semua frame dan yang membatasi lajunya program ini (batas_laju). */
+static gboolean dibatasi_gnome(App *app)
 {
-    g_atomic_int_set((int *) data, 1);
-    return GST_PAD_PROBE_REMOVE;
+    int x, y, w, h;
+    portal_geometry(app->portal, &x, &y, &w, &h);
+    return !x && !y;
 }
 
-static GstPadProbeReturn on_mix_keluar(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+static char *batas_gnome(App *app, int fps, gboolean gpu)
 {
-    int *isi = data;
-    if (g_atomic_int_get(isi) == 2)
-        return GST_PAD_PROBE_REMOVE;
-    g_atomic_int_compare_and_exchange(isi, 1, 2);
-    return GST_PAD_PROBE_DROP;
+    int laju = dibatasi_gnome(app) ? (int) laju_tangkap(app, fps, gpu) : 0;
+    return laju ? g_strdup_printf(",max-framerate=%d/1", laju) : g_strdup("");
 }
 
-static void tunggu_gambar_pertama(GstElement *pipeline)
-{
-    GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
-    if (!mix)
-        return;
-    int *isi = g_new0(int, 1);
-    g_object_set_data_full(G_OBJECT(mix), "isi", isi, g_free);
-    GstPad *masuk = gst_element_get_static_pad(mix, "sink_0"), *keluar = gst_element_get_static_pad(mix, "src");
-    gst_pad_add_probe(masuk, GST_PAD_PROBE_TYPE_BUFFER, on_mix_masuk, isi, NULL);
-    gst_pad_add_probe(keluar, GST_PAD_PROBE_TYPE_BUFFER, on_mix_keluar, isi, NULL);
-    gst_object_unref(masuk);
-    gst_object_unref(keluar);
-    gst_object_unref(mix);
-}
+#define PENCAMPUR "vacompositor name=mix force-live=true latency=0"
 #endif
 
 /* Paling banyak tiga kali dalam setengah menit; lebih dari itu berarti
@@ -469,6 +467,15 @@ static gboolean share_retry_allowed(void)
     retry_times[0] = now;
     return TRUE;
 }
+
+#ifndef G_OS_WIN32
+/* Alirannya putus karena monitornya bergeser, bukan karena jalurnya tidak cocok. */
+void share_lupakan_galat(void)
+{
+    memset(retry_times, 0, sizeof retry_times);
+    turun = 0;
+}
+#endif
 
 void share_pesan(App *app, const char *pesan, gboolean lanjut)
 {
@@ -492,8 +499,8 @@ void share_terkunci(App *app)
 
 void share_lanjut(App *app)
 {
-    if (!app->client || app->pipeline || app->kabel)
-        return;                     /* iPad sudah pergi, atau aliran sudah jalan lagi */
+    if (!app->client || app->pipeline || app->kabel || app->layar_berubah)
+        return;                     /* iPad sudah pergi, alirannya sudah jalan lagi, atau programnya sedang berhenti */
     GError *err = NULL;
     if (!share_start(app, &err)) {
         share_pesan(app, err->message, FALSE);
@@ -502,9 +509,61 @@ void share_lanjut(App *app)
     }
 }
 
+static gboolean galat_encoder(GstMessage *m)
+{
+    GstElementFactory *f = GST_IS_ELEMENT(GST_MESSAGE_SRC(m)) ? gst_element_get_factory(GST_ELEMENT(GST_MESSAGE_SRC(m))) : NULL;
+    return f && strstr(gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS), "Encoder");
+}
+
+/* Jalur cadangan sesudah galat: encoder berikutnya, atau tangkapan layar yang lebih sederhana.
+ * FALSE: tidak ada lagi yang bisa diganti. */
+static gboolean ganti_jalur(App *app, gboolean encoder)
+{
+    if (encoder) {
+        const char *lain = encoder_ganti(app->enc_name);
+        if (lain)
+            app->enc_name = lain;
+        return lain != NULL;
+    }
+#ifndef G_OS_WIN32
+    if ((app->portal || app->virtmon) && turun < TANPA_VA) {
+        turun = app->virtmon ? TANPA_VA : turun + 1;
+        return TRUE;
+    }
+#endif
+    return FALSE;
+}
+
+/* Penyalaan ulang sesudah galat. Baru dikerjakan bila sampai waktunya tidak ada yang sudah
+ * menyalakan alirannya: monitor yang bergeser juga memutus aliran, dan itu diurus portal.c. */
+static struct {
+    guint id;
+    char *pesan;
+    gboolean awal, encoder, layar;      /* gagal di awal; yang gagal encodernya; atau tangkapan layarnya */
+} nanti;
+
+static void nanti_batal(void)
+{
+    g_clear_handle_id(&nanti.id, g_source_remove);
+    g_clear_pointer(&nanti.pesan, g_free);
+}
+
 static gboolean share_restart_later(gpointer data)
 {
-    share_lanjut(data);
+    App *app = data;
+    nanti.id = 0;
+    tsunagu_event("warning", "message", nanti.pesan, NULL);
+    g_clear_pointer(&nanti.pesan, g_free);
+    /* Jalurnya hanya diganti bila gagalnya di awal: yang sudah lama jalan memang cocok dengan
+     * komputer ini. GNOME bisa juga menutup rekamannya tanpa memberi tahu, dan menyambung ke
+     * rekaman yang sama hanya mengulang galatnya. */
+    if (nanti.awal)
+        ganti_jalur(app, nanti.encoder);
+#ifndef G_OS_WIN32
+    else if (nanti.layar && app->portal)
+        portal_rekam_ulang(app->portal);
+#endif
+    share_lanjut(app);
     return G_SOURCE_REMOVE;
 }
 
@@ -525,30 +584,25 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
         g_error_free(err);
         g_free(debug);
 
-        GstElementFactory *f = GST_IS_ELEMENT(GST_MESSAGE_SRC(m))
-            ? gst_element_get_factory(GST_ELEMENT(GST_MESSAGE_SRC(m))) : NULL;
-        if (f && strstr(gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS), "Encoder")) {
-            const char *lain = encoder_ganti(s->app->enc_name);
-            if (lain)
-                s->app->enc_name = lain;
-        } else if (turun < TANPA_VA) {
-            turun++;
-        }
-
         /* Tangkapan layar atau encoder bisa putus karena hal yang wajar: tata
          * letak monitor berubah, driver GPU dimuat ulang, atau (di Windows) layar
          * dikunci. Alirannya dinyalakan lagi sendiri beberapa kali; halaman iPad
          * menerima offer baru tanpa perlu disentuh. */
         App *app = s->app;
+        const gboolean awal = g_get_monotonic_time() - s->mulai < GAGAL_AWAL;
+        const gboolean encoder = galat_encoder(m), layar = g_strcmp0(GST_MESSAGE_SRC_NAME(m), "layar") == 0;
         share_stop(app);
         if (share_retry_allowed()) {
-            tsunagu_event("warning", "message", text, NULL);
-            g_timeout_add_seconds(1, share_restart_later, app);
+            nanti.pesan = text;
+            nanti.awal = awal;
+            nanti.encoder = encoder;
+            nanti.layar = layar;
+            nanti.id = g_timeout_add(awal ? JEDA_AWAL : 1000, share_restart_later, app);
         } else {
             share_pesan(app, text, FALSE);
             tsunagu_event("error", "message", text, NULL);
+            g_free(text);
         }
-        g_free(text);
         return G_SOURCE_REMOVE;
     }
     return G_SOURCE_CONTINUE;
@@ -626,13 +680,21 @@ static void meter_attach(GstElement *pipeline, const char *name, Meter *m)
 }
 
 #ifndef G_OS_WIN32
-/* Lajunya dibatasi GNOME sendiri (laju_tangkap), yang selalu mengirim keadaan terakhir.
- * videorate tidak dipakai: ia menahan tiap frame sampai frame berikutnya datang, jadi satu
- * klik di layar yang diam baru terlihat hampir setengah detik kemudian. Yang dibuang di sini
- * hanya frame kosong, dan kelebihan dari sumber yang mengabaikan batas itu. */
+/* videorate tidak dipakai: ia menahan tiap frame sampai frame berikutnya datang, jadi satu
+ * klik di layar yang diam baru terlihat hampir setengah detik kemudian. Di sini frame yang
+ * datang terlalu cepat dilewatkan. Bila sesudahnya tidak ada lagi yang datang, pipewiresrc
+ * disuruh segera mengulangnya, jadi keadaan terakhir selalu sampai. */
+#define ULANG 500       /* ms, keepalive-time selama layar diam */
+
 typedef struct {
     Session *s;
-    gint64 lalu, jarak;
+    GstElement *sumber;     /* pemilik pad-nya */
+    gint64 lalu, jarak, detak;
+    GstMemory *isi;         /* frame terakhir, hanya untuk dibandingkan */
+    gboolean utang;         /* isi belum diteruskan */
+    gboolean susulkan;      /* GNOME tidak menyusulkan yang dilewatkannya */
+    gboolean kabel;
+    int ulang;
 } BatasLaju;
 
 static void batas_laju_free(gpointer data)
@@ -658,17 +720,77 @@ static gboolean sambung_lagi(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static void atur_ulang(BatasLaju *d, int ms)
+{
+    if (d->ulang != ms)
+        g_object_set(d->sumber, "keepalive-time", d->ulang = ms, NULL);
+}
+
+/* GNOME memberi paling cepat satu frame tiap kedipan monitornya. Yang datang sedikit lebih
+ * cepat dilewatkannya, biasanya frame terakhir sebuah animasi, dan di monitor yang tidak di
+ * pojok tidak pernah disusulkan (lihat dibatasi_gnome). Tidak ada tandanya, jadi begitu
+ * gerakannya berhenti gambar terbarunya diminta, dan setengah detik kemudian sekali lagi
+ * untuk perubahan yang tepat berbarengan dengan jawabannya. */
+static gboolean minta_terbaru(gpointer data)
+{
+    Session *s = data;
+    if (!session_alive(s))
+        return G_SOURCE_REMOVE;
+    const guint diam = (guint) (g_get_monotonic_time() / 1000) - (guint) g_atomic_int_get(&s->tiba);
+    const int ke = g_atomic_int_get(&s->diminta);
+    if (diam < 100 || (ke == 1 && diam < 600))
+        return G_SOURCE_CONTINUE;
+    if (ke < 2 || (ke < 10 && g_atomic_int_get(&s->balasan))) {     /* belum dijawab: sekali lagi */
+        if (g_atomic_int_compare_and_exchange(&s->diminta, ke, ke + 1)) {
+            g_atomic_int_set(&s->balasan, 1);
+            portal_segarkan(s->app->portal);
+        }
+        return G_SOURCE_CONTINUE;
+    }
+    g_atomic_int_set(&s->balasan, 0);
+    g_atomic_int_set(&s->jadwal, 0);
+    return !g_atomic_int_get(&s->diminta) && g_atomic_int_compare_and_exchange(&s->jadwal, 0, 1);
+}
+
+static void frame_baru(Session *s)
+{
+    if (g_atomic_int_compare_and_exchange(&s->balasan, 1, 0))
+        return;             /* yang diminta di atas */
+    g_atomic_int_set(&s->tiba, (int) (g_get_monotonic_time() / 1000));
+    g_atomic_int_set(&s->diminta, 0);
+    if (g_atomic_int_compare_and_exchange(&s->jadwal, 0, 1))
+        g_timeout_add_full(G_PRIORITY_DEFAULT, 120, minta_terbaru, session_ref(s), session_unref);
+}
+
 static GstPadProbeReturn batas_laju(GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
     BatasLaju *d = data;
     GstBuffer *b = GST_PAD_PROBE_INFO_BUFFER(info);
-    gint64 kini = g_get_monotonic_time();
+    gint64 kini = g_get_monotonic_time(), sisa = d->lalu + d->jarak - kini;
     if (b && !gst_buffer_n_memory(b) && g_atomic_int_compare_and_exchange(&d->s->kosong, 0, 1))
         g_idle_add_full(G_PRIORITY_DEFAULT, sambung_lagi, session_ref(d->s), session_unref);
-    if (!b || !gst_buffer_get_size(b) || kini - d->lalu < d->jarak)
+    if (!b || !gst_buffer_get_size(b))
         return GST_PAD_PROBE_DROP;
-    g_atomic_int_set(&d->s->gambar, 1);
+    if (gst_buffer_peek_memory(b, 0) != d->isi) {
+        d->isi = gst_buffer_peek_memory(b, 0);
+        d->utang = TRUE;
+        if (d->susulkan)
+            frame_baru(d->s);
+    }
+    if (sisa > 0) {     /* selama gambarnya masih bergerak, frame berikutnya yang dipakai */
+        atur_ulang(d, (int) ((sisa + d->detak) / 1000) + 1);
+        return GST_PAD_PROBE_DROP;
+    }
+    atur_ulang(d, ULANG);
+    if (d->kabel) {     /* lewat kabel hanya yang berubah, dan buffernya segera dikembalikan ke GNOME */
+        if (!d->utang)
+            return GST_PAD_PROBE_DROP;
+        GST_PAD_PROBE_INFO_DATA(info) = gst_buffer_copy_deep(b);
+        gst_buffer_unref(b);
+    }
+    d->utang = FALSE;
     d->lalu = kini;
+    g_atomic_int_set(&d->s->gambar, 1);
     return GST_PAD_PROBE_OK;
 }
 
@@ -711,6 +833,49 @@ static GstPadProbeReturn tanpa_ulang(GstPad *pad, GstPadProbeInfo *info, gpointe
         ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
 }
 
+/* Pencampur VA berdetak menurut jamnya sendiri. Yang keluar sebelum ia mengambil gambar
+ * pertama tidak pernah digambar: isinya sisa memori GPU, dan membacanya selalu gagal. */
+static void mix_terisi(GstPad *pad, GstBuffer *b, gpointer isi)
+{
+    g_atomic_int_set((int *) isi, 1);     /* kunci pencampur sedang dipegang: jangan lebih dari ini */
+}
+
+static GstPadProbeReturn mix_keluar(GstPad *pad, GstPadProbeInfo *info, gpointer isi)
+{
+    return g_atomic_int_get((int *) isi) ? GST_PAD_PROBE_REMOVE : GST_PAD_PROBE_DROP;
+}
+
+/* pipewiresrc menyebut frame hanya berlaku selama satu kedipan monitor, 6 ms di layar 165 Hz.
+ * Yang tiba sedikit terlambat lalu dibuang pencampur, padahal di layar yang diam tidak ada
+ * gantinya sampai setengah detik kemudian. Di sini frame berlaku sampai ada yang lebih baru,
+ * juga sesudah sumbernya berhenti: tanpa itu yang keluar selanjutnya frame tanpa gambar. */
+static GstPadProbeReturn mix_masuk(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM)
+        return GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_EOS ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+    GstBuffer *b = gst_buffer_make_writable(GST_PAD_PROBE_INFO_BUFFER(info));
+    GST_BUFFER_DURATION(b) = GST_CLOCK_TIME_NONE;
+    GST_PAD_PROBE_INFO_DATA(info) = b;
+    return GST_PAD_PROBE_OK;
+}
+
+static void atur_pencampur(GstElement *pipeline)
+{
+    GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
+    if (!mix)
+        return;
+    int *isi = g_new0(int, 1);
+    g_object_set_data_full(G_OBJECT(mix), "isi", isi, g_free);
+    GstPad *masuk = gst_element_get_static_pad(mix, "sink_0"), *keluar = gst_element_get_static_pad(mix, "src");
+    g_object_set(masuk, "emit-signals", TRUE, NULL);
+    g_signal_connect(masuk, "buffer-consumed", G_CALLBACK(mix_terisi), isi);
+    gst_pad_add_probe(masuk, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, mix_masuk, NULL, NULL);
+    gst_pad_add_probe(keluar, GST_PAD_PROBE_TYPE_BUFFER, mix_keluar, isi, NULL);
+    gst_object_unref(masuk);
+    gst_object_unref(keluar);
+    gst_object_unref(mix);
+}
+
 static void atur_sumber(Session *s, GstElement *pipeline, int fps, gboolean kabel)
 {
     GstElement *el = gst_bin_get_by_name(GST_BIN(pipeline), "layar");
@@ -718,11 +883,18 @@ static void atur_sumber(Session *s, GstElement *pipeline, int fps, gboolean kabe
         return;
     g_timeout_add_full(G_PRIORITY_DEFAULT, TUNGGU_GAMBAR, sambung_lagi, session_ref(s), session_unref);
     GST_BASE_SRC_GET_CLASS(el)->get_times = tanpa_tunda;
-    /* Pencampur VA mengambil frame terbaru sendiri; untuknya hanya frame kosong yang dibuang. */
     GstElement *mix = gst_bin_get_by_name(GST_BIN(pipeline), "mix");
+    double laju = dibatasi_gnome(s->app) ? 0 : laju_tangkap(s->app, kabel ? 60 : fps, mix != NULL);
     BatasLaju *d = g_new0(BatasLaju, 1);
     d->s = session_ref(s);
-    d->jarak = mix || kabel ? 0 : G_USEC_PER_SEC * 9 / 20 / MAX(1, fps);
+    d->sumber = el;
+    d->kabel = kabel;
+    d->susulkan = !dibatasi_gnome(s->app);
+    d->ulang = ULANG;
+    d->detak = (gint64) (G_USEC_PER_SEC / MAX(portal_hz(s->app->portal), 24));
+    /* Selebihnya GNOME yang membatasi. Pencampur VA mengambil frame terbaru sendiri; lewat
+     * memori biasa yang dilewatkan hanya kelebihan dari sumber yang mengabaikan batas itu. */
+    d->jarak = laju > 0 ? (gint64) (G_USEC_PER_SEC / laju) : mix || kabel ? 0 : G_USEC_PER_SEC * 9 / 20 / MAX(1, fps);
     g_clear_object(&mix);
     GstPad *pad = gst_element_get_static_pad(el, "src");
     gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, batas_laju, d, batas_laju_free);
@@ -1075,6 +1247,8 @@ gboolean share_start(App *app, GError **error)
 {
     share_stop(app);
 #ifndef G_OS_WIN32
+    if (app->portal && portal_ditata(app->portal))
+        return TRUE;        /* tata letak monitornya baru berganti; portal.c yang menyalakannya sebentar lagi */
     if ((app->virtmon && !virtmon_siap(app->virtmon)) || (app->portal && !portal_siap(app->portal))) {
         app->gambar_tunda = TRUE;
         share_terkunci(app);
@@ -1129,6 +1303,7 @@ gboolean share_start(App *app, GError **error)
         g_free(crop);
     }
 #else
+    const gboolean campur_va = g_str_has_prefix(app->enc_name, "intel") && va_bisa();
     if (app->virtmon) {
         /* Ukuran monitor virtual mengikuti caps yang diminta di sini. Layar
          * kedua sering diam, dan aliran yang berhenti membuat dekoder di iPad
@@ -1137,13 +1312,13 @@ gboolean share_start(App *app, GError **error)
         if (kabel)          /* hanya frame yang berubah; tidak perlu laju tetap */
             src = g_strdup("appsrc name=feed is-live=true format=time block=false "
                            "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream");
-        else if (g_str_has_prefix(app->enc_name, "intel"))
+        else if (campur_va)
             src = g_strdup_printf(
                 "appsrc name=feed is-live=true format=time block=false "
                 "max-bytes=0 max-time=0 max-buffers=2 leaky-type=downstream ! "
                 "identity name=raw silent=true ! "
                 "queue max-size-buffers=1 leaky=downstream ! mix.sink_0 "
-                "vacompositor name=mix force-live=true latency=0 ! "
+                PENCAMPUR " ! "
                 "video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1",
                 app->rw, app->rh, app->fps);
         else
@@ -1156,8 +1331,8 @@ gboolean share_start(App *app, GError **error)
                               app->rw, app->rh, app->fps);
     else if (app->portal && kabel) {
         /* Mutter mengirim frame hanya saat layar berubah, dan itu yang dicari. */
-        char *sumber = portal_sumber(app->portal), *laju = laju_tangkap(app, 60, FALSE);
-        src = g_strdup_printf("pipewiresrc name=layar %s do-timestamp=true always-copy=true ! video/x-raw%s", sumber, laju);
+        char *sumber = portal_sumber(app->portal), *laju = batas_gnome(app, 60, FALSE);
+        src = g_strdup_printf("pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! video/x-raw%s", sumber, ULANG, laju);
         g_free(sumber);
         g_free(laju);
     } else if (app->portal) {
@@ -1168,10 +1343,9 @@ gboolean share_start(App *app, GError **error)
          * belakangnya menerima, dan jatuh ke memori biasa bila tidak.
          * TSUNAGUPAD_CAPTURE_CAPS menggantikan filter caps untuk pengujian. */
         const char *override = g_getenv("TSUNAGUPAD_CAPTURE_CAPS");
-        gboolean va = turun < TANPA_VA && gst_element_factory_find("vacompositor") != NULL &&
-                      gst_element_factory_find("vapostproc") != NULL;
+        gboolean va = va_bisa();
         char *sumber = portal_sumber(app->portal);
-        char *gpu = laju_tangkap(app, app->fps, TRUE), *biasa = laju_tangkap(app, app->fps, FALSE);
+        char *gpu = batas_gnome(app, app->fps, TRUE), *biasa = batas_gnome(app, app->fps, FALSE);
         char *caps = override && *override ? g_strdup(override)
             : va && turun < TANPA_DMABUF ? g_strdup_printf("video/x-raw(memory:DMABuf)%s; video/x-raw%s", gpu, biasa)
             : g_strdup_printf("video/x-raw%s", biasa);
@@ -1191,17 +1365,17 @@ gboolean share_start(App *app, GError **error)
                 ? ""
                 : " ! vapostproc ! video/x-raw,format=NV12";
             src = g_strdup_printf(
-                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=500 ! "
+                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! "
                 "capsfilter caps=\"%s\" ! queue max-size-buffers=1 leaky=downstream ! "
                 "vapostproc ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! "
-                "mix.sink_0 vacompositor name=mix force-live=true latency=0 ! "
+                "mix.sink_0 " PENCAMPUR " ! "
                 "video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1%s",
-                sumber, caps,
+                sumber, ULANG, caps,
                 app->out_w, app->out_h, app->out_w, app->out_h, app->fps, tail);
         } else {
             src = g_strdup_printf(
-                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=500 ! capsfilter caps=\"%s\"",
-                sumber, caps);
+                "pipewiresrc name=layar %s do-timestamp=true keepalive-time=%d ! capsfilter caps=\"%s\"",
+                sumber, ULANG, caps);
         }
         g_free(caps);
         g_free(sumber);
@@ -1254,11 +1428,12 @@ gboolean share_start(App *app, GError **error)
     Session *s = g_atomic_rc_box_new0(Session);
     s->app = app;
     s->id = app->session;
+    s->mulai = g_get_monotonic_time();
     s->webrtc = app->webrtc ? gst_object_ref(app->webrtc) : NULL;
     current = s;
 #ifndef G_OS_WIN32
-    tunggu_gambar_pertama(pipeline);
     atur_sumber(s, pipeline, app->fps, kabel);
+    atur_pencampur(pipeline);
     if (app->virtmon) {
         GstElement *feedsrc = gst_bin_get_by_name(GST_BIN(pipeline), "feed");
         if (feedsrc) {
@@ -1278,7 +1453,7 @@ gboolean share_start(App *app, GError **error)
         feed.height = app->rh;
         feed.stride = app->rw * 4;
         feed.fps = app->fps;
-        feed.jarak = kabel || g_str_has_prefix(app->enc_name, "intel")
+        feed.jarak = kabel || campur_va
             ? FEED_GAP_US : G_USEC_PER_SEC / MAX(app->fps, 1) - 1500;
         g_mutex_unlock(&feed.lock);
 
@@ -1349,7 +1524,16 @@ gboolean share_start(App *app, GError **error)
 
 jalankan:
     if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+        /* Encoder yang tadinya bisa dipakai kadang menolak dibuka lagi, misalnya milik NVIDIA
+         * sesudah komputernya tidur. */
+        bus = gst_element_get_bus(pipeline);
+        GstMessage *m = gst_bus_pop_filtered(bus, GST_MESSAGE_ERROR);
+        const gboolean lain = m && ganti_jalur(app, galat_encoder(m));
+        g_clear_pointer(&m, gst_message_unref);
+        gst_object_unref(bus);
         share_stop(app);
+        if (lain)
+            return share_start(app, error);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Pipeline tidak bisa dijalankan");
         return FALSE;
     }
@@ -1401,6 +1585,7 @@ static void tunggu_alamat(App *app)
 void share_stop(App *app)
 {
     app->gambar_tunda = FALSE;
+    nanti_batal();
     if (!app->pipeline && !app->kabel)
         return;
     app->session++;

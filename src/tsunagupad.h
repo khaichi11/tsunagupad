@@ -44,6 +44,7 @@ typedef struct {
     char *rd;                   /* jalur sesi, untuk masukan dan penutupan */
     char *stream;               /* jalur aliran, acuan koordinat pointer */
     guint32 node;               /* node PipeWire berisi gambarnya */
+    guint32 pemicu;             /* aliran kecil untuk pwcap_picu; 0 bila tidak diminta */
 } MutterSesi;
 
 /* Menunggu sesi itu ditutup GNOME, lihat mutter_jaga. */
@@ -155,6 +156,7 @@ void share_keyframe(App *app);
 void share_pesan(App *app, const char *pesan, gboolean lanjut);  /* tampil di layar iPad; lanjut: gambarnya akan datang lagi */
 void share_terkunci(App *app);
 void share_lanjut(App *app);                    /* nyalakan lagi untuk iPad yang masih tersambung */
+void share_lupakan_galat(void);
 
 /* inhibit.c: tahan kunci layar otomatis selama iPad tersambung */
 void idle_inhibit_set(gboolean on);
@@ -174,6 +176,7 @@ void playout_delay_attach(GstElement *payloader);
 /* virtmon.c: layar kedua lewat monitor virtual Mutter, hanya di Wayland */
 gboolean virtmon_available(void);
 Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user, GError **error);
+void pwcap_picu(Pwcap *p);                      /* GNOME menggambar ulang semua layar sekali */
 void pwcap_close(Pwcap *p);
 
 Virtmon *virtmon_open(App *app, int width, int height, gboolean hide_cursor, double scale,
@@ -181,6 +184,7 @@ Virtmon *virtmon_open(App *app, int width, int height, gboolean hide_cursor, dou
 gboolean virtmon_siap(Virtmon *v);              /* FALSE selama layar komputer terkunci */
 guint32 virtmon_node(Virtmon *v);
 void virtmon_size(Virtmon *v, int *w, int *h);
+gboolean virtmon_geometry(Virtmon *v, int *x, int *y, int *w, int *h);     /* tempatnya di desktop */
 void virtmon_pointer(Virtmon *v, double x, double y);
 void virtmon_button(Virtmon *v, int button, gboolean press);
 void virtmon_scroll(Virtmon *v, int dx, int dy);
@@ -189,7 +193,7 @@ void virtmon_keysym(Virtmon *v, guint32 keysym, gboolean press);
 gboolean virtmon_place(Virtmon *v, GError **error);
 void virtmon_close(Virtmon *v);
 
-gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, MutterSesi *s, GError **error);
+gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, const int *pemicu, MutterSesi *s, GError **error);
 void mutter_tutup(GDBusConnection *bus, MutterSesi *s);
 void mutter_masukan(GDBusConnection *bus, const MutterSesi *s, const char *method, GVariant *args);
 /* Dipanggil tiap kali sesinya terbuka; buka(data) membukanya lagi sesudah kunci layar dibuka. */
@@ -206,9 +210,12 @@ Portal *portal_open_gnome(App *app, GError **error);    /* tanpa jendela izin */
 Portal *portal_open(App *app, GError **error);          /* menunggu jendela izin */
 void portal_free(Portal *p);
 gboolean portal_siap(Portal *p);                /* FALSE selama layar komputer terkunci */
+gboolean portal_ditata(Portal *p);                             /* monitornya sedang ditata ulang */
+gboolean portal_rekam_ulang(Portal *p);
 char *portal_sumber(Portal *p);                 /* properti pipewiresrc */
 void portal_geometry(Portal *p, int *x, int *y, int *w, int *h);
 void portal_pixels(Portal *p, int *w, int *h);
+void portal_segarkan(Portal *p);                /* minta gambar terbaru, juga bila layarnya diam */
 double portal_hz(Portal *p);                    /* laju layarnya; 0 bila tidak diketahui */
 gboolean portal_can_control(Portal *p);
 void portal_motion(Portal *p, double x, double y);              /* piksel di dalam layar yang dibagikan */

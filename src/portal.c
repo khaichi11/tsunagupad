@@ -50,7 +50,9 @@ struct _Portal {
     MutterSesi sesi;        /* terisi bila lewat GNOME langsung, tanpa xdg-desktop-portal */
     MutterJaga *jaga;
     char *konektor;
+    Pwcap *pemicu;          /* lihat portal_segarkan */
     guint tata_sub, cek;    /* tata letak monitor berubah */
+    gboolean sibuk, padam;  /* sedang direkam ulang; semua monitornya padam */
     guint devices;          /* perangkat masukan yang diizinkan */
 };
 
@@ -337,14 +339,46 @@ static void lepas(Portal *p, guint *sub)
     *sub = 0;
 }
 
-/* Monitornya dicabut, atau resolusi dan skalanya diubah: program dinyalakan ulang
- * panel dengan ukuran yang benar. Sinyal ini juga datang untuk hal lain (misalnya
- * kecerahan), jadi ukurannya dibandingkan dulu. */
+/* Monitornya dicabut atau dipasang lagi, atau resolusi dan skalanya diubah: program
+ * dinyalakan ulang panel dengan ukuran yang benar. Sinyal ini juga datang untuk hal lain
+ * (misalnya kecerahan), jadi keadaannya dibandingkan dulu. */
 static void nyalakan_ulang(Portal *p)
 {
     p->app->layar_berubah = TRUE;
     if (p->app->loop)
         g_main_loop_quit(p->app->loop);
+}
+
+/* Yang seharusnya dibagikan: monitor pilihan pengguna, atau monitor utama selama yang
+ * dipilih tidak terpasang. */
+static Layar *layar_tujuan(Portal *p, GPtrArray *daftar)
+{
+    Layar *l = layar_cari(daftar, p->app->layar);
+    return l ? l : layar_cari(daftar, NULL);
+}
+
+static gboolean gnome_buka_lagi(gpointer data);
+
+/* Merekam monitornya dari awal. FALSE: tidak bisa, dan programnya dinyalakan ulang. */
+gboolean portal_rekam_ulang(Portal *p)
+{
+    if (!p->konektor || !portal_siap(p))
+        return TRUE;            /* lewat portal harus ditanyakan lagi; selagi terkunci lihat gnome_buka_lagi */
+    p->sibuk = TRUE;
+    g_clear_pointer(&p->jaga, mutter_jaga_bebas);       /* yang menutup sesi lamanya program ini sendiri */
+    mutter_tutup(p->bus, &p->sesi);
+    gboolean ok = gnome_buka_lagi(p);
+    p->sibuk = FALSE;
+    if (!ok)
+        nyalakan_ulang(p);
+    return ok;
+}
+
+/* Tata letaknya baru berganti atau semua monitornya padam: menyalakan alirannya sekarang hanya
+ * menyambung ke rekaman yang sudah ditutup GNOME. */
+gboolean portal_ditata(Portal *p)
+{
+    return p->cek || p->sibuk || p->padam;
 }
 
 static gboolean tata_dicek(gpointer data)
@@ -354,14 +388,24 @@ static gboolean tata_dicek(gpointer data)
     if (!portal_siap(p))                /* selagi terkunci program baru tidak bisa dimulai; lihat gnome_buka_lagi */
         return G_SOURCE_REMOVE;
     GPtrArray *daftar = layar_daftar();
-    const Layar *l = layar_cari(daftar, p->konektor);
-    if (daftar->len && (!l || l->pw != p->pw || l->ph != p->ph || l->w != p->w || l->h != p->h)) {
+    const Layar *l = layar_tujuan(p, daftar);
+    const gboolean menyala = p->padam;
+    p->padam = !l;
+    if (!l) {
+        share_stop(p->app);
+    } else if (g_strcmp0(l->konektor, p->konektor) != 0 || l->pw != p->pw || l->ph != p->ph || l->w != p->w || l->h != p->h) {
         nyalakan_ulang(p);
-    } else if (l) {
-        p->x = l->x;
-        p->y = l->y;
+    } else if (menyala || l->x != p->x || l->y != p->y) {
+        /* Hanya letaknya yang berganti, misalnya karena monitor lain dicolok di sebelah kirinya.
+         * GNOME tidak lagi memberi gambar dari monitor yang bergeser, jadi direkam ulang. */
+        share_stop(p->app);
+        if (portal_rekam_ulang(p))
+            share_lupakan_galat();
+    } else {
+        p->hz = l->hz;
     }
     g_ptr_array_unref(daftar);
+    share_lanjut(p->app);
     return G_SOURCE_REMOVE;
 }
 
@@ -371,21 +415,19 @@ static void on_tata_berubah(GDBusConnection *c, const char *sender, const char *
     Portal *p = data;
     if (p->cek)
         g_source_remove(p->cek);
-    p->cek = g_timeout_add(700, tata_dicek, p);
+    p->cek = g_timeout_add(300, tata_dicek, p);
 }
-
-static gboolean gnome_buka_lagi(gpointer data);
 
 static gboolean gnome_buka(Portal *p, GError **error)
 {
     GPtrArray *daftar = layar_daftar();
-    Layar *l = layar_cari(daftar, p->app->layar);
-    if (!l)
-        l = layar_cari(daftar, NULL);       /* yang dipilih sedang tidak terpasang */
+    const Layar *l = layar_tujuan(p, daftar);
     gboolean ok = l != NULL;
     if (!ok)
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Tidak ada monitor yang menyala");
-    ok = ok && mutter_rekam(p->bus, l->konektor, 1, &p->sesi, error);       /* 1: kursor ikut digambar */
+    g_clear_pointer(&p->pemicu, pwcap_close);
+    const int pojok[] = { ok ? l->x : 0, ok ? l->y : 0 };
+    ok = ok && mutter_rekam(p->bus, l->konektor, 1, pojok[0] || pojok[1] ? pojok : NULL, &p->sesi, error);      /* 1: kursor ikut digambar */
     if (ok) {
         g_free(p->konektor);
         p->konektor = g_strdup(l->konektor);
@@ -396,7 +438,7 @@ static gboolean gnome_buka(Portal *p, GError **error)
         p->pw = l->pw;
         p->ph = l->ph;
         p->hz = l->hz;
-        mutter_jaga(&p->jaga, p->app, p->bus, &p->sesi, gnome_buka_lagi, p);
+            mutter_jaga(&p->jaga, p->app, p->bus, &p->sesi, gnome_buka_lagi, p);
     } else {
         mutter_tutup(p->bus, &p->sesi);
     }
@@ -444,6 +486,7 @@ void portal_free(Portal *p)
     if (p->cek)
         g_source_remove(p->cek);
     mutter_jaga_bebas(p->jaga);
+    g_clear_pointer(&p->pemicu, pwcap_close);
     mutter_tutup(p->bus, &p->sesi);
     g_free(p->konektor);
     if (p->session) {
@@ -462,13 +505,22 @@ void portal_free(Portal *p)
 
 gboolean portal_siap(Portal *p)
 {
-    return !p->konektor || p->sesi.rd;
+    return !p->konektor || p->sesi.node;
 }
 
 char *portal_sumber(Portal *p)
 {
     return p->sesi.rd ? g_strdup_printf("path=%u", p->sesi.node)
                       : g_strdup_printf("fd=%d path=%u", p->pw_fd, p->node);
+}
+
+/* Aliran pemicunya baru dibuka saat pertama kali diperlukan; membukanya sudah memicu. */
+void portal_segarkan(Portal *p)
+{
+    if (p->pemicu)
+        pwcap_picu(p->pemicu);
+    else if (p->sesi.pemicu)
+        p->pemicu = pwcap_open(p->sesi.pemicu, 16, 16, NULL, NULL, NULL);
 }
 
 double portal_hz(Portal *p)

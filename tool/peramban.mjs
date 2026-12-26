@@ -75,7 +75,7 @@ async function kendali(port, t) {
     } while (Date.now() < batas);
     return v;
   };
-  return { kirim, nilai, sampai, catatan, tutup: () => { ws.close(); return fetch(`http://127.0.0.1:${port}/json/close/${t.id}`).catch(() => {}); } };
+  return { kirim, nilai, sampai, catatan, ada: () => ws.readyState === WebSocket.OPEN, tutup: () => { ws.close(); return fetch(`http://127.0.0.1:${port}/json/close/${t.id}`).catch(() => {}); } };
 }
 
 /* Halaman di peramban yang dibuka program lain, begitu alamatnya memuat teks itu. */
@@ -84,10 +84,13 @@ export async function halamanTerbuka(port, teks, ms = 20000) {
     const daftar = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => []);
     const t = daftar.find((x) => x.type === 'page' && x.url.includes(teks));
     if (!t) continue;
-    /* Alamatnya sudah terlihat sebelum skrip halamannya dijalankan. */
-    const h = await kendali(port, t);
-    await h.sampai(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(teks)})`, ms);
-    return h;
+    /* Jendela yang sedang menutup masih ada di daftar itu sebentar, dan alamatnya sudah terlihat
+     * sebelum skrip halamannya dijalankan. */
+    const h = await kendali(port, t).catch(() => null);
+    while (h?.ada() && Date.now() < batas) {
+      if (await h.nilai(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(teks)})`).catch(() => false)) return h;
+      await tunggu(100);
+    }
   }
   return null;
 }

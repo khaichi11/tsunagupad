@@ -188,6 +188,13 @@ static void on_process(void *data)
     struct pw_buffer *pwb = pw_stream_dequeue_buffer(p->stream);
     if (!pwb)
         return;
+    if (!p->cb) {
+        pw_stream_queue_buffer(p->stream, pwb);
+        p->terisi = TRUE;
+        if (!p->jeda)
+            pw_stream_set_active(p->stream, !(p->jeda = TRUE));
+        return;
+    }
 
     struct spa_buffer *buf = pwb->buffer;
     PwcapUpdate u;
@@ -253,6 +260,8 @@ static const struct pw_stream_events stream_events = {
     .process = on_process,
 };
 
+/* Tanpa cb alirannya hanya pemicu: gambarnya tidak dipakai, dan ia dijeda begitu gambar itu
+ * datang. Tiap kali dijalankan lagi, Mutter menggambar ulang semua layar. */
 Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user, GError **error)
 {
     static gsize once = 0;
@@ -292,10 +301,12 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
     pw_stream_add_listener(p->stream, &p->listener, &stream_events, p);
     p->jam = pw_loop_add_timer(pw_thread_loop_get_loop(p->loop), on_jam, p);
 
-    /* Ukuran diminta pasti: ukuran monitor virtual mengikuti permintaan ini. */
+    /* Ukuran diminta pasti: ukuran monitor virtual mengikuti permintaan ini. Ukuran pemicu
+     * ditentukan Mutter, tergantung skala layarnya. */
     uint8_t buf[1024];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof buf);
     struct spa_rectangle size = SPA_RECTANGLE((uint32_t) width, (uint32_t) height);
+    struct spa_rectangle kecil = SPA_RECTANGLE(1, 1), besar = SPA_RECTANGLE(256, 256);
     struct spa_fraction fps_max = SPA_FRACTION(1000, 1);
     struct spa_fraction fps_min = SPA_FRACTION(0, 1);
     struct spa_fraction fps_def = SPA_FRACTION(60, 1);
@@ -307,7 +318,7 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
         SPA_FORMAT_VIDEO_format,
         SPA_POD_CHOICE_ENUM_Id(3, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx,
                                SPA_VIDEO_FORMAT_BGRA),
-        SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size),
+        SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&size, cb ? &size : &kecil, cb ? &size : &besar),
         SPA_FORMAT_VIDEO_framerate,
         SPA_POD_CHOICE_RANGE_Fraction(&fps_def, &fps_min, &fps_max));
 
@@ -323,6 +334,16 @@ Pwcap *pwcap_open(guint32 node, int width, int height, PwcapCb cb, gpointer user
     }
     pw_thread_loop_start(p->loop);
     return p;
+}
+
+void pwcap_picu(Pwcap *p)
+{
+    pw_thread_loop_lock(p->loop);
+    p->jeda = !p->jeda;
+    pw_stream_set_active(p->stream, !p->jeda);
+    if (p->jeda)            /* masih berjalan: dijalankan lagi oleh on_jam sesudah benar-benar berhenti */
+        atur_jam(p, 60);
+    pw_thread_loop_unlock(p->loop);
 }
 
 void pwcap_close(Pwcap *p)

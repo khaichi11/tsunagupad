@@ -1005,6 +1005,8 @@ static void handle_gambar(Client *c, JsonObject *o)
 #ifndef G_OS_WIN32
     if (app->portal)
         portal_geometry(app->portal, &sx, &sy, &sw, &sh);
+    if (app->virtmon)
+        virtmon_geometry(app->virtmon, &sx, &sy, &sw, &sh);
 #endif
     double nx = CLAMP(json_object_get_double_member_with_default(o, "x", 0), 0.0, 1.0);
     double ny = CLAMP(json_object_get_double_member_with_default(o, "y", 0), 0.0, 1.0);
