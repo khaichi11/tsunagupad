@@ -29,16 +29,6 @@
 
 /* ---------- teks ---------- */
 
-wchar_t *win_utf16(const char *utf8)
-{
-    return (wchar_t *) g_utf8_to_utf16(utf8 ? utf8 : "", -1, NULL, NULL, NULL);
-}
-
-char *win_utf8(const wchar_t *utf16)
-{
-    return g_utf16_to_utf8((const gunichar2 *) (utf16 ? utf16 : L""), -1, NULL, NULL, NULL);
-}
-
 /* Aturan kutip baris perintah Windows (dibaca CommandLineToArgvW dan CRT). */
 static void quote_arg(GString *out, const char *arg)
 {
@@ -369,7 +359,7 @@ static gboolean quit_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static volatile LONG konsol_minta;
+static volatile LONG konsol_minta, minta_berhenti;
 
 /* Ctrl+C dari pengguna sampai juga ke UxPlay, yang lalu berhenti sendiri. */
 gboolean win_dihentikan_konsol(void)
@@ -377,9 +367,16 @@ gboolean win_dihentikan_konsol(void)
     return konsol_minta != 0;
 }
 
+/* Permintaannya bisa datang selagi program masih bersiap, sebelum main loop jalan. */
+gboolean win_diminta_berhenti(void)
+{
+    return minta_berhenti != 0;
+}
+
 static BOOL WINAPI on_console_ctrl(DWORD type)
 {
     InterlockedExchange(&konsol_minta, 1);
+    InterlockedExchange(&minta_berhenti, 1);
     g_idle_add(quit_idle, NULL);
     /* Saat jendela ditutup atau Windows logoff, proses hanya diberi beberapa
      * detik; ditunggu sebentar supaya monitor virtual sempat dilepas. */
@@ -425,13 +422,15 @@ HANDLE win_create_quit_event(void)
 static DWORD WINAPI quit_event_thread(LPVOID event)
 {
     WaitForSingleObject(event, INFINITE);
+    InterlockedExchange(&minta_berhenti, 1);
     g_idle_add(quit_idle, NULL);
     return 0;
 }
 
 /* Pengganti SIGTERM: panel memberi tanda lewat event bernama, lalu proses
  * keluar dari main loop dan membereskan monitor virtual serta tombol yang
- * masih tertekan sebelum selesai. */
+ * masih tertekan sebelum selesai. Dipasang sejak awal: tanpa event-nya, proses
+ * yang masih bersiap langsung dimatikan dan monitor virtualnya tertinggal. */
 void win_quit_watch(GMainLoop *loop)
 {
     quit_loop = loop;
@@ -724,16 +723,20 @@ static char *service_log_path(void)
     return path;
 }
 
-static char *running_urls(void)
+/* Alamat yang sedang berlaku. Kode akses proses milik layanan hanya ada di log yang dibaca
+ * administrator (NULL bagi yang lain); selain itu kodenya milik pengguna ini. */
+static char *running_urls(guint32 pid)
 {
-    char *log = session_log_path();
-    char *urls = last_ready_urls(log);
+    char *jawab = NULL;
+    if (win_service_installed())
+        win_service_request("status", &jawab, NULL);
+    const char *milik = jawab ? strstr(jawab, "\"pid\":") : NULL;
+    gboolean layanan = milik && strtoul(milik + 6, NULL, 10) == pid;
+    g_free(jawab);
+    if (!layanan)
+        return tsunagu_urls(SHARE_PORT);
+    char *log = service_log_path(), *urls = last_ready_urls(log);
     g_free(log);
-    if (!urls) {
-        log = service_log_path();
-        urls = last_ready_urls(log);
-        g_free(log);
-    }
     return urls;
 }
 
@@ -779,6 +782,44 @@ static gboolean detached_alive(void)
     return detached && WaitForSingleObject(detached, 0) == WAIT_TIMEOUT;
 }
 
+/* Lepas dari konsol dan dari job terminal ini, supaya proses tetap berjalan setelah jendela
+ * terminal atau sesi SSH ditutup. */
+static HANDLE lepas(const char *const *args, HANDLE keluar)
+{
+    char *baris = win_quote_args(args);
+    wchar_t *w = win_utf16(baris);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    PROCESS_INFORMATION pi = { 0 };
+    DWORD bendera = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    BOOL ok = win_lahirkan(w, bendera | CREATE_BREAKAWAY_FROM_JOB, nul, keluar, keluar, &pi) ||
+              win_lahirkan(w, bendera, nul, keluar, keluar, &pi);
+    if (nul != INVALID_HANDLE_VALUE)
+        CloseHandle(nul);
+    g_free(w);
+    g_free(baris);
+    if (!ok)
+        return NULL;
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+/* Proses pengganti yang meneruskan log proses ini; args[0] nama programnya. */
+void win_lepas(const char *const *args)
+{
+    fflush(stdout);
+    char *self = win_exe_path();
+    GPtrArray *a = g_ptr_array_new();
+    g_ptr_array_add(a, self);
+    for (int i = 1; args[i]; i++)
+        g_ptr_array_add(a, (char *) args[i]);
+    g_ptr_array_add(a, NULL);
+    HANDLE p = lepas((const char *const *) a->pdata, GetStdHandle(STD_OUTPUT_HANDLE));
+    if (p)
+        CloseHandle(p);
+    g_ptr_array_free(a, TRUE);
+    g_free(self);
+}
+
 int win_cmd_on(int argc, char **argv)
 {
     if (running_share()) {
@@ -818,7 +859,7 @@ int win_cmd_on(int argc, char **argv)
                        "%ProgramData%\\TsunaguPad\\session\\tsunagupad\\session.log");
             return 1;
         }
-        char *urls = running_urls();
+        char *urls = running_urls(running_share());
         if (urls) {
             g_print("Aktif. Buka di iPad:\n");
             print_urls("  ", urls);
@@ -829,16 +870,6 @@ int win_cmd_on(int argc, char **argv)
         return 0;
     }
 
-    char *self = win_exe_path();
-    GPtrArray *args = g_ptr_array_new();
-    g_ptr_array_add(args, self);
-    g_ptr_array_add(args, "share");
-    for (int i = 1; i < argc; i++)
-        g_ptr_array_add(args, argv[i]);
-    g_ptr_array_add(args, NULL);
-    char *cmdline = win_quote_args((const char *const *) args->pdata);
-    g_ptr_array_free(args, TRUE);
-
     char *log = session_log_path();
     wchar_t *wlog = win_utf16(log);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
@@ -846,32 +877,28 @@ int win_cmd_on(int argc, char **argv)
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     g_free(wlog);
     if (fh == INVALID_HANDLE_VALUE) {
-        g_free(cmdline);
         g_free(log);
         g_printerr("Tidak bisa menulis log sesi\n");
         return 1;
     }
 
-    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    PROCESS_INFORMATION pi = { 0 };
-    wchar_t *wcmd = win_utf16(cmdline);
-    /* Lepas dari konsol dan dari job terminal ini, supaya proses tetap
-     * berjalan setelah jendela terminal atau sesi SSH ditutup. */
-    DWORD bendera = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
-    BOOL ok = win_lahirkan(wcmd, bendera | CREATE_BREAKAWAY_FROM_JOB, nul, fh, fh, &pi) ||
-              win_lahirkan(wcmd, bendera, nul, fh, fh, &pi);
-    if (nul != INVALID_HANDLE_VALUE)
-        CloseHandle(nul);
-    g_free(wcmd);
-    g_free(cmdline);
+    char *self = win_exe_path();
+    GPtrArray *args = g_ptr_array_new();
+    g_ptr_array_add(args, self);
+    g_ptr_array_add(args, "share");
+    for (int i = 1; i < argc; i++)
+        g_ptr_array_add(args, argv[i]);
+    g_ptr_array_add(args, NULL);
+    g_setenv("TSUNAGUPAD_DETACHED", "1", TRUE);
+    detached = lepas((const char *const *) args->pdata, fh);
+    g_ptr_array_free(args, TRUE);
+    g_free(self);
     CloseHandle(fh);
-    if (!ok) {
+    if (!detached) {
         g_free(log);
         g_printerr("Gagal menjalankan proses berbagi layar\n");
         return 1;
     }
-    CloseHandle(pi.hThread);
-    detached = pi.hProcess;
     int rc = wait_for_ready(log, detached_alive);
     CloseHandle(detached);
     detached = NULL;
@@ -906,7 +933,7 @@ int win_cmd_status(void)
     guint32 pid = running_share();
     g_print("Berbagi layar : %s\n", pid ? "aktif" : "mati");
     if (pid) {
-        char *urls = running_urls();
+        char *urls = running_urls(pid);
         if (urls)
             print_urls("Alamat        : ", urls);
         g_free(urls);

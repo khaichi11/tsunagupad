@@ -601,16 +601,26 @@ static void keluar_lanjut(Keluar *k)
     g_input_stream_read_all_async(k->in, k->isi, POTONG, G_PRIORITY_DEFAULT, NULL, keluar_terbaca, k);
 }
 
+gboolean berkas_ada(const char *path, GError **error)
+{
+    if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+        return TRUE;
+    char *nama = g_filename_display_basename(path);
+    g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_REGULAR_FILE,
+                g_file_test(path, G_FILE_TEST_IS_DIR) ? "“%s” adalah folder. Pilih berkas di dalamnya."
+                : g_file_test(path, G_FILE_TEST_EXISTS) ? "“%s” bukan berkas biasa."
+                : "“%s” tidak ditemukan di komputer ini.", nama);
+    g_free(nama);
+    return FALSE;
+}
+
 gboolean berkas_kirim(Berkas *b, const char *path, BerkasHasil hasil, gpointer user, GError **error)
 {
+    if (!berkas_ada(path, error))
+        return FALSE;
     GFile *f = g_file_new_for_path(path);
-    GFileInfo *info = g_file_query_info(f, G_FILE_ATTRIBUTE_STANDARD_SIZE "," G_FILE_ATTRIBUTE_STANDARD_TYPE,
-                                        G_FILE_QUERY_INFO_NONE, NULL, error);
-    GFileInputStream *in = NULL;
-    if (info && g_file_info_get_file_type(info) != G_FILE_TYPE_REGULAR)
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_REGULAR_FILE, "%s bukan berkas biasa", path);
-    else if (info)
-        in = g_file_read(f, NULL, error);
+    GFileInfo *info = g_file_query_info(f, G_FILE_ATTRIBUTE_STANDARD_SIZE, G_FILE_QUERY_INFO_NONE, NULL, error);
+    GFileInputStream *in = info ? g_file_read(f, NULL, error) : NULL;
     g_object_unref(f);
     if (!in) {
         g_clear_object(&info);

@@ -1216,10 +1216,8 @@ static gboolean antre_jalan(gpointer data)
 
 gboolean localsend_kirim(Localsend *l, const char *path, GError **error)
 {
-    if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_REGULAR_FILE, "%s bukan berkas biasa", path);
+    if (!berkas_ada(path, error))
         return FALSE;
-    }
     if (!l) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, "Belum ada perangkat yang tersambung. "
                             "Buka halaman Tsunagu-Pad di iPad atau HP, lalu coba lagi.");

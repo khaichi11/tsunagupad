@@ -1,6 +1,7 @@
 /* Tsunagu-Pad untuk Windows: fungsi yang menggantikan bagian khusus Linux.
  *
  *   sys.c      proses, alamat jaringan, kode acak, on/off/status
+ *   teks.c     UTF-8 <-> UTF-16
  *   display.c  daftar monitor, pengawas ukuran layar, layar kedua (monitor virtual)
  *   input.c    SendInput dan pena Windows Ink dengan tekanan dan kemiringan
  *   inhibit.c  menahan layar mati dan kunci otomatis
@@ -18,6 +19,7 @@
 #include <glib.h>
 
 #include "../tsunagupad.h"
+#include "teks.h"
 
 /* Satu monitor aktif. Koordinat dalam piksel fisik pada desktop virtual,
  * karena proses ini sadar DPI per monitor. */
@@ -47,6 +49,7 @@ char *win_exe_path(void);
 char *win_state_dir(void);              /* %LOCALAPPDATA%\tsunagupad, dibuat bila belum ada */
 char *win_program_data_dir(void);       /* %ProgramData%\TsunaguPad */
 void win_quit_watch(GMainLoop *loop);
+gboolean win_diminta_berhenti(void);
 gboolean win_dihentikan_konsol(void);       /* pengguna menekan Ctrl+C atau menutup terminalnya */
 void win_stop_stale_share(guint port);
 guint32 win_port_owner(guint port);     /* PID yang mendengarkan port TCP, 0 bila tidak ada */
@@ -56,6 +59,7 @@ void *win_create_quit_event(void);      /* HANDLE event bernama untuk diminta be
 gboolean win_console_session(void);     /* proses ini ada di sesi konsol yang aktif */
 gboolean win_is_elevated(void);
 int win_cmd_on(int argc, char **argv);
+void win_lepas(const char *const *args);        /* jalankan lagi program ini, lepas dari terminal */
 int win_cmd_off(void);
 int win_cmd_status(void);
 char *win_find_uxplay(void);
@@ -65,8 +69,6 @@ char *win_find_uxplay(void);
 gboolean win_run(const char *const *argv, const char *input, char **output, int *exit_code,
                  GError **error);
 char *win_quote_args(const char *const *argv);
-wchar_t *win_utf16(const char *utf8);
-char *win_utf8(const wchar_t *utf16);
 
 /* ---------- lampiran.c ---------- */
 

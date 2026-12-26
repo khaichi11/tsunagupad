@@ -127,6 +127,9 @@ GPtrArray *tsunagu_alamat(void);
 /* Alamat komputer ini dicapai lewat apa: usb | hotspot | tailscale | wifi | komputer. */
 const char *tsunagu_jalur(const char *alamat);
 
+/* main.c: alamat yang bisa dibuka iPad sekarang, lengkap dengan kode aksesnya, dipisah spasi. */
+char *tsunagu_urls(guint port);
+
 /* json.c: objek JSON dari jaringan, milik p; NULL bila tidak sah */
 JsonObject *tsunagu_json(JsonParser *p, const char *d, gsize n);
 /* Nama perangkat dari jaringan, siap ditampilkan. */
@@ -143,7 +146,7 @@ void server_send_kabel(GBytes *pesan, gpointer app);
 void server_client_kirim(Client *c, const guint8 *d, gsize n);     /* pesan biner terenkripsi */
 void server_client_tolak(Client *c, const char *message);
 const char *server_client_jalur(Client *c);     /* lihat tsunagu_jalur */
-gboolean server_kirim_berkas(App *app, const char *path, GError **error);
+gboolean server_kirim_berkas(App *app, const char *berkas, GError **error);     /* path atau file:// */
 gboolean server_alamat_lokal(GSocketAddress *sa);
 void server_batas_pesan(SoupWebsocketConnection *conn, guint64 byte);
 void server_minta_kiriman(const char *id, const char *dari, const char *isi);  /* tanyakan ke pengguna */

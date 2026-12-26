@@ -291,20 +291,24 @@ typedef struct {
     const char *airplay;        /* UxPlay dengan nama ini ikut dihentikan */
 } Lama;
 
+static int port_dari(char **argv, int argc)
+{
+    int port = 8765;
+    for (int i = 2; i < argc; i++) {
+        if (g_str_has_prefix(argv[i], "--port="))
+            port = atoi(argv[i] + 7);
+        else if ((g_str_equal(argv[i], "--port") || g_str_equal(argv[i], "-p")) && i + 1 < argc)
+            port = atoi(argv[++i]);
+    }
+    return port;
+}
+
 static gboolean match_lama(char **argv, int argc, gpointer data)
 {
     const Lama *l = data;
     if (argc >= 2 && is_program(argv[0], "tsunagupad") &&
-        (g_str_equal(argv[1], "share") || g_str_equal(argv[1], "receive"))) {
-        int port = 8765;
-        for (int i = 2; i < argc; i++) {
-            if (g_str_has_prefix(argv[i], "--port="))
-                port = atoi(argv[i] + 7);
-            else if ((g_str_equal(argv[i], "--port") || g_str_equal(argv[i], "-p")) && i + 1 < argc)
-                port = atoi(argv[++i]);
-        }
-        return port == l->port;
-    }
+        (g_str_equal(argv[1], "share") || g_str_equal(argv[1], "receive")))
+        return port_dari(argv, argc) == l->port;
     if (!l->airplay || argc < 1 || !is_program(argv[0], "uxplay"))
         return FALSE;
     for (int i = 1; i + 1 < argc; i++)
@@ -431,6 +435,17 @@ static gboolean siap_hitung(Siap *s)
     s->urls = g_string_free(urls, FALSE);
     s->pertama = pertama;
     return baru;
+}
+
+char *tsunagu_urls(guint port)
+{
+    App app = { .port = port, .token = load_token(FALSE) };
+    Siap s = { .app = &app };
+    siap_hitung(&s);
+    g_free(app.token);
+    g_free(s.pertama);
+    g_free(s.jalur);
+    return s.urls;
 }
 
 static void siap_kabari(Siap *s)
@@ -654,10 +669,16 @@ static int cmd_share(int argc, char **argv)
             preset = i;
     if (preset < 0)
         return fail("Kualitas tidak dikenal (pilih hemat, lancar, seimbang, tajam, atau monitor)");
+    app.web_dir = find_web_dir(web_dir);
+    if (!app.web_dir)
+        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
 
 #ifdef G_OS_WIN32
     if (!g_str_equal(app.backend, "auto") && !g_str_equal(app.backend, "dxgi"))
         return fail("Backend tidak dikenal (di Windows pilih auto atau dxgi)");
+
+    app.loop = g_main_loop_new(NULL, FALSE);
+    win_quit_watch(app.loop);
 
     /* Proses lama yang masih memegang port dihentikan dulu, lalu encoder dicek
      * sebelum monitor virtual dipasang, supaya tata letak layar tidak berubah
@@ -689,6 +710,8 @@ static int cmd_share(int argc, char **argv)
             if (endp == scale || vscale < 0.5 || vscale > 4)
                 return fail("Nilai --scale harus antara 0.5 dan 4, atau kata ikut");
         }
+        if (win_diminta_berhenti())
+            return 0;
         GError *verr = NULL;
         app.vdisp = vdisp_open(vw & ~1, vh & ~1, vscale, &verr);
         if (!app.vdisp)
@@ -857,18 +880,20 @@ static int cmd_share(int argc, char **argv)
 #endif /* G_OS_WIN32 */
 
     atur_aliran(&app, preset, second != NULL);
-
-    app.web_dir = find_web_dir(web_dir);
-    if (!app.web_dir)
-        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
     app.token = load_token(reset_token);
 
     if (app.allow_input)
         app.input = input_new(&app);
 
+#ifndef G_OS_WIN32
     app.loop = g_main_loop_new(NULL, FALSE);
-    if (!server_start(&app, &err))
+#endif
+    if (!server_start(&app, &err)) {
+#ifdef G_OS_WIN32
+        vdisp_close(app.vdisp);
+#endif
         return fail(err->message);
+    }
     if (review)
         tinjau_mulai(&app);
 
@@ -883,14 +908,14 @@ static int cmd_share(int argc, char **argv)
     g_printerr("Tsunagu-Pad siap. Buka di Safari iPad: %s\n", siap.pertama);
 
 #ifdef G_OS_WIN32
-    win_quit_watch(app.loop);
     /* Monitor yang dibagikan bisa dicabut atau diubah resolusinya. Area lama
      * membuat iPad hanya menampilkan sebagian layar, jadi proses keluar dengan
      * kode 3 dan panel menyalakannya lagi dengan ukuran yang benar. Layar kedua
      * tidak diawasi: tata letaknya justru diubah oleh program ini sendiri. */
     if (app.monitor && !app.vdisp)
         win_screen_watch(&app, app.loop, &screen_changed);
-    g_main_loop_run(app.loop);
+    if (!win_diminta_berhenti())
+        g_main_loop_run(app.loop);
 
     g_source_remove(siap_timer);
     localsend_free(g_steal_pointer(&app.localsend));
@@ -991,19 +1016,21 @@ static int cmd_receive(int argc, char **argv)
         return fail(err->message);
     g_option_context_free(ctx);
 
+    app.port = port;
+    app.web_dir = find_web_dir(web_dir);
+    if (!app.web_dir)
+        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
+    app.loop = g_main_loop_new(NULL, FALSE);
+
 #ifdef G_OS_WIN32
+    win_quit_watch(app.loop);
     win_stop_stale_receive();
     win_stop_stale_share(port);
 #else
     stop_stale(match_lama, &(Lama) { .port = port, .airplay = airplay.nama });
 #endif
 
-    app.port = port;
-    app.web_dir = find_web_dir(web_dir);
-    if (!app.web_dir)
-        return fail("Folder web Tsunagu-Pad tidak ditemukan (pakai --web-dir)");
     app.token = load_token(reset_token);
-    app.loop = g_main_loop_new(NULL, FALSE);
     app.nama_airplay = airplay.nama;
     app.hp = hp_new(&app, !app.no_cable, !no_window);
     if (!server_start(&app, &err))
@@ -1046,12 +1073,12 @@ static int cmd_receive(int argc, char **argv)
                airplay.nama, siap.pertama);
 
 #ifdef G_OS_WIN32
-    win_quit_watch(app.loop);
+    if (!win_diminta_berhenti())
 #else
     g_unix_signal_add(SIGINT, on_quit_signal, app.loop);
     g_unix_signal_add(SIGTERM, on_quit_signal, app.loop);
 #endif
-    g_main_loop_run(app.loop);
+        g_main_loop_run(app.loop);
 
     g_source_remove(siap_timer);
     airplay_free(g_steal_pointer(&app.airplay));
@@ -1313,17 +1340,18 @@ static int cmd_off(void)
 static int cmd_status(void)
 {
     pid_t pid = running_share();
-    g_print("Berbagi layar : %s\n", pid ? "aktif" : "mati");
-    if (pid) {
-        char *urls = last_ready_urls();
-        if (urls) {
-            char **list = g_strsplit(urls, " ", -1);
-            for (int u = 0; list[u]; u++)
-                g_print("Alamat        : %s\n", list[u]);
-            g_strfreev(list);
-        }
+    int argc = 0;
+    char **argv = pid ? process_argv(pid, &argc) : NULL;
+    g_print("Berbagi layar : %s\n", argv ? "aktif" : "mati");
+    if (argv) {
+        char *urls = tsunagu_urls(port_dari(argv, argc));
+        char **list = g_strsplit(urls, " ", -1);
+        for (int u = 0; list[u]; u++)
+            g_print("Alamat        : %s\n", list[u]);
+        g_strfreev(list);
         g_free(urls);
     }
+    g_strfreev(argv);
     char *out = NULL;
     if (g_spawn_command_line_sync("systemctl is-active tsunagupad-hotspot.service",
                                   &out, NULL, NULL, NULL) && out) {
@@ -1433,9 +1461,12 @@ static int cmd_send(int argc, char **argv)
     GStrvBuilder *b = g_strv_builder_new();
     for (char **p = pilihan ? pilihan : argv + 1; !e && p && *p; p++) {
         GFile *f = g_file_new_for_commandline_arg(*p);
-        char *path = g_file_get_path(f);
-        if (path)
-            g_strv_builder_add(b, path);
+        char *path = g_file_get_path(f), *uri = g_file_get_uri(f);
+        if (!path)
+            g_set_error(&e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%s tidak ada di komputer ini. Simpan dulu di sini, lalu kirim.", uri);
+        else    /* D-Bus hanya membawa teks UTF-8, sedangkan nama berkas boleh byte apa pun */
+            g_strv_builder_add(b, g_utf8_validate(path, -1, NULL) ? path : uri);
+        g_free(uri);
         g_free(path);
         g_object_unref(f);
     }
@@ -1492,6 +1523,26 @@ static void usage(void)
 #endif
 }
 
+/* Ukuran layar berubah (kode 3). Panel, systemd, dan layanan Windows menyalakannya lagi sendiri;
+ * yang dinyalakan dari terminal lewat `tsunagupad on` menyalakan dirinya sendiri. */
+static void mulai_ulang(char **argv)
+{
+    GPtrArray *a = g_ptr_array_new();
+    for (char **p = argv; *p; p++)
+        if (!g_str_equal(*p, "--reset-token") && !g_str_equal(*p, "--pick-screen"))
+            g_ptr_array_add(a, *p);
+    g_ptr_array_add(a, NULL);
+#ifdef G_OS_WIN32
+    win_lepas((const char *const *) a->pdata);
+#else
+    for (int fd = 3; fd < 4096; fd++)
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+    execv(argv[0], (char **) a->pdata);
+    execv("/proc/self/exe", (char **) a->pdata);        /* programnya baru saja diperbarui */
+#endif
+    g_ptr_array_free(a, TRUE);
+}
+
 /* exit() menunggu utas yang masih mencari nama iPad di jaringan, sampai lima detik. Semuanya
  * sudah dibereskan, jadi langsung keluar. */
 static int keluar(int kode)
@@ -1532,8 +1583,13 @@ int main(int argc, char **argv)
         g_unsetenv("GIO_USE_VFS");      /* tidak menurun ke browser yang dibuka */
     }
 #endif
-    if (g_str_equal(cmd, "share"))
-        return keluar(cmd_share(argc - 1, argv + 1));
+    if (g_str_equal(cmd, "share")) {
+        char **semula = g_getenv("TSUNAGUPAD_DETACHED") ? g_strdupv(argv) : NULL;   /* opsinya diambil dari argv */
+        int kode = cmd_share(argc - 1, argv + 1);
+        if (kode == 3 && semula)
+            mulai_ulang(semula);
+        return keluar(kode);
+    }
     if (g_str_equal(cmd, "receive"))
         return keluar(cmd_receive(argc - 1, argv + 1));
 #ifdef G_OS_WIN32

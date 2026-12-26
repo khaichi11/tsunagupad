@@ -15,6 +15,7 @@ typedef void (*BerkasHasil)(const char *nama, const char *galat, gpointer user);
 Berkas *berkas_new(const char *dari, BerkasKirim kirim, gpointer user);
 void berkas_pesan(Berkas *b, const guint8 *d, gsize n);     /* isi pesan tanpa 'F' */
 gboolean berkas_kirim(Berkas *b, const char *path, BerkasHasil hasil, gpointer user, GError **error);
+gboolean berkas_ada(const char *path, GError **error);  /* bukan folder, dan memang ada */
 void berkas_free(Berkas *b);
 
 /* Berkas masuk ditulis di thread sendiri, ke folder Unduhan atau ditahan untuk ditinjau dulu

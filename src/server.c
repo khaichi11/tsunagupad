@@ -577,16 +577,24 @@ static void berkas_hasil(const char *nama, const char *galat, gpointer data)
     tsunagu_event("berkas", "state", galat ? "gagal" : "terkirim", "nama", nama, "message", galat ? galat : "", NULL);
 }
 
-/* Berkas dari laptop ini ke perangkat yang sedang tersambung, atau lewat LocalSend. */
-gboolean server_kirim_berkas(App *app, const char *path, GError **error)
+/* Berkas dari laptop ini ke perangkat yang sedang tersambung, atau lewat LocalSend. Nama berkas
+ * di Linux boleh bukan UTF-8; yang seperti itu datang sebagai alamat file://. */
+gboolean server_kirim_berkas(App *app, const char *berkas, GError **error)
 {
-    if (hp_tersambung(app->hp))
-        return hp_kirim_berkas(app->hp, path, error);
-    if (penerima_berkas && penerima_berkas->len) {
+    char *path = g_str_has_prefix(berkas, "file://") ? g_filename_from_uri(berkas, NULL, error) : g_strdup(berkas);
+    gboolean ok = FALSE;
+    if (!path)
+        return FALSE;
+    if (hp_tersambung(app->hp)) {
+        ok = hp_kirim_berkas(app->hp, path, error);
+    } else if (penerima_berkas && penerima_berkas->len) {
         Client *c = penerima_berkas->pdata[penerima_berkas->len - 1];
-        return berkas_kirim(berkas_klien(c), path, berkas_hasil, NULL, error);
+        ok = berkas_kirim(berkas_klien(c), path, berkas_hasil, NULL, error);
+    } else {
+        ok = localsend_kirim(app->localsend, path, error);
     }
-    return localsend_kirim(app->localsend, path, error);
+    g_free(path);
+    return ok;
 }
 
 /* Jam HP dalam ms. Angka yang tidak masuk akal dijepit: selisihnya tetap muat, dan yang disimpan
@@ -721,18 +729,19 @@ static void save_gambar(JsonObject *o)
     gboolean ok = raw && len > 8 && len <= GAMBAR_MAKS &&
                   ((ext[0] == 'j' && raw[0] == 0xFF && raw[1] == 0xD8) ||
                    (ext[0] == 'p' && memcmp(raw, "\x89PNG", 4) == 0));
+    char *dir = gambar_dir();
     if (ok) {
-        char *dir = gambar_dir();
         g_mkdir_with_parents(dir, 0700);
-        for (int i = 0; i < 2; i++) {     /* buang versi berformat lain */
-            char *f = g_strdup_printf("%s/%s.%s", dir, nama, i == 0 ? "jpg" : "png");
-            g_remove(f);
-            g_free(f);
-        }
+        /* Yang lama baru dibuang sesudah yang baru benar-benar tersimpan. */
         char *path = g_strdup_printf("%s/%s.%s", dir, nama, ext);
-        g_file_set_contents_full(path, (const char *) raw, len, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+        char *lama = g_strdup_printf("%s/%s.%s", dir, nama, ext[0] == 'j' ? "png" : "jpg");
+        ok = g_file_set_contents_full(path, (const char *) raw, len, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+        if (ok)
+            g_remove(lama);
         g_free(path);
-
+        g_free(lama);
+    }
+    if (ok) {
         JsonParser *parser = json_parser_new();
         JsonObject *idx = gambar_indeks_muat(parser);
         JsonBuilder *b = json_builder_new();
@@ -759,8 +768,8 @@ static void save_gambar(JsonObject *o)
         json_node_unref(root);
         g_object_unref(b);
         g_object_unref(parser);
-        g_free(dir);
     }
+    g_free(dir);
     g_free(raw);
 }
 
@@ -1321,18 +1330,18 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
     } else if (g_strcmp0(method, "Tinjau") == 0) {
         tinjau_buka();
     } else if (g_strcmp0(method, "KirimBerkas") == 0) {
+        /* Satu yang gagal, mis. folder yang ikut terpilih, tidak menahan berkas lainnya. */
         const char **daftar;
+        GError *galat = NULL;
         g_variant_get(params, "(^a&s)", &daftar);
-        for (int i = 0; daftar[i]; i++) {
-            GError *e = NULL;
-            if (!server_kirim_berkas(izin_app, daftar[i], &e)) {
-                g_dbus_method_invocation_return_dbus_error(inv, IZIN_IFACE ".Gagal", e->message);
-                g_error_free(e);
-                g_free(daftar);
-                return;
-            }
-        }
+        for (int i = 0; daftar[i]; i++)
+            server_kirim_berkas(izin_app, daftar[i], galat ? NULL : &galat);
         g_free(daftar);
+        if (galat) {
+            g_dbus_method_invocation_return_dbus_error(inv, IZIN_IFACE ".Gagal", galat->message);
+            g_error_free(galat);
+            return;
+        }
     } else if (g_strcmp0(method, "JawabKiriman") == 0) {
         const char *id;
         gboolean terima;
@@ -1951,8 +1960,13 @@ gboolean server_start(App *app, GError **error)
             g_clear_error(error);
             ok = TRUE;
         }
-    if (ok)
+    if (ok) {
         pencari = cari_new(app);
+    } else if (g_error_matches(*error, G_IO_ERROR, G_IO_ERROR_ADDRESS_IN_USE)) {
+        g_clear_error(error);
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_ADDRESS_IN_USE,
+                    "Port %u sedang dipakai program lain. Tutup program itu, lalu nyalakan lagi.", app->port);
+    }
     return ok;
 }
 

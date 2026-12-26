@@ -41,7 +41,7 @@ all: build/tsunagupad.exe build/tsunagupad-tray.exe
 build/tsunagupad.exe: $(WIN_OBJ) build/win/tsunagupad.res.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(DAEMON_LIBS)
 
-build/tsunagupad-tray.exe: tray/tray.c src/win/lahirkan.c build/win/tray.res.o | src/win/lahirkan.h
+build/tsunagupad-tray.exe: tray/tray.c src/win/lahirkan.c src/win/teks.c build/win/tray.res.o | src/win/lahirkan.h src/win/teks.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(TRAY_CFLAGS) $(LDFLAGS) -mwindows -o $@ $^ $(TRAY_LIBS)
 
 # Ketergantungan header dicatat kompiler sendiri (-MMD).

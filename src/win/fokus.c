@@ -23,12 +23,9 @@ typedef struct {
 static gboolean cocok(HWND hwnd, char **kata)
 {
     wchar_t judul[512];
-    int n = GetWindowTextW(hwnd, judul, G_N_ELEMENTS(judul));
-    if (n <= 0)
+    if (GetWindowTextW(hwnd, judul, G_N_ELEMENTS(judul)) <= 0)
         return FALSE;
-    char *utf8 = g_utf16_to_utf8((const gunichar2 *) judul, n, NULL, NULL, NULL);
-    if (!utf8)
-        return FALSE;
+    char *utf8 = win_utf8(judul);
     char *kecil = g_utf8_strdown(utf8, -1);
     gboolean ok = FALSE;
     for (char **k = kata; *k && !ok; k++)
