@@ -38,7 +38,7 @@ using Windows.Devices.Radios;
 using Windows.Foundation;
 using Windows.Foundation.Metadata;
 
-[assembly: AssemblyTitle("Tsunagu-Pad: mouse dan keyboard Bluetooth untuk iPad")]
+[assembly: AssemblyTitle("Tsunagu-Pad: Bluetooth mouse and keyboard for the iPad")]
 [assembly: AssemblyProduct("Tsunagu-Pad")]
 [assembly: TargetFramework(".NETFramework,Version=v4.7.2")]
 

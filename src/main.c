@@ -654,7 +654,7 @@ static int cmd_share(char **argv)
         { "allow-public", 0, 0, G_OPTION_ARG_NONE, &app.allow_public,
           _("Terima iPad dari alamat publik (bawaan: hanya jaringan lokal dan Tailscale)"), NULL },
         { "no-cable", 0, 0, G_OPTION_ARG_NONE, &app.no_cable,
-          "Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin", NULL },
+          _("Perlakukan kabel USB-C seperti jaringan biasa: tetap perlu QR dan izin"), NULL },
         { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, _("Jangan terima berkas dari aplikasi LocalSend"), NULL },
         { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
         { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, _("Pola uji, bukan layar asli"), NULL },
@@ -855,7 +855,7 @@ static int cmd_share(char **argv)
             if (!g_str_equal(app.backend, "portal") && virtmon_available())
                 app.portal = portal_open_gnome(&app, &perr);
             if (!app.portal && g_str_equal(app.backend, "gnome"))
-                return fail(perr ? perr->message : "Sesi ini bukan GNOME di Wayland");
+                return fail(perr ? perr->message : _("Sesi ini bukan GNOME di Wayland"));
             if (!app.portal) {
                 if (perr)
                     g_printerr(_("tsunagupad: lewat GNOME langsung gagal (%s), memakai portal\n"), perr->message);
@@ -1000,7 +1000,7 @@ static int cmd_receive(char **argv)
     char *web_dir = NULL;
 
     GOptionEntry entries[] = {
-        { "name", 'n', 0, G_OPTION_ARG_STRING, &airplay.nama, _("Nama yang muncul di Screen Mirroring iPad"), "NAMA" },
+        { "name", 'n', 0, G_OPTION_ARG_STRING, &airplay.nama, _("Nama yang muncul di Screen Mirroring iPad"), _("NAMA") },
         { "fps", 0, 0, G_OPTION_ARG_INT, &airplay.fps, _("AirPlay: frame per detik maksimum (bawaan 60)"), "N" },
         { "fullscreen", 'f', 0, G_OPTION_ARG_NONE, &airplay.penuh, _("AirPlay: tampilkan layar penuh"), NULL },
         { "pin", 0, 0, G_OPTION_ARG_NONE, &airplay.pin, "AirPlay: minta PIN 4 digit saat menyambung", NULL },
@@ -1345,7 +1345,7 @@ static int cmd_off(void)
         return 0;
     }
     stop_stale(match_share, NULL);
-    g_print("Tsunagu-Pad dihentikan.\n");
+    g_print(_("Tsunagu-Pad dihentikan.\n"));
     return 0;
 }
 
@@ -1354,12 +1354,12 @@ static int cmd_status(void)
     pid_t pid = running_share();
     int argc = 0;
     char **argv = pid ? process_argv(pid, &argc) : NULL;
-    g_print(_("Berbagi layar : %s\n"), argv ? "aktif" : "mati");
+    g_print(_("Berbagi layar : %s\n"), argv ? _("aktif") : _("mati"));
     if (argv) {
         char *urls = tsunagu_urls(port_dari(argv, argc));
         char **list = g_strsplit(urls, " ", -1);
         for (int u = 0; list[u]; u++)
-            g_print("Alamat        : %s\n", list[u]);
+            g_print(_("Alamat        : %s\n"), list[u]);
         g_strfreev(list);
         g_free(urls);
     }

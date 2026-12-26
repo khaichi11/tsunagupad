@@ -295,9 +295,14 @@ try {
   /* ---------- Blueman memanggil iPad ini tiap menit ---------- */
   harap('tanpa Blueman tidak ada yang ditanyakan', await j.nilai('!diusik'));
   blueman('set', "[('IPADPERTAMA', '0'), ('AA:BB', '1')]");
-  await j.kirim('Page.reload');
-  await tunggu(500);
-  await sampai(async () => { try { return await j.nilai("keadaan === 'tersambung'"); } catch { return false; } });
+  /* Setelan tiruannya berupa berkas; di mesin yang sibuk programnya baru membacanya sesaat kemudian. */
+  for (let i = 0; i < 6; i++) {
+    await j.kirim('Page.reload');
+    await tunggu(500);
+    await sampai(async () => { try { return await j.nilai("keadaan === 'tersambung'"); } catch { return false; } });
+    if (await j.nilai('diusik')) break;
+    await tunggu(1000);
+  }
   harap('dipanggil Blueman: ditawarkan dihentikan', await sampai(async () => /Blueman keeps calling/.test(await tulisan())), await tulisan());
   await klik('ya');
   harap('dihentikan, dan hanya untuk iPad ini', await sampai(async () => !/Blueman/.test(await tulisan())) && blueman('get') === "[('AA:BB', '1')]", blueman('get'));

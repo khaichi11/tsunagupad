@@ -775,7 +775,7 @@ static int service_uninstall(void)
     g_remove(token);
     g_free(flag);
     g_free(token);
-    g_print("Layanan Tsunagu-Pad dihapus.\n");
+    g_print(_("Layanan Tsunagu-Pad dihapus.\n"));
     return 0;
 }
 

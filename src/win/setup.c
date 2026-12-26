@@ -297,7 +297,7 @@ static void remove_driver_packages(void)
         if (ours) {
             wchar_t *w = win_utf16(name);
             if (SetupUninstallOEMInfW(w, SUOI_FORCEDELETE, NULL))
-                g_print("Paket driver %s dihapus.\n", name);
+                g_print(_("Paket driver %s dihapus.\n"), name);
             g_free(w);
         }
         g_free(data);

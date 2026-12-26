@@ -327,7 +327,7 @@ static Perangkat *catat(Localsend *l, JsonObject *o, const char *ip)
     g_free(kunci);
     g_free(p->alias);
     g_free(p->ip);
-    p->alias = tsunagu_nama(teks_dari(o, "alias"), "Perangkat");
+    p->alias = tsunagu_nama(teks_dari(o, "alias"), _("Perangkat"));
     p->ip = g_strdup(ip);
     p->port = (guint16) port;
     p->https = https;
@@ -649,7 +649,7 @@ static void tawaran(Localsend *l, SoupServerMessage *m, const char *ip)
     s->l = l;
     token_acak(s->id);
     s->ip = g_strdup(ip);
-    s->alias = tsunagu_nama(teks_dari(info, "alias"), "Perangkat");
+    s->alias = tsunagu_nama(teks_dari(info, "alias"), _("Perangkat"));
     GSocket *soket = soup_server_message_get_socket(m);
     s->sidik = soket ? g_strdup(g_object_get_data(G_OBJECT(soket), SIDIK_TAMU)) : NULL;
     s->item = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, item_free);
@@ -965,7 +965,7 @@ static void unggahan_selesai(GObject *o, GAsyncResult *r, gpointer data)
     if (b)
         g_bytes_unref(b);
     char *sebab = e ? g_strdup(e->message) : status == 200 || status == 204 ? NULL :
-                  g_strdup_printf("%s menjawab %u", k->ke->alias, status);
+                  g_strdup_printf(_("%s menjawab %u"), k->ke->alias, status);
     g_clear_error(&e);
     kabar_kirim(k->path->pdata[k->i], sebab);
     k->i++;
@@ -1035,9 +1035,9 @@ static void tawaran_dijawab(GObject *o, GAsyncResult *r, gpointer data)
     else if (status == 409)
         sebab = g_strdup_printf(_("%s sedang menerima kiriman lain"), k->ke->alias);
     else if (status == 401 || status == 429)
-        sebab = g_strdup_printf("%s meminta PIN. Matikan PIN di setelan LocalSend-nya", k->ke->alias);
+        sebab = g_strdup_printf(_("%s meminta PIN. Matikan PIN di setelan LocalSend-nya"), k->ke->alias);
     else if (status != 200 && status != 204)
-        sebab = g_strdup_printf("%s menjawab %u", k->ke->alias, status);
+        sebab = g_strdup_printf(_("%s menjawab %u"), k->ke->alias, status);
     if (!sebab && status == 200) {
         JsonParser *p = json_parser_new_immutable();
         gsize n;

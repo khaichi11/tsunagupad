@@ -18,6 +18,7 @@
 #endif
 
 #include "airplay.h"
+#include "bahasa.h"
 #include "tsunagupad.h"
 
 #define ULANG_MAKS 30           /* detik */
@@ -64,7 +65,7 @@ static void berhenti(Airplay *a, const char *sebab)
         a->gagal = 0;
     a->gagal++;
     if (a->gagal == 3) {
-        char *m = g_strdup_printf("Penerima AirPlay berhenti terus%s%s", sebab && *sebab ? ": " : ".", sebab ? sebab : "");
+        char *m = g_strdup_printf(_("Penerima AirPlay berhenti terus%s%s"), sebab && *sebab ? ": " : ".", sebab ? sebab : "");
         tsunagu_event("warning", "message", m, NULL);
         g_free(m);
     }

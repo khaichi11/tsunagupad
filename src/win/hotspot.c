@@ -184,11 +184,11 @@ int win_cmd_hotspot(int argc, char **argv)
     } else {
         const char *state = json_object_get_string_member_with_default(o, "state", "inactive");
         if (g_str_equal(what, "on"))
-            g_printerr("Hotspot dinyalakan.\n");
+            g_printerr(_("Hotspot dinyalakan.\n"));
         else if (g_str_equal(what, "off"))
-            g_printerr("Hotspot dimatikan.\n");
+            g_printerr(_("Hotspot dimatikan.\n"));
         else if (g_str_equal(what, "config"))
-            g_printerr("Hotspot disimpan.\n");
+            g_printerr(_("Hotspot disimpan.\n"));
         else
             g_printerr("Hotspot: %s\n", state);
     }

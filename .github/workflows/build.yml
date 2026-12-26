@@ -219,7 +219,7 @@ jobs:
           fi
           python3 -m pip install --quiet --target build/py --no-deps --require-hashes -r tool/uji_bluez.txt
           cc -O1 -g -Wall -Isrc -DIKLAN_RAPAT=2 $(pkg-config --cflags gio-unix-2.0) -o build/uji_bthid \
-            tool/uji_bthid.c src/bthid.c src/bthid_laporan.c $(pkg-config --libs gio-unix-2.0)
+            tool/uji_bthid.c src/bthid.c src/bthid_laporan.c src/bahasa.c $(pkg-config --libs gio-unix-2.0)
           sudo PYTHONPATH=build/py python3 tool/uji_bluez.py build/uji_bthid
       - name: Uji panel di GNOME Shell tanpa layar
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
@@ -537,7 +537,7 @@ jobs:
             [Text.Encoding]::UTF8.GetString($terima, 0, $n)
           }
           $jawab = Minta 'share-on --port 1'
-          if ($jawab -ne 'error opsi --port tidak diizinkan lewat layanan') { throw "opsi terlarang: $jawab" }
+          if ($jawab -ne 'error option --port is not allowed through the service') { throw "opsi terlarang: $jawab" }
           $jawab = Minta 'share-on --quality hemat --no-input'
           if ($jawab -ne 'ok' -or -not (Tunggu 'running')) { throw "share-on: $jawab" }
           $baris = (Get-CimInstance Win32_Process -Filter "Name = 'tsunagupad.exe'").CommandLine
@@ -583,7 +583,7 @@ jobs:
           $lain.Stop()
           Get-Content second3.log, second3.err -ErrorAction SilentlyContinue
           if (-not $selesai -or $p.ExitCode -eq 0) { throw "tetap berjalan walau port-nya terpakai" }
-          if (-not (Select-String -Path second3.log -Pattern 'Port 18767 sedang dipakai' -Quiet)) { throw "alasannya tidak dijelaskan" }
+          if (-not (Select-String -Path second3.log -Pattern 'Port 18767 is used by another program' -Quiet)) { throw "alasannya tidak dijelaskan" }
           if ((& $exe monitors) -match '"virtual":true') { throw "monitor virtual tertinggal sesudah gagal mulai" }
       - name: Uji Windows ke iPad ujung ke ujung (layar sungguhan, monitor utama dan layar tambahan)
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}

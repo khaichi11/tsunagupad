@@ -925,7 +925,7 @@ int win_cmd_off(void)
         return 0;
     }
     if (!pid) {
-        g_print("Tsunagu-Pad dihentikan.\n");
+        g_print(_("Tsunagu-Pad dihentikan.\n"));
         return 0;
     }
     if (!win_signal_quit(pid, 5000) && win_service_installed()) {
@@ -939,18 +939,18 @@ int win_cmd_off(void)
                    "Hentikan dari akun itu, atau jalankan perintah ini sebagai administrator.\n"));
         return 1;
     }
-    g_print("Tsunagu-Pad dihentikan.\n");
+    g_print(_("Tsunagu-Pad dihentikan.\n"));
     return 0;
 }
 
 int win_cmd_status(void)
 {
     guint32 pid = running_share();
-    g_print(_("Berbagi layar : %s\n"), pid ? "aktif" : "mati");
+    g_print(_("Berbagi layar : %s\n"), pid ? _("aktif") : _("mati"));
     if (pid) {
         char *urls = running_urls(pid);
         if (urls)
-            print_urls("Alamat        : ", urls);
+            print_urls(_("Alamat        : "), urls);
         g_free(urls);
     }
     const char *cap = win_hotspot_capability();

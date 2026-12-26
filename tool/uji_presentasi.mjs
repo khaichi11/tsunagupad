@@ -13,7 +13,7 @@ import { bersihkan, izinkan, jalankan, kode, port, rumah } from './daemon.mjs';
 import { hex, rahasia, sidik } from './hp_tiruan.mjs';
 import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
 
-const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}')`;
+const AWAL = `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}'); localStorage.setItem('tsunagupad.lang', 'id')`;
 const alamat = () => `http://127.0.0.1:${port}/presentasi.html#k=${kode()}`;
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -72,6 +72,16 @@ try {
   harap('satu sentuhan sesudah layar mati tetap satu jari', n === 1 && !dicubit, [n, dicubit]);
   harap('tidak ada galat di halaman presentasi', h.catatan.length === 0, h.catatan);
   await h.tutup();
+
+  /* ---------- bahasa Inggris ---------- */
+  const inggris = await peramban.halaman(alamat(), `${AWAL}; localStorage.setItem('tsunagupad.lang', 'en')`);
+  await inggris.sampai('siap');
+  const tersisa = await inggris.nilai(`(() => { const p = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), semua = [];
+    while (p.nextNode()) semua.push(p.currentNode.data);
+    for (const e of document.querySelectorAll('[title], [aria-label], [placeholder]')) semua.push(e.title, e.getAttribute('aria-label') ?? '', e.placeholder ?? '');
+    return semua.filter((x) => /\\b(yang|dan|atau|untuk|dengan|layar|contekan|ini|tidak|belum|ketuk|ubah|buka|tutup|slide saja|berikutnya)\\b/i.test(x)); })()`);
+  harap('halamannya berbahasa Inggris di perangkat lain', !tersisa.length && await inggris.nilai(`$('btn-simpan').textContent`) === 'Save', tersisa);
+  await inggris.tutup();
 
   /* ---------- mode hemat daya ---------- */
   const hemat = await peramban.halaman(alamat(), `${AWAL};

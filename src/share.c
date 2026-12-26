@@ -581,7 +581,7 @@ static gboolean on_bus(GstBus *bus, GstMessage *m, gpointer data)
         char *debug = NULL;
         gst_message_parse_error(m, &err, &debug);
         g_printerr("GStreamer: %s\n%s\n", err->message, debug ? debug : "");
-        char *text = g_strdup_printf("Streaming berhenti: %s", err->message);
+        char *text = g_strdup_printf(_("Streaming berhenti: %s"), err->message);
         g_error_free(err);
         g_free(debug);
 

@@ -14,7 +14,7 @@ import sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 TEKS = r'"(?:[^"\\\n]|\\.)*"(?:\s*"(?:[^"\\\n]|\\.)*")*'
 UMUM = re.compile(r'\b(tidak|gagal|belum|sudah|untuk|yang|dari|bisa|nyalakan|jalankan|perangkat|hanya|dengan|sedang|'
-                  r'menunggu|ditolak|pasang|tersambung)\b', re.I)
+                  r'menunggu|ditolak|pasang|tersambung|dihentikan|berhenti|dihapus|dinyalakan|dimatikan|disimpan|meminta|menjawab|seperti|bukan|alamat|aktif)\b', re.I)
 # Catatan untuk pengembang, bukan untuk pengguna.
 CATATAN = re.compile(r'g_printerr|catat\(|g_warning|g_debug|akhir =')
 galat = []

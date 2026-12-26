@@ -20,6 +20,7 @@ const KATA = ID ? {
     windows: 'antivirus Windows memeriksanya saat disimpan', '': 'belum dipindai antivirus (ClamAV tidak terpasang)' },
   virus: (v) => `Mengandung virus: ${v}. Berkas ini hanya bisa dibuang.`,
   jenis: { gambar: 'Gambar', video: 'Video', suara: 'Audio', pdf: 'PDF', teks: 'Teks', arsip: 'Arsip', dokumen: 'Dokumen', program: 'Program', lain: 'Berkas' },
+  program: (x) => `Program ${x}`,
   kosong: 'Berkas ini kosong.', tanpa: 'Isinya tidak bisa ditampilkan di sini.', putar: 'Browser ini tidak bisa menampilkannya.',
   sebagian: (n) => `\n\n… ${n} berikutnya tidak ditampilkan`,
   tanda: {
@@ -47,6 +48,7 @@ const KATA = ID ? {
     windows: 'Windows antivirus checks it when saved', '': 'not scanned (ClamAV is not installed)' },
   virus: (v) => `Contains a virus: ${v}. This file can only be discarded.`,
   jenis: { gambar: 'Image', video: 'Video', suara: 'Audio', pdf: 'PDF', teks: 'Text', arsip: 'Archive', dokumen: 'Document', program: 'Program', lain: 'File' },
+  program: (x) => `${x} program`,
   kosong: 'This file is empty.', tanpa: 'Its contents can’t be shown here.', putar: 'This browser can’t show it.',
   sebagian: (n) => `\n\n… ${n} more not shown`,
   tanda: {
@@ -240,8 +242,9 @@ function gambar() {
   const b = pilihan;
   if (!b) return;
   $('nama').textContent = $('nama').title = b.nama;
-  const jenis = b.hasil ? KATA.jenis[b.hasil.kelas] + (b.hasil.kelas !== 'pdf' && b.hasil.jenis && !['teks', 'kosong', 'skrip', 'pintasan', 'pemasang'].includes(b.hasil.jenis)
-    ? ` ${b.hasil.jenis.length > 4 && b.hasil.kelas === 'program' ? b.hasil.jenis.replace(/^./, (x) => x.toUpperCase()) : b.hasil.jenis.toUpperCase()}` : '') : '';
+  const h = b.hasil, rinci = h && h.kelas !== 'pdf' && h.jenis && !['teks', 'kosong', 'skrip', 'pintasan', 'pemasang'].includes(h.jenis)
+    ? { windows: 'Windows', linux: 'Linux', mac: 'macOS' }[h.jenis] ?? h.jenis.toUpperCase() : '';
+  const jenis = !h ? '' : rinci && h.kelas === 'program' ? KATA.program(rinci) : `${KATA.jenis[h.kelas]} ${rinci}`.trim();
   const pindai = b.pindai === 'jalan' ? KATA.memindai : virus(b) ? '' : KATA.pindai[b.pindai || (pemindai === 'windows' ? 'windows' : '')];
   $('ket').textContent = [jenis, ukuran(b.ukuran), b.dari && KATA.dari(b.dari), pindai].filter(Boolean).join(' · ');
   const tanda = [...virus(b) ? [{ bahaya: true, teks: KATA.virus(virus(b)) }] : [],

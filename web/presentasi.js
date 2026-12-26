@@ -24,6 +24,134 @@ if (query.get('k')) {
 }
 if (token) $('ke-layar').href = `index.html#k=${encodeURIComponent(token)}`;
 
+/* Teksnya ditulis dalam bahasa Indonesia; di perangkat berbahasa lain diganti dari tabel ini.
+ * Pilihan bahasa di halaman layar penuh ikut berlaku di sini. */
+const EN = {
+  'komentar. Tersimpan di perangkat ini dan dicadangkan di laptop.': 'comment. Saved on this device and backed up on the computer.',
+  'jawaban bila ditanya,': 'answer to a likely question,',
+  'Utama': 'Main',
+  'Sambungan': 'Connection',
+  'Ketuk: mulai/jeda. Tahan: ulang': 'Tap: start or pause. Hold: reset',
+  'Lompat ke slide': 'Go to slide',
+  'Kunci layar': 'Lock the screen',
+  'Coret di slide': 'Draw on the slide',
+  'Huruf lebih kecil': 'Smaller text',
+  'Huruf lebih besar': 'Larger text',
+  'Mode papan': 'Board mode',
+  'Lihat saja': 'View only',
+  'Lihat': 'View',
+  'Sentuh': 'Touch',
+  'Coret': 'Draw',
+  'Merah': 'Red',
+  'Kuning': 'Yellow',
+  'Hijau': 'Green',
+  'Biru': 'Blue',
+  'Putih': 'White',
+  'Ketebalan': 'Thickness',
+  'Urungkan': 'Undo',
+  'Hapus semua coretan': 'Clear all drawings',
+  'Slide sebelumnya': 'Previous slide',
+  'Slide berikutnya': 'Next slide',
+  'Tutup papan': 'Close the board',
+  'Pindah slide di laptop saja, contekan tetap': 'Move only the slide on the computer, keep the notes',
+  'Slide saja mundur': 'Slide only, back',
+  'Slide saja maju': 'Slide only, forward',
+  'Pindah contekan saja, slide tidak berubah': 'Move only the notes, keep the slide',
+  'Contekan saja mundur': 'Notes only, back',
+  'Contekan saja maju': 'Notes only, forward',
+  'Contekan': 'Notes',
+  'Versi contekan': 'Versions of the notes',
+  'Isi atau ganti seluruh contekan': 'Write or replace all notes',
+  'Kosongkan versi ini': 'Empty this version',
+  'Pratinjau layar laptop': 'Preview of the computer screen',
+  'Hapus coretan saat ganti slide': 'Clear drawings when the slide changes',
+  'Presentasi': 'Presentation',
+  'Aplikasi': 'App',
+  'Mulai presentasi (layar penuh)': 'Start the presentation (full screen)',
+  'Mulai dari slide ini': 'Start from this slide',
+  'Keluar presentasi': 'Leave the presentation',
+  'Layar hitam': 'Black screen',
+  'Contekan kembali ke slide pertama': 'Notes back to the first slide',
+  'Jendela tujuan tombol': 'Window that gets the keys',
+  'kosong = jendela yang aktif': 'empty = the active window',
+  'Sebelum tombol dikirim, laptop mengaktifkan jendela yang judulnya memuat salah satu kata ini (pisah dengan koma).': 'Before a key is sent, the computer activates the window whose title has one of these words (separate them with commas).',
+  'Mode layar penuh (mirror)': 'Full screen mode (mirror)',
+  'Selesai': 'Done',
+  'Ketuk untuk memakai versi itu. Semua versi tetap tersimpan di perangkat ini dan di laptop.': 'Tap a version to use it. All versions stay saved on this device and on the computer.',
+  'Salin jadi versi baru': 'Copy to a new version',
+  'Versi baru kosong': 'New empty version',
+  'Ganti nama': 'Rename',
+  'Hapus versi ini': 'Delete this version',
+  'Tutup': 'Close',
+  'Slide dipisah dengan': 'Separate slides with',
+  'atau baris': 'or a line',
+  'kalimat utama,': 'main sentence,',
+  'cara baca,': 'how to say it,',
+  'catatan,': 'note,',
+  'apa yang dilingkari,': 'what to circle,',
+  'cara membaca gambar,': 'how to read a figure,',
+  'Gambar': 'Picture',
+  'Kosongkan': 'Empty',
+  'Contoh': 'Example',
+  'Batal': 'Cancel',
+  'Simpan': 'Save',
+  'Ganti gambar': 'Change picture',
+  'Lingkari / tunjuk': 'Circle / point',
+  'Cara membaca gambar': 'How to read the figure',
+  'Kalau ditanya': 'If asked',
+  'Belum ada contekan. Buka menu (titik tiga di kanan atas) lalu “Isi atau ganti seluruh contekan”, tempel teksnya, lalu Simpan. Tombol Next tetap bisa dipakai tanpa contekan.': 'No notes yet. Open the menu (three dots, top right), choose “Write or replace all notes”, paste the text, and save. The Next button also works without notes.',
+  'Ubah teks slide ini': 'Edit this slide\'s text',
+  'BERIKUTNYA': 'NEXT',
+  'tanpa judul': 'untitled',
+  'Tanpa judul': 'Untitled',
+  'Memori peramban penuh; gambar hanya tersimpan sampai halaman ditutup.': 'The browser storage is full; pictures are kept only until this page closes.',
+  'Gambar itu tidak bisa dibuka di sini.': 'That picture cannot be opened here.',
+  'Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di laptop, lalu pilih Mode Presentasi.': 'There is no access code yet. Scan the QR code in the Tsunagu-Pad panel on the computer, then choose Presentation mode.',
+  'Menunggu izin di laptop. Izinkan perangkat ini di jendela yang muncul di layar laptop.': 'Waiting for permission. Allow this device in the window that opened on the computer.',
+  'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.': 'The computer does not allow keyboard control. Turn on “Allow Remote Interaction” when GNOME asks.',
+  'Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.': 'Wrong access code. Scan the QR code in the Tsunagu-Pad panel again.',
+  'Perangkat ini tidak diizinkan di laptop. Ketuk Next untuk mencoba lagi.': 'This device was not allowed on the computer. Tap Next to try again.',
+  'Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.': 'This address may not connect. Use the local network, the Tsunagu-Pad hotspot, or Tailscale.',
+  'Terlalu banyak kode akses salah. Tunggu satu menit, lalu coba lagi.': 'Too many wrong access codes. Wait a minute, then try again.',
+  'Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.': 'Another device took over. Tap Next to connect again.',
+  'Belum tersambung ke laptop. Menyambung ulang, lalu ketuk lagi.': 'Not connected to the computer. Reconnecting; then tap again.',
+  'Tombol tidak sampai ke laptop. Menyambung ulang, lalu ketuk lagi.': 'The key did not reach the computer. Reconnecting; then tap again.',
+  'Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.': 'That key was held up too long and dropped. Tap again.',
+  'Ditekan terlalu cepat, sebagian diabaikan supaya slide tidak melompat.': 'Pressed too fast; some presses were ignored so the slides do not jump.',
+  'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.': 'The computer does not allow keyboard control. Turn on “Allow Remote Interaction”.',
+  'Terkunci. Tahan ikon gembok sekitar satu detik untuk membuka.': 'Locked. Hold the padlock for about a second to unlock.',
+  'Ini satu-satunya versi; tidak bisa dihapus.': 'This is the only version, so it cannot be deleted.',
+  'Belum ada slide terbaca.': 'No slides found yet.',
+  '{} slide terbaca.': '{} slides found.',
+  'Contekan (semua slide)': 'Notes (all slides)',
+  'Ubah: {}': 'Edit: {}',
+  'slide ini': 'this slide',
+  'Hanya slide ini yang diubah. Baris \\slide{..} di atas boleh diganti judulnya.': 'Only this slide changes. You may edit the title in the \\slide{..} line above.',
+  'Slide ini baru saja diubah dari perangkat lain. Salin teks di atas, tekan Batal, lalu buka lagi.': 'Another device just changed this slide. Copy the text above, press Cancel, and open it again.',
+  'Kosongkan isi versi contekan yang sedang dipakai? Versi lain tetap ada.': 'Empty the version in use? Other versions stay.',
+  'Ganti isi kotak dengan contoh format?': 'Replace the text with the example?',
+  'Gambar "{}" belum ada. Ketuk untuk memilih dari galeri.': 'Picture "{}" is missing. Tap to choose one from the gallery.',
+  'Nama versi baru (salinan dari versi yang aktif):': 'Name of the new version (a copy of the active one):',
+  'Nama versi baru (kosong, lalu tempel skripnya):': 'Name of the new version (empty; then paste your script):',
+  'Versi baru': 'New version',
+  'Nama baru untuk versi ini:': 'New name for this version:',
+  'Hapus versi "{}"? Versi lain tetap ada.': 'Delete version "{}"? Other versions stay.',
+};
+const INGGRIS = (store.get('tsunagupad.lang') || (/^id\b/i.test(navigator.language || '') ? 'id' : 'en')) !== 'id';
+const T = (teks, isi) => ((INGGRIS && EN[teks]) || teks).replace('{}', () => isi);
+if (INGGRIS) {
+  document.documentElement.lang = 'en';
+  document.title = 'Tsunagu-Pad Presentation';
+  const semua = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (semua.nextNode()) {
+    const teks = semua.currentNode.data.trim().replace(/\s+/g, ' ');
+    if (EN[teks]) semua.currentNode.data = semua.currentNode.data.replace(/\S[\s\S]*\S|\S/, () => EN[teks]);
+  }
+  for (const a of ['title', 'aria-label', 'placeholder']) {
+    for (const e of document.querySelectorAll(`[${a}]`)) e.setAttribute(a, T(e.getAttribute(a)));
+  }
+}
+
 const K_TEKS = 'tsunagupad.contekan';
 const K_WAKTU = 'tsunagupad.contekan.t';
 const K_POSISI = 'tsunagupad.contekan.slide';
@@ -32,7 +160,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-24';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-25';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 /* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
@@ -41,7 +169,7 @@ const K_VERSI = 'tsunagupad.contekan.versi';
 let vs = null;   // { aktif, daftar: [{ id, nama, teks }] }
 try { vs = JSON.parse(store.get(K_VERSI) || 'null'); } catch { vs = null; }
 if (!vs || !Array.isArray(vs.daftar) || !vs.daftar.length) {
-  vs = { aktif: 'v1', daftar: [{ id: 'v1', nama: 'Utama', teks: store.get(K_TEKS) || '' }] };
+  vs = { aktif: 'v1', daftar: [{ id: 'v1', nama: T('Utama'), teks: store.get(K_TEKS) || '' }] };
 }
 if (!vs.daftar.some((v) => v.id === vs.aktif)) vs.aktif = vs.daftar[0].id;
 const versiAktif = () => vs.daftar.find((v) => v.id === vs.aktif);
@@ -130,7 +258,7 @@ function blokHtml(par) {
     const [isi, akhir] = ambilKurung(s, m[0].length - 1);
     const sisa = s.slice(akhir).trim();
     const kelas = BLOK[m[1]];
-    const label = LABEL_BLOK[kelas] ? `<span class="label-blok">${LABEL_BLOK[kelas]}</span>` : '';
+    const label = LABEL_BLOK[kelas] ? `<span class="label-blok">${T(LABEL_BLOK[kelas])}</span>` : '';
     return `<p class="${kelas}">${label}${sebaris(isi).replace(/\n/g, '<br>')}</p>` + (sisa ? blokHtml(sisa) : '');
   }
   /* Paragraf yang seluruhnya \textbf{..} dianggap kalimat utama. */
@@ -211,8 +339,7 @@ function tampil() {
   document.documentElement.style.setProperty('--ukuran', `${ukuran}px`);
   if (!slides.length) {
     $('posisi').textContent = '–';
-    el.innerHTML = '<p class="kosong">Belum ada contekan. Buka menu (titik tiga di kanan atas) lalu “Isi atau ganti seluruh contekan”, ' +
-      'tempel teksnya, lalu Simpan. Tombol Next tetap bisa dipakai tanpa contekan.</p>';
+    el.innerHTML = `<p class="kosong">${T('Belum ada contekan. Buka menu (titik tiga di kanan atas) lalu “Isi atau ganti seluruh contekan”, tempel teksnya, lalu Simpan. Tombol Next tetap bisa dipakai tanpa contekan.')}</p>`;
     return;
   }
   posisi = Math.max(0, Math.min(posisi, slides.length - 1));
@@ -221,8 +348,8 @@ function tampil() {
   const s = slides[posisi];
   const nanti = slides[posisi + 1];
   el.innerHTML = judulHtml(s) + s.html +
-    `<button class="ubah-slide" data-ubah="${posisi}"><svg class="i"><use href="#i-ubah"/></svg>Ubah teks slide ini</button>` +
-    (nanti ? `<div class="berikut">BERIKUTNYA&nbsp;&nbsp;<b>${nanti.judul ? sebaris(nanti.judul) : 'tanpa judul'}</b></div>` : '');
+    `<button class="ubah-slide" data-ubah="${posisi}"><svg class="i"><use href="#i-ubah"/></svg>${T('Ubah teks slide ini')}</button>` +
+    (nanti ? `<div class="berikut">${T('BERIKUTNYA')}&nbsp;&nbsp;<b>${nanti.judul ? sebaris(nanti.judul) : T('tanpa judul')}</b></div>` : '');
   el.scrollTop = 0;
   isiGambar(el);
 }
@@ -246,7 +373,7 @@ try {
 function simpanGambar(nama, data, t) {
   gambar.set(nama, { t, data });
   try { localStorage.setItem(K_GAMBAR + nama, JSON.stringify({ t, data })); } catch {
-    pesan('Memori peramban penuh; gambar hanya tersimpan sampai halaman ditutup.');
+    pesan(T('Memori peramban penuh; gambar hanya tersimpan sampai halaman ditutup.'));
   }
 }
 
@@ -262,7 +389,7 @@ function isiGambar(el) {
       f.classList.remove('kosong');
     } else {
       f.classList.add('kosong');
-      f.textContent = `Gambar "${f.dataset.gambar}" belum ada. Ketuk untuk memilih dari galeri.`;
+      f.textContent = T('Gambar "{}" belum ada. Ketuk untuk memilih dari galeri.', f.dataset.gambar);
     }
   });
 }
@@ -297,7 +424,7 @@ function pilihGambar() {
     inp.hidden = true;
     inp.onchange = async () => {
       inp.remove();
-      ok(inp.files[0] ? await kecilkan(inp.files[0]).catch(() => { pesan('Gambar itu tidak bisa dibuka di sini.'); return null; }) : null);
+      ok(inp.files[0] ? await kecilkan(inp.files[0]).catch(() => { pesan(T('Gambar itu tidak bisa dibuka di sini.')); return null; }) : null);
     };
     inp.oncancel = () => { inp.remove(); ok(null); };
     /* Yang tidak ada di halaman bisa dibuang browser sebelum fotonya selesai dipilih. */
@@ -452,7 +579,7 @@ function pesan(t) {
 function connect() {
   clearTimeout(ulangTimer);
   if (!token) {
-    pesan('Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di laptop, lalu pilih Mode Presentasi.');
+    pesan(T('Kode akses belum ada. Pindai QR dari panel Tsunagu-Pad di laptop, lalu pilih Mode Presentasi.'));
     return;
   }
   if (ws) { ws.onclose = null; ws.close(); }
@@ -484,7 +611,7 @@ function connect() {
     if (!msg) { sock.close(4002, 'integrity'); return; }
     if (msg.type === 'menunggu_izin') {
       sock.send(kanal.seal(TsunaguSecure.pesanDaftar()));
-      pesan('Menunggu izin di laptop. Izinkan perangkat ini di jendela yang muncul di layar laptop.');
+      pesan(T('Menunggu izin di laptop. Izinkan perangkat ini di jendela yang muncul di layar laptop.'));
       return;
     }
     if (msg.type === 'welcome') siap = true;
@@ -495,7 +622,7 @@ function connect() {
     if (msg.type === 'welcome') {
       pongTerakhir = Date.now();
       $('titik').classList.add('ok');
-      pesan(msg.input ? '' : 'Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.');
+      pesan(msg.input ? '' : T('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction” saat GNOME meminta izin.'));
       /* Laptop belum punya cadangan: kirim punya HP. */
       setTimeout(() => { if (!terimaCadangan && teks) kirimVersi(); }, 400);
       terimaCadangan = false;
@@ -534,11 +661,11 @@ function connect() {
     batalSemua();
     tutupPeer();
     $('titik').classList.remove('ok');
-    if (ev.code === 4001) pesan(galat && !/kode akses/i.test(galat) ? galat : 'Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.');
-    else if (ev.code === 4005) pesan(galat || 'Perangkat ini tidak diizinkan di laptop. Ketuk Next untuk mencoba lagi.');
-    else if (ev.code === 4003) pesan('Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.');
-    else if (ev.code === 4004) pesan('Terlalu banyak kode akses salah. Tunggu satu menit, lalu coba lagi.');
-    else if (ev.code === 4000) pesan('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.');
+    if (ev.code === 4001) pesan(galat && !/kode akses/i.test(galat) ? galat : T('Kode akses salah. Pindai ulang QR dari panel Tsunagu-Pad.'));
+    else if (ev.code === 4005) pesan(galat || T('Perangkat ini tidak diizinkan di laptop. Ketuk Next untuk mencoba lagi.'));
+    else if (ev.code === 4003) pesan(T('Alamat ini tidak diizinkan menyambung. Pakai jaringan lokal, hotspot Tsunagu-Pad, atau Tailscale.'));
+    else if (ev.code === 4004) pesan(T('Terlalu banyak kode akses salah. Tunggu satu menit, lalu coba lagi.'));
+    else if (ev.code === 4000) pesan(T('Diambil alih perangkat lain. Ketuk Next untuk menyambung lagi.'));
     else ulangTimer = setTimeout(connect, 1200);
   };
 }
@@ -585,7 +712,7 @@ function tekan(...kode) { return kirimTombol(kode, false); }
 function kirimTombol(kode, urut) {
   return new Promise((selesaiKirim) => {
     if (!siap || !ws || ws.readyState !== WebSocket.OPEN || Date.now() - pongTerakhir > 4000) {
-      pesan('Belum tersambung ke laptop. Menyambung ulang, lalu ketuk lagi.');
+      pesan(T('Belum tersambung ke laptop. Menyambung ulang, lalu ketuk lagi.'));
       connect();
       selesaiKirim('putus');
       return;
@@ -593,7 +720,7 @@ function kirimTombol(kode, urut) {
     const n = ++seq;
     const timer = setTimeout(() => {
       selesai(n, 'putus');
-      pesan('Tombol tidak sampai ke laptop. Menyambung ulang, lalu ketuk lagi.');
+      pesan(T('Tombol tidak sampai ke laptop. Menyambung ulang, lalu ketuk lagi.'));
       connect();
     }, 2000);
     menunggu.set(n, { selesai: selesaiKirim, timer });
@@ -606,9 +733,9 @@ function kirimTombol(kode, urut) {
       if (kode.some((k) => k === 'ArrowRight' || k === 'ArrowLeft') && $('cek-hapus-otomatis').checked) hapusCoretan();
     }
     else if (hasil === 'usang') { location.reload(); }
-    else if (hasil === 'basi') pesan('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.');
-    else if (hasil === 'terlalu_cepat') pesan('Ditekan terlalu cepat, sebagian diabaikan supaya slide tidak melompat.');
-    else if (hasil === 'gagal') pesan('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.');
+    else if (hasil === 'basi') pesan(T('Tombol tadi tertahan terlalu lama dan dibuang. Ketuk lagi.'));
+    else if (hasil === 'terlalu_cepat') pesan(T('Ditekan terlalu cepat, sebagian diabaikan supaya slide tidak melompat.'));
+    else if (hasil === 'gagal') pesan(T('Laptop tidak mengizinkan kendali keyboard. Nyalakan “Allow Remote Interaction”.'));
     return hasil === 'ok';
   });
 }
@@ -667,7 +794,7 @@ function bukaDaftar() {
   slides.forEach((s, i) => {
     const b = document.createElement('button');
     b.className = i === posisi ? 'aktif' : '';
-    b.innerHTML = `<span class="no">${String(i + 1).padStart(2, '0')}</span><span>${s.judul ? sebaris(s.judul.replace(/^\s*slide\s+\d+\s*[:.]\s*/i, '')) : 'Tanpa judul'}</span>`;
+    b.innerHTML = `<span class="no">${String(i + 1).padStart(2, '0')}</span><span>${s.judul ? sebaris(s.judul.replace(/^\s*slide\s+\d+\s*[:.]\s*/i, '')) : T('Tanpa judul')}</span>`;
     b.onclick = async () => {
       $('daftar').hidden = true;
       if (cara === 'nomor' && nomorSlide(i)) await keSlide(i);
@@ -778,7 +905,7 @@ $('btn-ulang-posisi').onclick = () => { posisi = 0; tampil(); $('menu').hidden =
 
 function hitung() {
   const n = urai($('teks').value).length;
-  $('hitung').textContent = n ? `${n} slide terbaca.` : 'Belum ada slide terbaca.';
+  $('hitung').textContent = n ? T('{} slide terbaca.', n) : T('Belum ada slide terbaca.');
 }
 let editBagian = null;   // null = seluruh contekan, angka = satu bagian
 let editAsal = '';       // teks bagian itu saat dibuka
@@ -787,7 +914,7 @@ const teksBagian = (x) => x.join('\n').replace(/\s+$/, '');
 $('btn-edit').onclick = () => {
   $('menu').hidden = true;
   editBagian = null;
-  $('judul-editor').textContent = 'Contekan (semua slide)';
+  $('judul-editor').textContent = T('Contekan (semua slide)');
   $('teks').value = teks;
   hitung();
   $('editor').hidden = false;
@@ -800,9 +927,9 @@ $('contekan').addEventListener('click', (e) => {
   const s = slides[Number(b.dataset.ubah)];
   if (!s || !sumberBagian[s.bagian]) return;
   editBagian = s.bagian;
-  $('judul-editor').textContent = `Ubah: ${s.judul || 'slide ini'}`;
+  $('judul-editor').textContent = T('Ubah: {}', s.judul || T('slide ini'));
   $('teks').value = editAsal = teksBagian(sumberBagian[s.bagian]);
-  $('hitung').textContent = 'Hanya slide ini yang diubah. Baris \\slide{..} di atas boleh diganti judulnya.';
+  $('hitung').textContent = T('Hanya slide ini yang diubah. Baris \\slide{..} di atas boleh diganti judulnya.');
   $('editor').hidden = false;
   $('teks').focus();
 });
@@ -815,7 +942,7 @@ $('btn-simpan').onclick = () => {
     /* Selama kotaknya terbuka, contekannya bisa berganti dari perangkat lain. */
     const ke = bagian[editBagian] === editAsal ? editBagian : bagian.indexOf(editAsal);
     if (ke < 0) {
-      $('hitung').textContent = 'Slide ini baru saja diubah dari perangkat lain. Salin teks di atas, tekan Batal, lalu buka lagi.';
+      $('hitung').textContent = T('Slide ini baru saja diubah dari perangkat lain. Salin teks di atas, tekan Batal, lalu buka lagi.');
       return;
     }
     bagian[ke] = baru.replace(/\s+$/, '');
@@ -850,12 +977,12 @@ $('btn-kosongkan').onclick = () => {
 
 /* Hapus seluruh contekan (di perangkat ini dan cadangan di laptop), lalu buka editor kosong. */
 $('btn-hapus-contekan').onclick = () => {
-  if (!confirm('Kosongkan isi versi contekan yang sedang dipakai? Versi lain tetap ada.')) return;
+  if (!confirm(T('Kosongkan isi versi contekan yang sedang dipakai? Versi lain tetap ada.'))) return;
   posisi = 0;
   pakaiTeks('', Date.now(), true);
   $('menu').hidden = true;
   editBagian = null;
-  $('judul-editor').textContent = 'Contekan (semua slide)';
+  $('judul-editor').textContent = T('Contekan (semua slide)');
   $('teks').value = '';
   hitung();
   $('editor').hidden = false;
@@ -863,7 +990,7 @@ $('btn-hapus-contekan').onclick = () => {
 };
 
 $('btn-contoh').onclick = () => {
-  if ($('teks').value.trim() && !confirm('Ganti isi kotak dengan contoh format?')) return;
+  if ($('teks').value.trim() && !confirm(T('Ganti isi kotak dengan contoh format?'))) return;
   $('teks').value = String.raw`% Contoh contekan. Baris diawali % tidak ditampilkan.
 \slide{Slide 1: Title}
 Good morning, everyone. My name is ...
@@ -1328,7 +1455,7 @@ $('btn-kunci').addEventListener('pointerdown', () => {
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $('btn-kunci').addEventListener(n, () => clearTimeout(tahanKunci)));
 $('btn-kunci').addEventListener('click', () => {
-  if (document.body.classList.contains('terkunci')) pesan('Terkunci. Tahan ikon gembok sekitar satu detik untuk membuka.');
+  if (document.body.classList.contains('terkunci')) pesan(T('Terkunci. Tahan ikon gembok sekitar satu detik untuk membuka.'));
   else aturKunci(true);
 });
 aturKunci(store.get(K_KUNCI) === '1');
@@ -1357,14 +1484,14 @@ function idBaru() { return `v${Date.now().toString(36)}`; }
 $('btn-versi').onclick = () => { $('menu').hidden = true; tampilVersi(); $('versi').hidden = false; };
 $('btn-versi-tutup').onclick = () => { $('versi').hidden = true; };
 $('btn-versi-salin').onclick = () => {
-  const nama = (prompt('Nama versi baru (salinan dari versi yang aktif):', `${versiAktif().nama} 2`) || '').trim();
+  const nama = (prompt(T('Nama versi baru (salinan dari versi yang aktif):'), `${versiAktif().nama} 2`) || '').trim();
   if (!nama) return;
   const id = idBaru();
   vs.daftar.push({ id, nama: nama.slice(0, 40), teks });
   pilihVersi(id);
 };
 $('btn-versi-kosong').onclick = () => {
-  const nama = (prompt('Nama versi baru (kosong, lalu tempel skripnya):', 'Versi baru') || '').trim();
+  const nama = (prompt(T('Nama versi baru (kosong, lalu tempel skripnya):'), T('Versi baru')) || '').trim();
   if (!nama) return;
   const id = idBaru();
   vs.daftar.push({ id, nama: nama.slice(0, 40), teks: '' });
@@ -1374,16 +1501,16 @@ $('btn-versi-kosong').onclick = () => {
 };
 $('btn-versi-nama').onclick = () => {
   const v = versiAktif();
-  const nama = (prompt('Nama baru untuk versi ini:', v.nama) || '').trim();
+  const nama = (prompt(T('Nama baru untuk versi ini:'), v.nama) || '').trim();
   if (!nama) return;
   v.nama = nama.slice(0, 40);
   simpanVersi(Date.now(), true);
   tampilVersi();
 };
 $('btn-versi-hapus').onclick = () => {
-  if (vs.daftar.length < 2) { pesan('Ini satu-satunya versi; tidak bisa dihapus.'); return; }
+  if (vs.daftar.length < 2) { pesan(T('Ini satu-satunya versi; tidak bisa dihapus.')); return; }
   const v = versiAktif();
-  if (!confirm(`Hapus versi "${v.nama}"? Versi lain tetap ada.`)) return;
+  if (!confirm(T('Hapus versi "{}"? Versi lain tetap ada.', v.nama))) return;
   vs.daftar = vs.daftar.filter((x) => x.id !== v.id);
   pilihVersi(vs.daftar[0].id);
 };
