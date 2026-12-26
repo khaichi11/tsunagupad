@@ -11,6 +11,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { adb, bukaKolom, bukaSetelan, coba, fokus, KOLOM, LAYAR, MENU, putar, sampai, sh, tangkapLayar, unsur } from './android.mjs';
 import { bersihkan, jalankan, kode, perantara, portJendela, rumah } from './daemon.mjs';
@@ -65,7 +66,36 @@ async function setujui() {
   }, 60000);
   return tampil() ? ditekan.trim() || 'tanpa jendela' : null;
 }
-const sambungkan = () => sh(`am start -W -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=10.0.2.99,10.0.2.2&p=${jalan.port}&n=Laptop&k=${kode()}'`);
+const buka = (h, port, nama, k, tanda = '') => sh(`am start -W ${tanda} -a android.intent.action.VIEW -d 'tsunagupad://sambung?h=${h}&p=${port}&n=${nama}&k=${k}'`);
+const sambungkan = () => buka('10.0.2.99,10.0.2.2', jalan.port, 'Laptop', kode());
+/* Tombol di jendela "Sambungkan ke ...?" milik aplikasinya. */
+const tanyaLaptop = (nomor) => unsur(new RegExp(`resource-id="android:id/button${nomor}"[^>]*package="${PAKET.replaceAll('.', '\\.')}"`));
+
+/* Laptop palsu di jaringan yang sama: sebelum kodenya terbukti pun isinya tidak boleh mematikan aplikasi. */
+async function laptopPalsu() {
+  const jahat = [`{"type":${'['.repeat(60000)}`, '{"type":"challenge","nonce":"%%%%"}'];
+  let ke = 0;
+  const s = http.createServer().on('upgrade', (q, soket) => {
+    const isi = Buffer.from(jahat[ke++ % jahat.length]), kepala = Buffer.alloc(4);
+    soket.on('error', () => {});
+    soket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${
+      createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
+    if (isi.length < 126) soket.write(Buffer.concat([Buffer.from([0x81, isi.length]), isi]));
+    else { kepala[0] = 0x81; kepala[1] = 126; kepala.writeUInt16BE(isi.length, 2); soket.write(Buffer.concat([kepala, isi])); }
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  sh('logcat -c');
+  buka('10.0.2.2', s.address().port, 'Palsu', 'kodelaptoppalsu');
+  await sampai(() => ke >= 1, 15000);
+  await tunggu(1000);
+  buka('10.0.2.2', s.address().port, 'Palsu', 'kodelaptoppalsu');
+  const dua = await sampai(() => ke >= 2, 15000);
+  await tunggu(1000);
+  s.close();
+  s.closeAllConnections();
+  harap('pesan yang dirancang merusak tidak mematikan aplikasi', dua && coba(`pidof ${PAKET}`) && !/FATAL EXCEPTION/.test(coba('logcat -d')),
+    [ke, coba("logcat -d | grep -A6 'FATAL EXCEPTION' | head -20")]);
+}
 
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
@@ -79,8 +109,20 @@ try {
   await pasang('tsunagupad.apk');
   harap('tanpa layanan aksesibilitas di APK utama', !/AccessibilityService/.test(sh(`dumpsys package ${PAKET}`)));
 
+  await laptopPalsu();
+
   /* ---------- menyambung ---------- */
   sambungkan();
+  const tidak = await sampai(() => tanyaLaptop(2), 15000);
+  harap('laptop lain ditanyakan dulu sebelum menggantikan yang tersimpan', tidak && !d.kejadian.some((k) => k.event === 'izin'), [fokus(), d.kejadian]);
+  sh(`input tap ${tidak.tengah}`);
+  await sampai(() => !tanyaLaptop(2) || null, 5000);
+  buka('10.0.2.2', jalan.port, 'Laptop', kode(), '-f 0x00100000');       // dari daftar aplikasi terakhir
+  await tunggu(1500);
+  harap('tautan lama yang diulang Android diabaikan', !tanyaLaptop(2) && !d.kejadian.some((k) => k.event === 'izin'), [fokus(), d.kejadian]);
+  sambungkan();
+  const mau = await sampai(() => tanyaLaptop(1), 15000);
+  sh(`input tap ${mau.tengah}`);
   const izin = await d.sampai((k) => k.event === 'izin' && k.state !== 'selesai', 30000);
   harap('perangkat baru ditanyakan di laptop', izin, coba('logcat -d -t 40 *:E'));
   d.panel('Jawab', izin.sidik ?? izin.id, true);

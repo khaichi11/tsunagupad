@@ -86,7 +86,7 @@ final class TautanUsb extends Tautan {
                     }
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException | StackOverflowError e) {
             putus(PUTUS, e.getMessage());
         }
     }

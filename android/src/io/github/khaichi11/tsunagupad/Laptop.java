@@ -50,6 +50,16 @@ final class Laptop {
         return new Laptop(n == null || n.trim().isEmpty() ? "laptop" : n.trim(), a, p, k);
     }
 
+    /** Semua alamatnya di jaringan sendiri atau Tailscale, sama dengan aturan di laptop
+     *  (src/server.c). Nama host tidak dihitung, karena bisa menunjuk ke mana saja. */
+    synchronized boolean lokal() {
+        for (String h : alamat)
+            if (!h.matches("(10|192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01])|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(\\.\\d{1,3})+"
+                    + "|(?i)(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):[0-9a-f:]+"))
+                return false;
+        return true;
+    }
+
     synchronized List<String> semuaAlamat() {
         return new ArrayList<>(alamat);
     }

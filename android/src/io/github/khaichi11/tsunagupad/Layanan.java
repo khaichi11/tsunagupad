@@ -164,11 +164,17 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ikon_notif),
                         getString(R.string.berhenti), ph).build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                    | (proyeksi != null || bolehLayar ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
-        else
+        if (Build.VERSION.SDK_INT < 29) {
             startForeground(NOTIF, n);
+            return;
+        }
+        int jenis = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+        try {
+            startForeground(NOTIF, n, proyeksi != null || bolehLayar
+                    ? jenis | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : jenis);
+        } catch (SecurityException e) {
+            startForeground(NOTIF, n, jenis);       // izin layarnya dicabut tepat sebelum ini
+        }
     }
 
     private boolean bolehLayar;
@@ -397,6 +403,14 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
         return true;
     }
 
+    private MediaProjection tukar(int kode, Intent data) {
+        try {
+            return getSystemService(MediaProjectionManager.class).getMediaProjection(kode, data);
+        } catch (SecurityException e) {
+            return null;        // izinnya dicabut sebelum sempat dipakai
+        }
+    }
+
     private void mulaiLayar(int kode, Intent data) {
         perluLayar = false;
         if (data == null || tautan == null) {
@@ -409,9 +423,11 @@ public final class Layanan extends Service implements Tautan.Pendengar, Penyandi
          * dan harus sudah dipakai sebelum izinnya ditukar menjadi MediaProjection. */
         bolehLayar = true;
         latar();
-        MediaProjection p = getSystemService(MediaProjectionManager.class).getMediaProjection(kode, data);
-        if (p == null)
+        MediaProjection p = tukar(kode, data);
+        if (p == null) {
+            bolehLayar = false;
             return;
+        }
         lepasLayar();
         proyeksi = p;
         p.registerCallback(new MediaProjection.Callback() {

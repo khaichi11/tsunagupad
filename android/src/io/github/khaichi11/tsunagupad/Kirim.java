@@ -132,9 +132,13 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         Info i = new Info();
         try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE },
                 null, null, null)) {
+            /* Sebagian aplikasi mengembalikan kolomnya dalam susunan sendiri, atau hanya sebagian. */
             if (c != null && c.moveToFirst()) {
-                i.nama = c.isNull(0) ? i.nama : c.getString(0);
-                i.ukuran = c.isNull(1) ? -1 : c.getLong(1);
+                int nama = c.getColumnIndex(OpenableColumns.DISPLAY_NAME), ukuran = c.getColumnIndex(OpenableColumns.SIZE);
+                if (nama >= 0 && !c.isNull(nama))
+                    i.nama = c.getString(nama);
+                if (ukuran >= 0 && !c.isNull(ukuran))
+                    i.ukuran = c.getLong(ukuran);
             }
         } catch (RuntimeException e) {
             /* penyedia yang tidak mendukung pertanyaan ini */

@@ -58,7 +58,8 @@ try {
     harap('alamat mati tidak memperlambat', u.hasil === '127.0.0.1' || lokal.includes(u.hasil), u);
     harap('  waktunya', u.ms < 1500, u);
     u = hp(kode(), port, jauh);
-    harap('laptop ditemukan walau semua alamat lama salah', lokal.includes(u.hasil), [u, lokal]);
+    /* Laptopnya mesin ini sendiri, jadi siarannya bisa juga dijawab lewat loopback. */
+    harap('laptop ditemukan walau semua alamat lama salah', [...lokal, '127.0.0.1'].includes(u.hasil), [u, lokal]);
     harap('  waktunya', u.ms < 3000, u);
     u = hp('kodeyangsalah', port, jauh);
     harap('kode lain tidak menemukannya', u.hasil === 'tidak terjangkau' && u.ms < 8000, u);

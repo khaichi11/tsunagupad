@@ -234,8 +234,13 @@ final class Berkas {
         String n = nama == null ? "" : nama.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         while (n.startsWith("."))
             n = n.substring(1);
-        if (n.length() > 120)
-            n = n.substring(n.length() - 120);
+        /* Batas nama berkas dihitung dalam byte; akhirnya yang dipertahankan, di situ jenisnya. */
+        if (n.length() > 200)
+            n = n.substring(n.length() - 200);
+        while (n.getBytes(StandardCharsets.UTF_8).length > 200)
+            n = n.substring(Character.charCount(n.codePointAt(0)));
+        if (!n.isEmpty() && Character.isLowSurrogate(n.charAt(0)))
+            n = n.substring(1);
         return n.isEmpty() ? "berkas" : n;
     }
 

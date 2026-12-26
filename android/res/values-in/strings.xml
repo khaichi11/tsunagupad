@@ -8,6 +8,9 @@
     <string name="berhenti">Berhenti</string>
     <string name="mulai">Tampilkan layar ini di laptop</string>
     <string name="sambung_lagi">Sambungkan ke %s</string>
+    <string name="tanya_laptop">Sambungkan ke %s?</string>
+    <string name="tanya_laptop_ket">Sebuah tautan ingin menyambungkan HP ini ke komputer lain, di alamat %s. Lanjutkan hanya bila komputer itu milik Anda.</string>
+    <string name="sambungkan">Sambungkan</string>
     <string name="belum">Nyalakan Tsunagu-Pad di laptop (mode HP/iPad ke laptop), lalu colokkan kabel USB atau pindai QR-nya dengan kamera.</string>
     <string name="menyambung">Menyambung ke %s…</string>
     <string name="tunggu_izin">Izinkan HP ini di jendela yang muncul di laptop.</string>

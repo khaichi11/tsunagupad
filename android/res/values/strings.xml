@@ -10,6 +10,9 @@
     <string name="berhenti">Stop</string>
     <string name="mulai">Show this screen on the laptop</string>
     <string name="sambung_lagi">Connect to %s</string>
+    <string name="tanya_laptop">Connect to %s?</string>
+    <string name="tanya_laptop_ket">A link wants to connect this phone to another computer, at %s. Continue only if that computer is yours.</string>
+    <string name="sambungkan">Connect</string>
     <string name="belum">Turn on Tsunagu-Pad on the laptop (phone/iPad to laptop mode), then plug in the USB cable or scan its QR code with the camera.</string>
     <string name="menyambung">Connecting to %s…</string>
     <string name="tunggu_izin">Allow this phone in the window that appears on the laptop.</string>

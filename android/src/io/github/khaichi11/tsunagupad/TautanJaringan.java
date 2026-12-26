@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class TautanJaringan extends Tautan {
-    private static final int MAKS = 8 << 20;
+    private static final int MAKS = 8 << 20, MAKS_AWAL = 1 << 16;     // sebelum laptop terbukti
 
     private final Context konteks;
     private final Laptop laptop;
@@ -111,7 +111,8 @@ final class TautanJaringan extends Tautan {
             jabat(s, in);
             while (hidup)
                 terima(in, s);
-        } catch (IOException | GeneralSecurityException | JSONException e) {
+        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException | StackOverflowError e) {
+            /* Dua yang terakhir dari isi pesan yang dirancang merusak: cukup diputus. */
             putus(kanal == null && soket == null ? TAK_SAMPAI : PUTUS, e.getMessage());
         }
     }
@@ -174,7 +175,7 @@ final class TautanJaringan extends Tautan {
             for (int i = 0; i < 8; i++)
                 len = len << 8 | kepala[i] & 0xff;
         }
-        if (len < 0 || len > MAKS || !akhir)
+        if (len < 0 || len > (siap ? MAKS : MAKS_AWAL) || !akhir)
             throw new IOException("bingkai");
         if (isi.length < len)
             isi = new byte[(int) len];

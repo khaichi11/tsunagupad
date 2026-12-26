@@ -5,6 +5,7 @@ package io.github.khaichi11.tsunagupad;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -68,7 +69,8 @@ public final class Utama extends Activity {
     }
 
     private void terima(Intent i) {
-        if (i == null || i.getAction() == null)
+        /* Dibuka lagi dari daftar aplikasi terakhir: Android mengulang tautan QR yang lama. */
+        if (i == null || i.getAction() == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)
             return;
         switch (i.getAction()) {
             case UsbManager.ACTION_USB_ACCESSORY_ATTACHED:
@@ -79,16 +81,29 @@ public final class Utama extends Activity {
                 break;
             }
             case Intent.ACTION_VIEW: {
-                Laptop l = Laptop.dariTautan(i.getData());
-                if (l != null) {
-                    l.simpan(this);
-                    Layanan.mulai(this, new Intent(Layanan.JARINGAN));
-                }
+                /* Halaman web mana pun bisa memuat tautan ini, jadi laptop yang tersimpan tidak
+                 * diganti diam-diam, dan alamat di luar jaringan sendiri selalu ditanyakan. */
+                Laptop l = Laptop.dariTautan(i.getData()), lama = Laptop.muat(this);
+                if (l == null)
+                    break;
+                if (l.lokal() && (lama == null || lama.kode.equals(l.kode)))
+                    sambung(l);
+                else
+                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle(getString(R.string.tanya_laptop, l.nama))
+                            .setMessage(getString(R.string.tanya_laptop_ket, l.semuaAlamat().get(0)))
+                            .setPositiveButton(R.string.sambungkan, (d, w) -> sambung(l))
+                            .setNegativeButton(R.string.batal, null).show();
                 break;
             }
             default:
                 break;
         }
+    }
+
+    private void sambung(Laptop l) {
+        l.simpan(this);
+        Layanan.mulai(this, new Intent(Layanan.JARINGAN));
     }
 
     @Override
