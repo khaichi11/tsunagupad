@@ -99,6 +99,8 @@ typedef struct {
     gsize isi, terkirim;
 } Arah;
 
+static guint terhubung;             /* sambungan dari jendelanya yang masih ada */
+
 static void arah_baca(Arah *a);
 
 static void arah_selesai(Arah *a)
@@ -116,6 +118,7 @@ static void arah_selesai(Arah *a)
     g_object_unref(p->dekat);
     g_object_unref(p->jauh);
     g_free(p);
+    terhubung--;
 }
 
 static void arah_tulis_selesai(GObject *o, GAsyncResult *r, gpointer data)
@@ -156,6 +159,7 @@ static void jauh_siap(GObject *o, GAsyncResult *r, gpointer data)
     if (!jauh) {
         g_io_stream_close(G_IO_STREAM(dekat), NULL, NULL);
         g_object_unref(dekat);
+        terhubung--;
         return;
     }
     tanpa_tunda(dekat);
@@ -178,6 +182,7 @@ static gboolean masuk(GSocketService *s, GSocketConnection *c, GObject *sumber, 
 {
     Jetson *j = data;
     jendela_tampil(j->jendela);
+    terhubung++;
     GSocketClient *k = g_socket_client_new();
     g_socket_client_set_timeout(k, 0);
     GSocketAddress *al = g_inet_socket_address_new_from_string(j->ip, j->port_jauh);
@@ -255,7 +260,13 @@ static void tampilkan(Jetson *j)
 
 void jetson_jendela(Jetson *j)
 {
-    if (j && j->hidup && !j->jendela) {
+    if (!j || !j->hidup)
+        return;
+    /* Sebagian browser tetap berjalan sesudah jendelanya ditutup; halaman yang masih terbuka
+     * selalu tersambung. */
+    if (j->jendela && !terhubung)
+        jendela_tutup(g_steal_pointer(&j->jendela));
+    if (!j->jendela) {
         j->ditutup = FALSE;
         tampilkan(j);
     }

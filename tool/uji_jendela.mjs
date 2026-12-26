@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /* Uji jendela aplikasi dengan browser yang bermasalah: berhenti sebelum halamannya tampil,
- * lama menutup, tidak mau berhenti, atau tidak bisa jalan sama sekali.
+ * lama menutup, tidak mau berhenti, tetap berjalan sesudah jendelanya ditutup, atau tidak bisa
+ * jalan sama sekali.
  *
  *   dbus-run-session -- node tool/uji_jendela.mjs PROGRAM
  *
  * SPDX-License-Identifier: MIT
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import { bersihkan, jalankan, lingkungan, portJendela, rumah } from './daemon.mjs';
-import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
+import { bersihkan, izinkan, jalankan, lingkungan, portJendela, rumah } from './daemon.mjs';
+import { hex, hpJaringan, rahasia, sidik } from './hp_tiruan.mjs';
+import { halamanTerbuka, harap, lulus, portBebas, tunggu } from './peramban.mjs';
 
 const ulah = path.join(rumah, 'ulah'), catatan = path.join(rumah, 'dibuka'), browser = path.join(rumah, 'browser');
 fs.writeFileSync(browser, `#!/bin/bash
@@ -23,6 +26,7 @@ lambat) trap 'sleep 0.9; kill $anak; wait $anak; exit 0' TERM ;;
 esac
 setpriv --pdeathsig KILL '${lingkungan.TSUNAGUPAD_BROWSER}' "$@" & anak=$!
 while kill -0 $anak 2>/dev/null; do wait $anak; done
+[ "$(cat '${ulah}')" = tinggal ] && { sleep 60 & anak=$!; wait $anak; }
 `, { mode: 0o755 });
 const dibuka = () => (fs.existsSync(catatan) ? fs.readFileSync(catatan, 'utf8').trim().split('\n').map(Number) : []);
 const mulai = (cara) => { fs.writeFileSync(ulah, cara); fs.rmSync(catatan, { force: true }); };
@@ -76,6 +80,38 @@ try {
   await tunggu(3500);
   harap('jendela yang ditutup pengguna tidak muncul lagi', dibuka().length === 1, dibuka());
   harap('berhenti rapi', await d.berhenti() === 0, d.p.exitCode);
+
+  /* ---------- browser yang tetap berjalan di latar ---------- */
+  const kabel = path.join(rumah, 'kabel'), portJetson = await portBebas();
+  const jetson = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>Jetson</title>'); }).listen(portJetson, '127.0.0.1');
+  mulai('tinggal');
+  d = jalankan(process.argv[2], ['receive', '--no-airplay', '--no-localsend'],
+    { TSUNAGUPAD_BROWSER: browser, TSUNAGUPAD_UJI_JETSON: `127.0.0.1:${portJetson}`, TSUNAGUPAD_UJI_JETSON_KABEL: kabel });
+  await d.sampai((k) => k.event === 'ready');
+  izinkan(sidik, hex(rahasia));
+  /* Ditutup, lalu diminta lagi dari panel sesudah sekian ms. */
+  const lagi = async (alamat, ms) => {
+    h = await halamanTerbuka(portJendela, alamat);
+    await tunggu(300);
+    const sebelum = dibuka().length;
+    await tutup();
+    await tunggu(ms);
+    const sendiri = dibuka().length;
+    d.panel('Jendela');
+    const ada = await halamanTerbuka(portJendela, alamat, 9000);
+    return Boolean(ada) && sendiri === sebelum && dibuka().length === sebelum + 1;
+  };
+  fs.writeFileSync(kabel, '');
+  const { url } = await d.sampai((k) => k.event === 'jetson' && k.state === 'tampil');
+  harap('jendela Jetson bisa dibuka lagi walau browsernya masih berjalan', await lagi(new URL(url).origin, 1500), dibuka());
+  fs.rmSync(kabel);
+  await d.sampai((k) => k.event === 'jetson' && k.state === 'dicabut');
+  jetson.close();
+  const hp = await hpJaringan();
+  hp.info(true);
+  harap('jendela HP juga, seketika sesudah ditutup', await lagi('/hp.html', 300), dibuka());
+  harap('maupun beberapa saat kemudian', await lagi('/hp.html', 3000), dibuka());
+  hp.tutup();
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);
 } finally {

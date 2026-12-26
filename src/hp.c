@@ -160,10 +160,17 @@ static void jendela_selesai(gpointer data)
     jendela_tutup(g_steal_pointer(&hp->jendela));
 }
 
+static void jendela_lepas(Hp *hp)
+{
+    if (hp->jendela)
+        jendela_tutup(g_steal_pointer(&hp->jendela));
+}
+
 void hp_jendela(Hp *hp)
 {
-    if (!hp->layar || !hp->pakai_jendela || hp->jendela || hp->penonton->len)
+    if (!hp->layar || !hp->pakai_jendela || hp->penonton->len || (hp->jendela && !hp->sepi_timer))
         return;
+    jendela_lepas(hp);              /* halamannya baru saja ditutup */
     acak_hex(hp->karcis);
     char *url = g_strdup_printf("http://127.0.0.1:%u/hp.html#%s", hp->app->port, hp->karcis);
     GError *e = NULL;
@@ -174,12 +181,6 @@ void hp_jendela(Hp *hp)
         g_error_free(e);
     }
     g_free(url);
-}
-
-static void jendela_lepas(Hp *hp)
-{
-    if (hp->jendela)
-        jendela_tutup(g_steal_pointer(&hp->jendela));
 }
 
 /* ---------- keyboard dan sentuhan lewat USB (HID) ---------- */
@@ -367,6 +368,7 @@ static gboolean sepi(gpointer data)
     Hp *hp = data;
     hp->sepi_timer = 0;
     if (!hp->penonton->len && hp->layar) {
+        jendela_lepas(hp);          /* sebagian browser tetap berjalan sesudah jendelanya ditutup */
         ke_hp(hp, 'P', NULL, 0);
         kabar(hp, "ditutup");
     }

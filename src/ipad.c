@@ -524,6 +524,8 @@ void ipad_mulai(Ipad *p)
         kabari_halaman(p);
     } else {
         p->minta_kendali = TRUE;
+        if (p->jendela && p->sepi_timer)        /* halamannya baru saja ditutup */
+            jendela_tutup(g_steal_pointer(&p->jendela));
         buka(p);
     }
 }
