@@ -19,6 +19,7 @@ const program = path.resolve(process.argv[2]);
 const buat = (...p) => { const d = path.join(rumah, ...p); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 lingkungan.XDG_RUNTIME_DIR = buat('run');
 lingkungan.GIO_USE_VFS = 'local';       // bukan layanan desktop di komputer ini
+lingkungan.LC_ALL = 'C.UTF-8';          // GLib mengganti huruf yang tidak dikenal locale-nya dengan "?"
 const jalan = (perintah, ...argumen) => {
   const r = spawnSync(perintah, argumen, { env: lingkungan, encoding: 'utf8', cwd: rumah, timeout: 30000 });
   return { kode: r.status, teks: `${r.stdout}${r.stderr}`.trim() };
