@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>scene</title>
+<!-- Device frames for the README animation; the screens are set by capture.mjs. MIT -->
+<style>
+html,body{margin:0;width:1200px;height:640px;background:#dfe7e6;overflow:hidden}
+img{display:block;width:100%;height:100%}
+.pc{position:absolute;left:52px;top:46px;width:768px;height:480px;padding:12px 12px 14px;background:#20262b;border-radius:14px 14px 0 0}
+.base{position:absolute;left:0;top:552px;width:896px;height:20px;background:#b3bcbf;border-radius:3px 3px 14px 14px}
+.base::before{content:"";position:absolute;left:384px;top:0;width:128px;height:7px;background:#96a1a5;border-radius:0 0 7px 7px}
+.ipad{position:absolute;left:640px;top:236px;width:472px;height:328px;padding:18px;background:#20262b;border-radius:26px;outline:6px solid #dfe7e6}
+.ipad img{border-radius:9px}
+</style>
+<div class="pc"><img id="pc"></div><div class="base"></div>
+<div class="ipad"><img id="ipad"></div>
+<script>
+async function show(a, b) { pc.src = a; ipad.src = b; await Promise.all([pc.decode(), ipad.decode()]); return true; }
+</script>

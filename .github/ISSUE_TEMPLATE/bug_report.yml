@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: Steps, one per line, then what you saw.
+    validations:
+      required: true
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Which part?
+      options:
+        - Computer screen on the iPad
+        - Extra monitor
+        - iPad screen or control on the computer
+        - Android phone
+        - Jetson
+        - Files
+        - Hotspot
+        - Installing
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      placeholder: Ubuntu 26.04, GNOME 50, Intel GPU / Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Other device
+      placeholder: iPad Air, iPadOS version / Samsung S24, Android version
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Output of `tsunagupad probe`, and messages around the problem. Remove access codes (`#k=…`), passwords, and addresses you do not want to share.
+      render: text

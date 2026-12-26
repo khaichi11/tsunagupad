@@ -51,7 +51,7 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "MIT License"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "$(RunText)"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchTray
-!define MUI_FINISHPAGE_SHOWREADME "https://github.com/khaichi11/tsunagupad#windows"
+!define MUI_FINISHPAGE_SHOWREADME "https://github.com/khaichi11/tsunagupad/blob/main/docs/GUIDE.md#windows"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(ReadmeText)"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !define MUI_COMPONENTSPAGE_SMALLDESC

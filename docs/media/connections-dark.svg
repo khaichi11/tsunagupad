@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 340" font-family="-apple-system,Segoe UI,Ubuntu,Helvetica,Arial,sans-serif" font-size="14">
+<title>How each device connects to the computer</title>
+<g fill="#161c20" stroke="#e4eaec" stroke-width="2">
+<rect x="36" y="64" width="158" height="212" rx="14"/><rect x="46" y="76" width="138" height="188" rx="4" stroke-width="1"/>
+<rect x="414" y="78" width="212" height="142" rx="9"/><path d="M394 220h252v8a10 10 0 0 1-10 10H404a10 10 0 0 1-10-10z"/>
+<rect x="852" y="52" width="66" height="128" rx="11"/><path d="M877 62h16" stroke-linecap="round"/>
+<rect x="814" y="208" width="142" height="66" rx="5"/><rect x="858" y="222" width="38" height="38" rx="3"/><path d="M867 222v38M877 222v38M887 222v38" stroke-width="1"/><rect x="822" y="222" width="12" height="12" stroke-width="1"/><rect x="822" y="248" width="12" height="12" stroke-width="1"/></g>
+<g fill="#e4eaec" font-weight="600" text-anchor="middle"><text x="115" y="304">iPad</text><text x="520" y="268">Ubuntu or Windows</text>
+<text x="885" y="200">Android phone</text><text x="885" y="298">Jetson</text></g>
+<g class="line"><path d="M400 96H214" stroke="#6cc3bb" stroke-width="2"/><path d="M206 96l10 -5v10z" fill="#6cc3bb"/><text x="303" y="88" text-anchor="middle" fill="#e4eaec">screen</text><text x="303" y="113" text-anchor="middle" font-size="12" fill="#9fadb3">Wi-Fi</text></g>
+<g class="line"><path d="M206 146H392" stroke="#6cc3bb" stroke-width="2"/><path d="M400 146l-10 -5v10z" fill="#6cc3bb"/><text x="303" y="138" text-anchor="middle" fill="#e4eaec">touch, Pencil, keys</text><text x="303" y="163" text-anchor="middle" font-size="12" fill="#9fadb3">Wi-Fi</text></g>
+<g class="line"><path d="M206 196H392" stroke="#6cc3bb" stroke-width="2"/><path d="M400 196l-10 -5v10z" fill="#6cc3bb"/><text x="303" y="188" text-anchor="middle" fill="#e4eaec">iPad screen</text><text x="303" y="213" text-anchor="middle" font-size="12" fill="#9fadb3">AirPlay</text></g>
+<g class="line"><path d="M400 246H214" stroke="#6cc3bb" stroke-width="2" stroke-dasharray='5 5'/><path d="M206 246l10 -5v10z" fill="#6cc3bb"/><text x="303" y="238" text-anchor="middle" fill="#e4eaec">mouse, keyboard</text><text x="303" y="263" text-anchor="middle" font-size="12" fill="#9fadb3">Bluetooth</text></g>
+<g class="line"><path d="M838 86H648" stroke="#6cc3bb" stroke-width="2"/><path d="M640 86l10 -5v10z" fill="#6cc3bb"/><text x="739" y="78" text-anchor="middle" fill="#e4eaec">phone screen</text><text x="739" y="103" text-anchor="middle" font-size="12" fill="#9fadb3">USB or Wi-Fi</text></g>
+<g class="line"><path d="M640 136H830" stroke="#6cc3bb" stroke-width="2"/><path d="M838 136l-10 -5v10z" fill="#6cc3bb"/><text x="739" y="128" text-anchor="middle" fill="#e4eaec">mouse, keyboard</text><text x="739" y="153" text-anchor="middle" font-size="12" fill="#9fadb3">USB or Wi-Fi</text></g>
+<g class="line"><path d="M800 216H648" stroke="#6cc3bb" stroke-width="2"/><path d="M640 216l10 -5v10z" fill="#6cc3bb"/><text x="720" y="208" text-anchor="middle" fill="#e4eaec">desktop</text><text x="720" y="233" text-anchor="middle" font-size="12" fill="#9fadb3">USB-C</text></g>
+<g class="line"><path d="M640 266H792" stroke="#6cc3bb" stroke-width="2"/><path d="M800 266l-10 -5v10z" fill="#6cc3bb"/><text x="720" y="258" text-anchor="middle" fill="#e4eaec">mouse, keyboard</text><text x="720" y="283" text-anchor="middle" font-size="12" fill="#9fadb3">USB-C</text></g>
+</svg>

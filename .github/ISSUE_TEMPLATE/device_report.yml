@@ -1,0 +1,22 @@
+name: Device report
+description: Tell us how it works on your device, also when all is well
+labels: [device report]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device and its system version
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Computer and its system version
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What works, what does not?
+    validations:
+      required: true

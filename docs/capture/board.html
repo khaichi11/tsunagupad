@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Whiteboard</title>
+<!-- The app on the computer in the README animation: draws where the pointer goes. MIT -->
+<style>html,body{margin:0;height:100%;background:#fff;overflow:hidden}canvas{display:block;width:100vw;height:100vh;cursor:crosshair}</style>
+<canvas></canvas>
+<script>
+const c = document.querySelector('canvas'), g = c.getContext('2d');
+const size = () => { c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio; };
+onresize = size; size();
+let last = null, n = 0;
+const at = (e) => [e.clientX * devicePixelRatio, e.clientY * devicePixelRatio];
+c.onpointerdown = (e) => { last = at(e); c.setPointerCapture(e.pointerId); n++; };
+c.onpointerup = () => { last = null; };
+c.onpointermove = (e) => {
+  if (!last) return;
+  for (const p of e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]) {
+    const now = at(p);
+    g.strokeStyle = n > 6 ? '#e0452f' : '#1c2733'; g.lineWidth = 13 * devicePixelRatio; g.lineCap = g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(...last); g.lineTo(...now); g.stroke();
+    last = now;
+  }
+};
+</script>

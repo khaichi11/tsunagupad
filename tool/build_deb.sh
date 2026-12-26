@@ -76,6 +76,8 @@ install -Dm644 system/70-tsunagupad-hp.rules "$root/lib/udev/rules.d/70-tsunagup
 
 install -Dm644 README.md "$root/usr/share/doc/$pkg/README.md"
 install -Dm644 README.id.md "$root/usr/share/doc/$pkg/README.id.md"
+install -Dm644 docs/GUIDE.md "$root/usr/share/doc/$pkg/docs/GUIDE.md"
+install -Dm644 docs/GUIDE.id.md "$root/usr/share/doc/$pkg/docs/GUIDE.id.md"
 install -Dm644 THIRD_PARTY_NOTICES.md "$root/usr/share/doc/$pkg/THIRD_PARTY_NOTICES.md"
 install -Dm644 LICENSE "$root/usr/share/doc/$pkg/copyright"
 
