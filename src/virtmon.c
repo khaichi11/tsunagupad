@@ -23,6 +23,7 @@
 #define MUTTER_SC_PATH "/org/gnome/Mutter/ScreenCast"
 
 struct _Virtmon {
+    int digerakkan;         /* langkah kecil sebelum gerakan pertama */
     App *app;
     GDBusConnection *bus;
     MutterSesi sesi;
@@ -166,6 +167,11 @@ gboolean mutter_rekam(GDBusConnection *bus, const char *konektor, guint kursor, 
     g_main_loop_unref(wait.loop);
     s->node = wait.node;
     s->pemicu = wait.node_pemicu;
+    /* Mutter baru membuat mouse mayanya pada masukan pertama. Di komputer tanpa mouse, tekanan yang
+     * menyusul dalam sekejap masih jatuh di pojok kiri atas dan tidak diterima aplikasinya, jadi
+     * mouse itu disiapkan sekarang dengan gerakan sejauh nol. */
+    if (s->node)
+        mutter_masukan(bus, s, "NotifyPointerMotionRelative", g_variant_new("(dd)", 0.0, 0.0));
     return wait.node != 0;
 }
 
@@ -375,6 +381,8 @@ static void notify(Virtmon *v, const char *method, GVariant *args)
 /* x dan y dalam 0..1 terhadap monitor virtual. */
 void virtmon_pointer(Virtmon *v, double x, double y)
 {
+    for (; v->digerakkan < 2; v->digerakkan++)      // lihat portal_motion()
+        notify(v, "NotifyPointerMotionAbsolute", g_variant_new("(sdd)", v->sesi.stream, 2.0, 2.0));
     notify(v, "NotifyPointerMotionAbsolute",
            g_variant_new("(sdd)", v->sesi.stream, CLAMP(x, 0.0, 1.0) * v->width,
                          CLAMP(y, 0.0, 1.0) * v->height));

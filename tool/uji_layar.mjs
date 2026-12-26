@@ -108,10 +108,10 @@ async function berubah(h, nama, animasi = 0) {
 /* Titik di gambar (0..1) menjadi titik di halaman, seperti jari yang menyentuhnya. */
 const DI_HALAMAN = (x, y) => `(() => { const k = (kabel ? kabel.kanvas : video).getBoundingClientRect(), vw = kabel?.lebar || video.videoWidth, vh = kabel?.tinggi || video.videoHeight;
   const s = Math.min(k.width / vw, k.height / vh); return [k.left + (k.width - vw * s) / 2 + ${x} * vw * s, k.top + (k.height - vh * s) / 2 + ${y} * vh * s]; })()`;
-async function sentuh(h, x, y) {
+async function sentuh(h, x, y, geser = true) {
   const [px, py] = await h.nilai(DI_HALAMAN(x, y));
   const t = { x: px, y: py, button: 'left', clickCount: 1, pointerType: 'mouse' };
-  await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mouseMoved', button: 'none' });
+  if (geser) await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mouseMoved', button: 'none' });
   await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mousePressed' });
   await h.kirim('Input.dispatchMouseEvent', { ...t, type: 'mouseReleased' });
 }
@@ -259,6 +259,12 @@ try {
       [lewat, await h.nilai(`[$('jalur').className, $('jalur').innerText]`)]);
     harap('ukurannya sejernih layarnya', await h.nilai('video.videoWidth') === (cpu() ? 1920 : W), await h.nilai('[video.videoWidth, video.videoHeight]'));
     harap('isinya layar yang benar', await h.sampai(`(([r, g, b]) => g > 140 && r < 110 && b < 150)(${WARNA(.5, .5)})`, 5000) && !hijau(await h.nilai(WARNA(.2, .2))), [await h.nilai(WARNA(.5, .5)), await h.nilai(WARNA(.2, .2))]);
+    /* Masukan paling pertama di komputer tanpa mouse, dengan penunjuk masih tepat di pojok aktif. */
+    const aktivitas = gnome.js('return Main.overview.visible;');
+    await sentuh(h, .45, .45, false);       // bukan di tengah, supaya penunjuknya tidak menutupi titik yang diperiksa
+    await tunggu(400);
+    harap('ketukan pertama langsung mengenai sasarannya', gnome.js('return global.diklik === 1 && Main.overview.visible;') === aktivitas, gnome.js('return [global.diklik, Main.overview.visible, ...global.get_pointer()];'));
+    gnome.js('global.diklik = 0; return 1;');
     await berubah(h, 'tiap perubahan di layar sampai');
     await mendarat(h, 'sentuhan mendarat di titik yang sama', TITIK, UTAMA);
     harap('kliknya diterima', gnome.js('return global.diklik;') === 1, gnome.js('return global.diklik;'));

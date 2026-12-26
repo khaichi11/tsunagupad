@@ -105,7 +105,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-24"
+#define VERSI_WEB_PRESENTASI "presentasi-25"
 
 static char *contekan_path(const char *name)
 {
@@ -394,6 +394,13 @@ static void http_handler(SoupServer *server, SoupServerMessage *msg, const char 
 
 /* ---------- WebSocket ---------- */
 
+/* Yang sudah mulai menutup, dari sini atau dari halamannya, tidak ditutup lagi. */
+static void tutup_ws(SoupWebsocketConnection *k, gushort kode, const char *sebab)
+{
+    if (soup_websocket_connection_get_state(k) == SOUP_WEBSOCKET_STATE_OPEN)
+        soup_websocket_connection_close(k, kode, sebab);
+}
+
 static void send_text_plain(Client *c, const char *text)
 {
     if (soup_websocket_connection_get_state(c->conn) == SOUP_WEBSOCKET_STATE_OPEN)
@@ -474,8 +481,7 @@ static void kabel_lepas(Client *c)
     SoupWebsocketConnection *k = c->kabel_conn;
     c->kabel_conn = NULL;
     g_signal_handlers_disconnect_by_data(k, c);
-    if (soup_websocket_connection_get_state(k) == SOUP_WEBSOCKET_STATE_OPEN)
-        soup_websocket_connection_close(k, 1000, "done");
+    tutup_ws(k, 1000, "done");
     g_object_unref(k);
 }
 
@@ -551,7 +557,7 @@ static gboolean decode_b64(const char *text, guint8 *out, gsize want)
 static void reject(Client *c, const char *message, gushort code, const char *reason)
 {
     send_simple(c, "error", "message", message);
-    soup_websocket_connection_close(c->conn, code, reason);
+    tutup_ws(c->conn, code, reason);
 }
 
 void server_client_tolak(Client *c, const char *message)
@@ -1203,7 +1209,7 @@ static void izin_minta(Client *c)
     if (lama && lama != c) {
         /* Perangkat yang sama menyambung ulang: pertanyaannya tetap yang itu juga. */
         c->ditanya = izin_lepas(lama);
-        soup_websocket_connection_close(lama->conn, 4005, "izin");
+        tutup_ws(lama->conn, 4005, "izin");
     }
     g_hash_table_insert(menunggu_izin, g_strdup(c->pid), c);
     c->izin_timeout = g_timeout_add_seconds(IZIN_BATAS_DETIK, izin_habis, c);
@@ -1573,7 +1579,7 @@ static void lanjut_masuk(Client *c)
         Client *old = app->client;
         drop_active(app);
         send_simple(old, "error", "message", _("Diambil alih perangkat lain."));
-        soup_websocket_connection_close(old->conn, 4000, "replaced");
+        tutup_ws(old->conn, 4000, "replaced");
     }
     app->client = c;
     idle_inhibit_set(TRUE);
@@ -1726,14 +1732,14 @@ static void on_message(SoupWebsocketConnection *conn, gint type, GBytes *bytes, 
         if (o && g_strcmp0(json_object_get_string_member_with_default(o, "type", ""), "hello") == 0)
             handle_hello(c, o);
         else
-            soup_websocket_connection_close(conn, 4001, "auth");
+            tutup_ws(conn, 4001, "auth");
     } else if (type == SOUP_WEBSOCKET_DATA_BINARY) {
         gsize n = 0;
         guint8 *isi = channel_open(&c->channel, data, len, &n);
         if (!isi) {
             /* Bingkai palsu, terulang, atau rusak: sambungan ini tidak lagi bisa dipercaya. */
             tsunagu_event("warning", "message", _("Pesan dari iPad gagal diverifikasi; sambungan ditutup"), NULL);
-            soup_websocket_connection_close(conn, 4002, "integrity");
+            tutup_ws(conn, 4002, "integrity");
         } else {
             /* Pesan JSON selalu diawali '{'; selain itu pesan biner (src/hp.h). */
             JsonObject *o = n && isi[0] == '{' ? tsunagu_json(parser, (const char *) isi, n) : NULL;
@@ -1792,8 +1798,7 @@ static void on_kabel_tutup(SoupWebsocketConnection *conn, gpointer user_data)
     /* Gambar putus berarti halaman harus menyambung ulang seluruhnya. */
     Client *c = user_data;
     kabel_lepas(c);
-    if (soup_websocket_connection_get_state(c->conn) == SOUP_WEBSOCKET_STATE_OPEN)
-        soup_websocket_connection_close(c->conn, 4006, "kabel");
+    tutup_ws(c->conn, 4006, "kabel");
 }
 
 static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
@@ -1804,7 +1809,7 @@ static void kabel_handler(SoupServer *server, SoupServerMessage *msg, const char
     const char *tiket = g_uri_get_query(soup_server_message_get_uri(msg));
     if (!client_allowed(app, msg) || !origin_ok(msg) || !c || !c->kabel || c->kabel_conn || !*c->tiket ||
         !tiket || strlen(tiket) != 32 || !equal_time((const guint8 *) tiket, (const guint8 *) c->tiket, 32)) {
-        soup_websocket_connection_close(conn, 4003, "forbidden");
+        tutup_ws(conn, 4003, "forbidden");
         return;
     }
     memset(c->tiket, 0, sizeof c->tiket);
@@ -1836,7 +1841,7 @@ static void lihat_handler(SoupServer *server, SoupServerMessage *msg, const char
     if (app->hp && halaman_sendiri(msg) && hp_kode_penonton(app->hp, g_uri_get_query(soup_server_message_get_uri(msg))))
         hp_penonton(app->hp, conn);
     else
-        soup_websocket_connection_close(conn, 4003, "forbidden");
+        tutup_ws(conn, 4003, "forbidden");
 }
 
 static void tinjau_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
@@ -1845,7 +1850,7 @@ static void tinjau_handler(SoupServer *server, SoupServerMessage *msg, const cha
     if (halaman_sendiri(msg) && tinjau_kode_halaman(g_uri_get_query(soup_server_message_get_uri(msg))))
         tinjau_halaman(conn);
     else
-        soup_websocket_connection_close(conn, 4003, "forbidden");
+        tutup_ws(conn, 4003, "forbidden");
 }
 
 static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char *path,
@@ -1855,7 +1860,7 @@ static void ipad_handler(SoupServer *server, SoupServerMessage *msg, const char 
     if (app->ipad && halaman_sendiri(msg) && ipad_kode_halaman(app->ipad, g_uri_get_query(soup_server_message_get_uri(msg))))
         ipad_halaman(app->ipad, conn);
     else
-        soup_websocket_connection_close(conn, 4003, "forbidden");
+        tutup_ws(conn, 4003, "forbidden");
 }
 
 /* Perangkat yang hilang begitu saja (Wi-Fi mati, dibawa pergi, baterai habis) tidak pernah
@@ -1884,7 +1889,7 @@ static gboolean auth_expired(gpointer user_data)
 {
     Client *c = user_data;
     c->auth_timeout = 0;
-    soup_websocket_connection_close(c->conn, 4001, "timeout");
+    tutup_ws(c->conn, 4001, "timeout");
     return G_SOURCE_REMOVE;
 }
 
@@ -1904,7 +1909,7 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
 
     if (!client_allowed(app, msg) || !origin_ok(msg)) {
         tsunagu_event("client", "state", "rejected", "addr", c->addr, NULL);
-        soup_websocket_connection_close(conn, 4003, "forbidden");
+        tutup_ws(conn, 4003, "forbidden");
         return;
     }
     if (auth_locked(c->addr)) {
@@ -1912,7 +1917,7 @@ static void ws_handler(SoupServer *server, SoupServerMessage *msg, const char *p
         return;
     }
     if (!secure_random(c->server_nonce, sizeof c->server_nonce)) {
-        soup_websocket_connection_close(conn, 1011, "random");
+        tutup_ws(conn, 1011, "random");
         return;
     }
 
@@ -1987,7 +1992,7 @@ void server_stop(App *app)
     if (app->client) {
         Client *c = app->client;
         drop_active(app);
-        soup_websocket_connection_close(c->conn, 1001, "server stop");
+        tutup_ws(c->conn, 1001, "server stop");
     }
     soup_server_disconnect(app->server);
     g_clear_object(&app->server);

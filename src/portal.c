@@ -46,6 +46,7 @@ struct _Portal {
     int pw_fd;
     guint node;
     int x, y, w, h;         /* posisi dan ukuran logis layar yang dipilih */
+    gboolean digerakkan;    /* penunjuknya sudah pernah digerakkan */
     int pw, ph;             /* ukuran gambarnya; koordinat pointer Mutter memakai satuan ini */
     double hz;
     MutterSesi sesi;        /* terisi bila lewat GNOME langsung, tanpa xdg-desktop-portal */
@@ -568,18 +569,29 @@ static void notify(Portal *p, const char *method, GVariant *params)
                            G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
 }
 
-void portal_motion(Portal *p, double x, double y)
+static void gerakkan(Portal *p, double x, double y)
 {
-    /* Mutter menghitung dari piksel gambarnya, bukan dari ukuran yang sudah
-     * dibagi skala: di layar 133% titik (1920, 1200) harus dikirim (2560, 1600). */
-    x *= (double) p->pw / MAX(p->w, 1);
-    y *= (double) p->ph / MAX(p->h, 1);
     if (p->konektor) {
         gnome_masukan(p, "NotifyPointerMotionAbsolute", g_variant_new("(sdd)", p->sesi.stream, x, y));
         return;
     }
     notify(p, "NotifyPointerMotionAbsolute",
            g_variant_new("(o@a{sv}udd)", p->session, no_options(), p->node, x, y));
+}
+
+void portal_motion(Portal *p, double x, double y)
+{
+    /* Di komputer yang mouse-nya belum pernah dipakai, mis. Jetson tanpa layar, penunjuknya masih
+     * tepat di pojok kiri atas, di belakang penghalang pojok aktif GNOME: lompatan pertama hanya
+     * sampai di salah satu sumbunya dan membuka tampilan Aktivitas. Dua langkah kecil melepaskannya. */
+    if (!p->digerakkan) {
+        p->digerakkan = TRUE;
+        gerakkan(p, 2, 2);
+        gerakkan(p, 2, 2);
+    }
+    /* Mutter menghitung dari piksel gambarnya, bukan dari ukuran yang sudah
+     * dibagi skala: di layar 133% titik (1920, 1200) harus dikirim (2560, 1600). */
+    gerakkan(p, x * p->pw / MAX(p->w, 1), y * p->ph / MAX(p->h, 1));
 }
 
 void portal_button(Portal *p, int evdev, gboolean down)
