@@ -154,23 +154,37 @@ static void kirim_minta(Hp *hp)
 
 /* ---------- jendela ---------- */
 
+static gboolean sepi(gpointer data);
+static void penonton_lepas(Hp *hp, Penonton *w);
+
 static void jendela_selesai(gpointer data)
 {
-    Hp *hp = data;      /* ditutup pengguna */
+    Hp *hp = data;      /* ditutup pengguna, atau browsernya tidak bisa jalan */
     jendela_tutup(g_steal_pointer(&hp->jendela));
+    if (!hp->penonton->len && !hp->sepi_timer)
+        hp->sepi_timer = g_timeout_add(1500, sepi, hp);
 }
 
+/* Halaman di jendela itu bukan penonton lagi, walau browsernya belum selesai menutup; kuncinya
+ * diganti supaya tidak bisa kembali. Tanpa ini jendela berikutnya dikira tidak perlu dibuka. */
 static void jendela_lepas(Hp *hp)
 {
-    if (hp->jendela)
-        jendela_tutup(g_steal_pointer(&hp->jendela));
+    if (!hp->jendela)
+        return;
+    jendela_tutup(g_steal_pointer(&hp->jendela));
+    while (hp->penonton->len)
+        penonton_lepas(hp, hp->penonton->pdata[0]);
+    acak_hex(hp->rahasia);
 }
 
 void hp_jendela(Hp *hp)
 {
     if (!hp->layar || !hp->pakai_jendela || hp->penonton->len || (hp->jendela && !hp->sepi_timer))
         return;
-    jendela_lepas(hp);              /* halamannya baru saja ditutup */
+    if (hp->sepi_timer)             /* halamannya baru saja ditutup */
+        g_source_remove(hp->sepi_timer);
+    hp->sepi_timer = 0;
+    jendela_lepas(hp);
     acak_hex(hp->karcis);
     char *url = g_strdup_printf("http://127.0.0.1:%u/hp.html#%s", hp->app->port, hp->karcis);
     GError *e = NULL;
@@ -385,10 +399,8 @@ static void penonton_free(gpointer data)
     g_free(w);
 }
 
-static void on_penonton_tutup(SoupWebsocketConnection *conn, gpointer data)
+static void penonton_lepas(Hp *hp, Penonton *w)
 {
-    Penonton *w = data;
-    Hp *hp = w->hp;
     if (w->kirim) {                 /* berkas yang baru separuh jalan */
         guint8 batal[5] = { 7 };
         guint32 id = GUINT32_TO_LE(w->kirim);
@@ -401,6 +413,13 @@ static void on_penonton_tutup(SoupWebsocketConnection *conn, gpointer data)
     if (hp->tancap && hp->hid)
         aoa_lepas_semua(hp->aoa);
 #endif
+}
+
+static void on_penonton_tutup(SoupWebsocketConnection *conn, gpointer data)
+{
+    Penonton *w = data;
+    Hp *hp = w->hp;
+    penonton_lepas(hp, w);
     /* Halaman yang dimuat ulang kembali dalam sekejap. */
     if (!hp->penonton->len && !hp->sepi_timer)
         hp->sepi_timer = g_timeout_add(1500, sepi, hp);

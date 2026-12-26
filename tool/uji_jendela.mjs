@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Uji jendela aplikasi dengan browser yang bermasalah: berhenti sebelum halamannya tampil,
- * lama menutup, tidak mau berhenti, tetap berjalan sesudah jendelanya ditutup, atau tidak bisa
- * jalan sama sekali.
+ * lama terbuka, lama menutup, tidak mau berhenti, tetap berjalan sesudah jendelanya ditutup,
+ * atau tidak bisa jalan sama sekali.
  *
  *   dbus-run-session -- node tool/uji_jendela.mjs PROGRAM
  *
@@ -26,6 +26,7 @@ bandel) trap '' TERM ;;
 lambat) trap 'sleep 0.9; kill $anak; wait $anak; exit 0' TERM ;;
 *) trap 'kill $anak; wait $anak; exit 0' TERM ;;
 esac
+[ "$(cat '${ulah}')" = telat ] && { sleep 2 & anak=$!; wait $anak; }
 setpriv --pdeathsig KILL '${lingkungan.TSUNAGUPAD_BROWSER}' "$@" & anak=$!
 while kill -0 $anak 2>/dev/null; do wait $anak; done
 [ "$(cat '${ulah}')" = tinggal ] && { sleep 60 & anak=$!; wait $anak; }
@@ -128,6 +129,32 @@ try {
   hp.info(true);
   harap('jendela HP juga, seketika sesudah ditutup', await lagi('/hp.html', 300), dibuka());
   harap('maupun beberapa saat kemudian', await lagi('/hp.html', 3000), dibuka());
+
+  /* Layar HP berhenti lalu tampil lagi selagi jendela yang lama masih menutup. */
+  const sampaiHp = (state) => d.sampai((k) => k.event === 'hp' && k.state === state, 8000);
+  const tampilLagi = async () => {
+    const n = dibuka().length;
+    h = await halamanTerbuka(portJendela, '/hp.html', 9000);
+    await tunggu(2500);
+    return Boolean(h?.ada()) && dibuka().length === n;
+  };
+  h = await halamanTerbuka(portJendela, '/hp.html');
+  mulai('lambat');
+  hp.info(false);
+  hp.info(true);
+  await tunggu(1500);
+  harap('layar HP berhenti lalu seketika tampil lagi: jendelanya kembali', dibuka().length === 1 && await tampilLagi(), dibuka());
+  mulai('telat');
+  harap('browser yang lama terbuka tidak ikut ditutup', await lagi('/hp.html', 300) && await tampilLagi(), dibuka());
+
+  /* Tanpa jendela sama sekali HP tidak perlu terus mengirim gambar, dan panel tahu keadaannya. */
+  mulai('rusak');
+  d.kejadian.length = hp.pesan.length = 0;
+  hp.info(false);
+  await sampaiHp('tersambung');
+  await tunggu(3000);
+  hp.info(true);
+  harap('browser yang tidak bisa jalan: HP diminta berhenti', await sampaiHp('ditutup') && await hp.sampai((m) => m.jenis === 'P', 1000), d.kejadian);
   hp.tutup();
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);

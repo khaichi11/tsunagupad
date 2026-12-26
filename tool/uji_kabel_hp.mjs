@@ -43,8 +43,8 @@ const dekat = (a, b) => Math.abs(a - b) < 0.02;
 const tempel = (t) => j.nilai(`(() => { const dt = new DataTransfer(); dt.setData('text', ${JSON.stringify(t)});
   document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); })()`);
 
-async function buka(info = {}) {
-  hp.info(false, info);
+async function buka(info = {}, sudahTampil = false) {
+  hp.info(sudahTampil, info);
   await hp.sampai((m) => m.jenis === 'M');
   hp.info(true, info);
   await kirimGambar(hp);
@@ -67,9 +67,13 @@ try {
 
   /* ---------- HP lain lewat Wi-Fi selama yang di kabel hanya mengisi daya ---------- */
   const lain = await hpJaringan();
-  lain.info(false);
+  lain.info(true);
   harap('HP lewat Wi-Fi diterima walau ada HP mengisi daya', await lain.sampai((m) => m.jenis === 'M'), lain.kodeTutup);
-  await buka();
+  const lewatWifi = await halamanTerbuka(portJendela, '/hp.html');
+  await lewatWifi.sampai('ws && ws.readyState === 1 && keadaan.layar && !keadaan.usb');
+  hp.info(true);              /* layarnya tetap dibagikan saat sambungannya berpindah */
+  await tungguSampai(() => !lewatWifi.ada());
+  await buka({}, true);
   harap('aplikasi dibuka lewat kabel: kabel menggantikan Wi-Fi', await tungguSampai(() => lain.kodeTutup === 4000), lain.kodeTutup);
   harap('gambar tampil lewat kabel', await j.nilai('statistik.frame > 5 && pesan.hidden && keadaan.usb && keadaan.hid'));
   harap('penandanya kabel USB-C', await j.nilai(`/USB-C/.test($('ket').textContent) && $('ket').classList.contains('kabel')`), await j.nilai(`$('ket').textContent`));
