@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <errno.h>
+#include <locale.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -594,7 +595,17 @@ static void atur_aliran(App *app, int preset, gboolean tambahan)
         app->fps = 30;
 }
 
-static int cmd_share(int argc, char **argv)
+/* Argumennya sudah UTF-8 (lihat main), termasuk di Windows; tanpa ini GLib di sana mengiranya
+ * masih dalam huruf bawaan Windows, dan nama yang beraksen menjadi teks acak. */
+static gboolean baca_opsi(GOptionContext *ctx, char **argv, GError **err)
+{
+    char **salinan = g_strdupv(argv);
+    gboolean ok = g_option_context_parse_strv(ctx, &salinan, err);
+    g_strfreev(salinan);
+    return ok;
+}
+
+static int cmd_share(char **argv)
 {
     App app = { 0 };
     int port = 8765;
@@ -655,7 +666,7 @@ static int cmd_share(int argc, char **argv)
     GOptionContext *ctx = g_option_context_new("- bagikan layar komputer ke iPad");
     g_option_context_add_main_entries(ctx, entries, NULL);
     GError *err = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &err))
+    if (!baca_opsi(ctx, argv, &err))
         return fail(err->message);
     g_option_context_free(ctx);
 
@@ -975,7 +986,7 @@ static gpointer bluetooth_cek(gpointer data)
 /* Layar perangkat lain di komputer ini: iPad lewat AirPlay (src/airplay.c), HP
  * Android lewat kabel USB atau Wi-Fi (src/hp.c), dan Jetson lewat kabel USB-C
  * (src/jetson.c). Semuanya siap sekaligus; yang datang langsung ditampilkan. */
-static int cmd_receive(int argc, char **argv)
+static int cmd_receive(char **argv)
 {
     App app = { 0 };
     int port = 8765;
@@ -1012,7 +1023,7 @@ static int cmd_receive(int argc, char **argv)
     GOptionContext *ctx = g_option_context_new("- tampilkan layar iPad, HP, atau Jetson di komputer ini");
     g_option_context_add_main_entries(ctx, entries, NULL);
     GError *err = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &err))
+    if (!baca_opsi(ctx, argv, &err))
         return fail(err->message);
     g_option_context_free(ctx);
 
@@ -1562,6 +1573,11 @@ int main(int argc, char **argv)
      * DPI, konsol, dan lokasi plugin GStreamer disiapkan. */
     argv = win_init_process(&argc, argv);
 #else
+    /* Pesan dan argumennya selalu UTF-8, apa pun bahasa sistemnya: tanpa locale GLib mengganti
+     * huruf selain ASCII dengan "?" dan menolak argumen yang memuatnya. Hanya untuk huruf,
+     * jadi angka desimal tetap memakai titik. */
+    if (!setlocale(LC_CTYPE, "C.UTF-8"))
+        setlocale(LC_CTYPE, "");
     /* Ikut berhenti bila GNOME Shell (induk proses) keluar. Tidak berlaku untuk
      * sesi yang dilepas lewat "tsunagupad on": induknya memang langsung selesai
      * setelah mencetak alamat, dan tanpa pengecualian ini daemonnya ikut mati. */
@@ -1585,13 +1601,13 @@ int main(int argc, char **argv)
 #endif
     if (g_str_equal(cmd, "share")) {
         char **semula = g_getenv("TSUNAGUPAD_DETACHED") ? g_strdupv(argv) : NULL;   /* opsinya diambil dari argv */
-        int kode = cmd_share(argc - 1, argv + 1);
+        int kode = cmd_share(argv + 1);
         if (kode == 3 && semula)
             mulai_ulang(semula);
         return keluar(kode);
     }
     if (g_str_equal(cmd, "receive"))
-        return keluar(cmd_receive(argc - 1, argv + 1));
+        return keluar(cmd_receive(argv + 1));
 #ifdef G_OS_WIN32
     if (g_str_equal(cmd, "on"))
         return win_cmd_on(argc - 1, argv + 1);

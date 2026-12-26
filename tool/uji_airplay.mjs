@@ -37,7 +37,7 @@ const sampai = async (f, ms = 15000) => {
   return false;
 };
 
-const argumen = ['receive', '--name', 'iPad ke sini', '--no-cable', '--no-localsend', '--no-window'];
+const argumen = ['receive', '--name', 'iPad “ke” siní', '--no-cable', '--no-localsend', '--no-window'];
 let d = jalankan(program, argumen, { HOME: rumah });
 let keluar = '';
 const mentah = [];
@@ -45,7 +45,7 @@ d.p.stdout.on('data', (b) => { keluar += b; mentah.push(b); });
 try {
   harap('receive siap', await d.sampai((k) => k.event === 'ready'));
   harap('UxPlay dijalankan', await sampai(() => mulai().length === 1), mulai());
-  harap('nama dan port tetapnya diteruskan', /-n iPad ke sini -nh -p /.test(mulai()[0]), mulai()[0]);
+  harap('nama dan port tetapnya diteruskan', /-n iPad “ke” siní -nh -p /.test(mulai()[0]), mulai()[0]);
   harap('versi lama memakai jendelanya sendiri', / -nc .*-vs xvimagesink/.test(mulai()[0]) && !mulai()[0].includes('-vrtp'), mulai()[0]);
   harap('keluarannya sampai ke panel', await sampai(() => keluar.includes('connection request from iPad Uji')));
   harap('nama yang bukan UTF-8 tetap menjadi teks yang sah', await sampai(() => keluar.includes('sesudahnya'))
