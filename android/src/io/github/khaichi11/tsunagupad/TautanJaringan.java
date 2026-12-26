@@ -64,25 +64,29 @@ final class TautanJaringan extends Tautan {
     private List<Hubung.Jalur> jalur() {
         List<Hubung.Jalur> l = new ArrayList<>();
         l.add(null);
-        ConnectivityManager m = konteks.getSystemService(ConnectivityManager.class);
-        Network utama = m.getActiveNetwork();
-        for (Network n : m.getAllNetworks()) {
-            NetworkCapabilities k = m.getNetworkCapabilities(n);
-            if (n.equals(utama) || k == null || k.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                    || !k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    && !k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-                continue;
-            l.add(new Hubung.Jalur() {
-                @Override
-                public void ikat(Socket s) throws IOException {
-                    n.bindSocket(s);
-                }
+        try {
+            ConnectivityManager m = konteks.getSystemService(ConnectivityManager.class);
+            Network utama = m.getActiveNetwork();
+            for (Network n : m.getAllNetworks()) {
+                NetworkCapabilities k = m.getNetworkCapabilities(n);
+                if (n.equals(utama) || k == null || k.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                        || !k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && !k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                    continue;
+                l.add(new Hubung.Jalur() {
+                    @Override
+                    public void ikat(Socket s) throws IOException {
+                        n.bindSocket(s);
+                    }
 
-                @Override
-                public void ikat(DatagramSocket s) throws IOException {
-                    n.bindSocket(s);
-                }
-            });
+                    @Override
+                    public void ikat(DatagramSocket s) throws IOException {
+                        n.bindSocket(s);
+                    }
+                });
+            }
+        } catch (RuntimeException e) {
+            /* Sebagian HP Android 11 menolak pertanyaan ini; jaringan bawaannya tetap dicoba. */
         }
         return l;
     }

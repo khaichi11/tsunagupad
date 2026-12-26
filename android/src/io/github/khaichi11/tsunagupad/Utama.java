@@ -129,7 +129,8 @@ public final class Utama extends Activity {
     }
 
     private UsbAccessory aksesori() {
-        UsbAccessory[] l = getSystemService(UsbManager.class).getAccessoryList();
+        UsbManager u = getSystemService(UsbManager.class);
+        UsbAccessory[] l = u == null ? null : u.getAccessoryList();     // tidak semua perangkat punya USB
         if (l != null)
             for (UsbAccessory a : l)
                 if (TautanUsb.PEMBUAT.equals(a.getManufacturer()))

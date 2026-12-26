@@ -69,7 +69,6 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
         bangun();
         getWindow().setLayout(Math.min(dp(432), getResources().getDisplayMetrics().widthPixels), WindowManager.LayoutParams.WRAP_CONTENT);
         setFinishOnTouchOutside(false);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Intent i = getIntent();
         if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
@@ -157,6 +156,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
     private void mulai() {
         if (batal)
             return;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Berkas k = Layanan.berkasAktif();
         if (k != null) {
             jalan(k, Layanan.tautanAktif());
@@ -294,6 +294,7 @@ public final class Kirim extends Activity implements Tautan.Pendengar {
 
     /** Tidak ada lagi yang berjalan; pesannya tinggal sampai jendela ditutup. */
     private void berhenti(String pesan) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         teks.setText(pesan);
         bilah.setVisibility(View.GONE);
     }
