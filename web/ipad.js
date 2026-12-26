@@ -20,17 +20,19 @@ const KATA = ID ? {
   mulai: ['Menyiapkan Bluetooth…', '', ''],
   menunggu: ['Sambungkan iPad', 'Di iPad, buka Pengaturan, Bluetooth, lalu ketuk “@”.', 'Cukup sekali; berikutnya iPad menyambung sendiri. Yang bernama “#” bukan yang ini.'],
   menungguW: ['Sambungkan iPad', 'Di iPad, buka Pengaturan, Bluetooth, lalu ketuk “@”. Setujui juga pemberitahuan yang muncul di Windows.', 'Cukup sekali; berikutnya iPad menyambung sendiri. Bila “@” tampil dua kali, sambungkan keduanya.'],
-  kembali: ['Menunggu iPad…', 'Buka kunci iPad. Bila belum menyambung, ketuk “@” di Pengaturan, Bluetooth.', ''],
+  kembali: ['Menunggu iPad…', 'Buka kunci iPad. Bila belum menyambung, ketuk “@” di Pengaturan, Bluetooth.', 'Di daftar itu namanya bisa juga “#”.'],
+  suara: ['Mengalihkan iPad…', '@ sedang tersambung sebagai pengeras suara. Sebentar lagi menjadi mouse dan keyboard.', ''],
+  dilepas: ['iPad dilepas', 'Bluetooth-nya diputuskan dari pengaturan laptop ini.', ''],
   kode: ['Kodenya sama?', 'Cocokkan dengan kode yang tampil di iPad.', ''],
   izin: ['Izinkan iPad ini?', 'Izinkan hanya bila Anda baru saja mengetuknya di iPad.', ''],
   ketik: ['Ketik kode ini di iPad', '', ''],
   hampir: ['Hampir selesai…', '@ sudah terhubung dan sedang menyiapkan mouse dan keyboard.', ''],
-  lupa: ['Pasangkan ulang', 'Di iPad, buka Pengaturan, Bluetooth, ketuk ⓘ di sebelah “@”, lalu Lupakan Perangkat Ini. Sesudah itu ketuk “@” lagi.', 'iPad masih menyimpan sambungan yang lama.'],
+  lupa: ['Pasangkan ulang', 'Di iPad, buka Pengaturan, Bluetooth, ketuk ⓘ di sebelah “@”, lalu Lupakan Perangkat Ini. Sesudah itu ketuk “@” lagi.', 'Di daftar itu namanya bisa juga “#”.'],
   lupaW: ['Pasangkan ulang', 'Di iPad, buka Pengaturan, Bluetooth, ketuk ⓘ di sebelah “@”, lalu Lupakan Perangkat Ini. Sesudah itu ketuk “@” lagi.', 'Bila tetap tidak bisa, hapus juga iPad itu di Pengaturan Windows, Bluetooth.'],
   tersambung: ['@', 'Klik di sini untuk mengendalikannya.', 'Supaya layarnya tampil di sini: Pusat Kontrol, Pencerminan Layar, “%”.'],
   dipakai: ['Mengendalikan @', 'Tekan Esc untuk kembali ke laptop.', 'Ctrl berlaku sebagai ⌘.'],
   zoom: ['Nyalakan Zoom di iPad', 'Pengaturan, Aksesibilitas, Zoom. Cukup dinyalakan, tidak perlu diperbesar.', 'iPad hanya menerima sentuhan dari laptop bila Zoom menyala. Kalau tidak mau, pakai Mouse.'],
-  diusik: ['Blueman mengganggu iPad ini', 'Aplikasi Bluetooth laptop ini (Blueman) memanggil iPad tiap menit sebagai pengeras suara. Akibatnya Bluetooth tampak mati-nyala.', 'Hanya iPad ini yang dikeluarkan dari sambungan otomatis Blueman.'],
+  diusik: ['Blueman mengganggu iPad ini', 'Aplikasi Bluetooth laptop ini (Blueman) memanggil iPad tiap menit sebagai pengeras suara. Akibatnya Bluetooth mati-nyala, dan yang sudah diputuskan tersambung lagi.', 'Hanya iPad ini yang dikeluarkan dari sambungan otomatis Blueman.'],
   gagal: ['Bluetooth belum siap', '@', ''],
   tua: ['Gambarnya tidak bisa tampil di sini', 'Mulai lagi Pencerminan Layar; layarnya akan tampil di jendela lain.', 'Google Chrome atau Edge terbaru bisa menampilkannya di sini.'],
   sebab: {
@@ -39,7 +41,7 @@ const KATA = ID ? {
     berhenti: 'Layanan Bluetooth di laptop ini berhenti.',
     ditolak: 'Matikan lalu nyalakan lagi Bluetooth di laptop ini.',
   },
-  sama: 'Sama', beda: 'Tidak', izinkan: 'Izinkan', tolak: 'Tolak', ulangi: 'Coba lagi', nanti: 'Nanti saja', sudah: 'Sudah', mengerti: 'Mengerti', hentikan: 'Hentikan',
+  sama: 'Sama', beda: 'Tidak', izinkan: 'Izinkan', tolak: 'Tolak', ulangi: 'Coba lagi', nanti: 'Nanti saja', sudah: 'Sudah', mengerti: 'Mengerti', hentikan: 'Hentikan', lagi: 'Sambungkan lagi',
   kendali: 'Kendalikan iPad', mouse: 'Mouse', sentuh: 'Sentuh', klik: 'Klik gambarnya untuk memakai mouse', esc: 'Esc untuk kembali ke laptop',
   petunjuk: {
     kendali: 'Pakai mouse dan keyboard laptop di iPad', beranda: 'Beranda (klik tengah)', terkini: 'Pindah aplikasi', cari: 'Cari',
@@ -51,17 +53,19 @@ const KATA = ID ? {
   mulai: ['Preparing Bluetooth…', '', ''],
   menunggu: ['Connect the iPad', 'On the iPad, open Settings, Bluetooth, then tap “@”.', 'Only once; after that the iPad connects by itself. The one named “#” is not it.'],
   menungguW: ['Connect the iPad', 'On the iPad, open Settings, Bluetooth, then tap “@”. Also accept the notification that appears in Windows.', 'Only once; after that the iPad connects by itself. If “@” is listed twice, connect both.'],
-  kembali: ['Waiting for the iPad…', 'Unlock the iPad. If it doesn’t connect, tap “@” in Settings, Bluetooth.', ''],
+  kembali: ['Waiting for the iPad…', 'Unlock the iPad. If it doesn’t connect, tap “@” in Settings, Bluetooth.', 'It may also be listed there as “#”.'],
+  suara: ['Switching the iPad…', '@ is connected as a speaker. In a moment it will be the mouse and keyboard.', ''],
+  dilepas: ['iPad disconnected', 'Its Bluetooth was disconnected in this computer’s settings.', ''],
   kode: ['Same code?', 'Compare it with the code shown on the iPad.', ''],
   izin: ['Allow this iPad?', 'Only allow it if you just tapped it on the iPad.', ''],
   ketik: ['Type this code on the iPad', '', ''],
   hampir: ['Almost there…', '@ is connected and is setting up the mouse and keyboard.', ''],
-  lupa: ['Pair again', 'On the iPad, open Settings, Bluetooth, tap ⓘ next to “@”, then Forget This Device. After that tap “@” again.', 'The iPad still remembers the old connection.'],
+  lupa: ['Pair again', 'On the iPad, open Settings, Bluetooth, tap ⓘ next to “@”, then Forget This Device. After that tap “@” again.', 'It may also be listed there as “#”.'],
   lupaW: ['Pair again', 'On the iPad, open Settings, Bluetooth, tap ⓘ next to “@”, then Forget This Device. After that tap “@” again.', 'If it still doesn’t work, also remove that iPad in Windows Settings, Bluetooth.'],
   tersambung: ['@', 'Click here to control it.', 'To see its screen here: Control Center, Screen Mirroring, “%”.'],
   dipakai: ['Controlling @', 'Press Esc to return to this computer.', 'Ctrl works as ⌘.'],
   zoom: ['Turn on Zoom on the iPad', 'Settings, Accessibility, Zoom. Just turn it on, no need to zoom in.', 'The iPad only accepts touches from a computer while Zoom is on. If you’d rather not, use Mouse.'],
-  diusik: ['Blueman keeps calling this iPad', 'This computer’s Bluetooth app (Blueman) calls the iPad every minute as if it were a speaker. That makes Bluetooth look like it keeps dropping.', 'Only this iPad is taken off Blueman’s auto-connect list.'],
+  diusik: ['Blueman keeps calling this iPad', 'This computer’s Bluetooth app (Blueman) calls the iPad every minute as if it were a speaker. Bluetooth then keeps dropping, and connects again after you disconnect it.', 'Only this iPad is taken off Blueman’s auto-connect list.'],
   gagal: ['Bluetooth isn’t ready', '@', ''],
   tua: ['The picture can’t be shown here', 'Start Screen Mirroring again; the screen will appear in another window.', 'The latest Google Chrome or Edge can show it here.'],
   sebab: {
@@ -70,7 +74,7 @@ const KATA = ID ? {
     berhenti: 'The Bluetooth service on this computer stopped.',
     ditolak: 'Turn Bluetooth on this computer off and on again.',
   },
-  sama: 'Same', beda: 'No', izinkan: 'Allow', tolak: 'Don’t allow', ulangi: 'Try again', nanti: 'Not now', sudah: 'Done', mengerti: 'OK', hentikan: 'Stop it',
+  sama: 'Same', beda: 'No', izinkan: 'Allow', tolak: 'Don’t allow', ulangi: 'Try again', nanti: 'Not now', sudah: 'Done', mengerti: 'OK', hentikan: 'Stop it', lagi: 'Connect again',
   kendali: 'Control the iPad', mouse: 'Mouse', sentuh: 'Touch', klik: 'Click the picture to use the mouse', esc: 'Esc returns to this computer',
   petunjuk: {
     kendali: 'Use this computer’s mouse and keyboard on the iPad', beranda: 'Home (middle click)', terkini: 'Switch apps', cari: 'Search',
@@ -144,7 +148,7 @@ function terapkan(k) {
   ({ state: keadaan, teks, nama, alias, airplay, bisa, windows, diusik } = k);
   karenaGambar ??= k.layar;
   if (keadaan === 'tersambung') { ingat('kendali', true); ingat('pernah', true); }
-  if (keadaan === 'diam' && k.layar && bisa && otomatis) kirim('K', [1]);
+  if (keadaan === 'diam' && k.layar && bisa && otomatis) kirim('K', [2]);
   if (keadaan !== 'diam' || k.layar) otomatis = false;
   if (layar && !k.layar) {
     gambar.habis();
@@ -183,21 +187,23 @@ const caraSentuh = () => !kanvas.hidden && ingat('sentuh');
 const menyentuh = () => keadaan === 'tersambung' && caraSentuh();
 const mendatar = () => kanvas.width > kanvas.height;
 
+const terusik = () => diusik && !biarkan && ['menunggu', 'suara', 'tersambung'].includes(keadaan);
+
 /* Kartu yang perlu tampil sekarang: kata, tulisan tombol ya, dan tombol tidak. */
 function kartu() {
   const ada = !kanvas.hidden;
   if (tua) return ['tua', KATA.mengerti];
+  if (terusik()) return ['diusik', KATA.hentikan, KATA.nanti];
   switch (keadaan) {
     case '': return null;
-    case 'diam': return ada ? null : ['diam'];
+    case 'diam': return teks === 'dilepas' ? ['dilepas', KATA.lagi, KATA.nanti] : ada ? null : ['diam'];
     case 'menunggu': return [ingat('pernah') ? 'kembali' : 'menunggu', '', KATA.nanti];
-    case 'mulai': case 'hampir': return [keadaan];
+    case 'mulai': case 'hampir': case 'suara': return [keadaan];
     case 'kode': return teks ? ['kode', KATA.sama, KATA.beda] : ['izin', KATA.izinkan, KATA.tolak];
     case 'ketik': return ['ketik'];
     case 'lupa': return ['lupa', KATA.ulangi, KATA.nanti];
     case 'gagal': return ['gagal', KATA.ulangi, ada ? KATA.nanti : ''];
     default:
-      if (diusik && !biarkan) return ['diusik', KATA.hentikan, KATA.nanti];
       if (caraSentuh()) return ingat('zoom') ? null : ['zoom', KATA.sudah, KATA.mouse];
       return ada ? null : [dipegang() ? 'dipakai' : 'tersambung'];
   }
@@ -240,7 +246,8 @@ $('ya').addEventListener('click', (e) => {
   e.stopPropagation();
   if (tua) window.close();
   else if (keadaan === 'kode') kirim('J', [1]);
-  else if (keadaan === 'tersambung' && diusik && !biarkan) kirim('B');
+  else if (terusik()) kirim('B');
+  else if (keadaan === 'diam') kirim('K', [1]);
   else if (keadaan === 'tersambung') { ingat('zoom', true); segarkan(); }
   else kirim('U');
   bidang.focus();
@@ -248,7 +255,7 @@ $('ya').addEventListener('click', (e) => {
 $('tidak').addEventListener('click', (e) => {
   e.stopPropagation();
   if (keadaan === 'kode') kirim('J', [0]);
-  else if (keadaan === 'tersambung' && diusik && !biarkan) { biarkan = true; segarkan(); }
+  else if (terusik()) { biarkan = true; segarkan(); }
   else if (keadaan === 'tersambung') pilihCara(false);
   else berhenti();
   bidang.focus();

@@ -265,7 +265,7 @@ static gboolean kabari(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-Bthid *bthid_new(BthidKabar kabar, gpointer user)
+Bthid *bthid_new(BthidKabar kabar, gpointer user, gboolean nyalakan)
 {
     if (istirahat && !istirahat->jalur)     /* berhenti selagi beristirahat */
         bthid_habis();

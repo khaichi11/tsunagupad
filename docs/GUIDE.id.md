@@ -225,9 +225,16 @@ atur kecepatannya di Umum, Trackpad & Mouse.
 Di Ubuntu pemasangnya menambah layanan kecil, `tsunagupad-bluetooth@hci0`, yang
 menurunkan irama Bluetooth bawaan kernel dari 30 sampai 50 ms menjadi 15 ms. Tanpa itu
 Linux meminta iPad melambat. Nilai Anda sendiri di `/etc/bluetooth/main.conf` tetap
-didahulukan. Bila Blueman diatur menyambungkan iPad secara otomatis, ia memanggilnya
-setiap menit sebagai pengeras suara dan Bluetooth tampak hidup mati; jendela kendali
-menawarkan mengeluarkan iPad dari daftar itu.
+didahulukan.
+
+Bila Bluetooth di Ubuntu berbuat sesuatu yang tidak Anda minta:
+
+| Yang terlihat | Sebabnya, dan yang bisa dilakukan |
+|---|---|
+| iPad tersambung lagi sesudah diputuskan | Selama kendalinya menyala, laptop menunggu iPad. Itu selesai bila jendelanya ditutup, atau bila iPad diputuskan di pengaturan Bluetooth laptop |
+| Tetap kembali setiap menit | Ada aplikasi lain yang memanggilnya. Blueman begitu bila iPad ada di daftar sambungan otomatisnya, dan memanggilnya sebagai pengeras suara; jendela kendali menawarkan mengeluarkan iPad dari daftar itu |
+| iPad tersambung, tetapi jendela kendali terus menunggu | iPad bisa memakai laptop ini sebagai pengeras suara, sebagai mouse dan keyboard, atau keduanya. Bila hanya sebagai pengeras suara, jendela itu memutuskannya supaya iPad bisa kembali sebagai yang kedua. Sesudah tiga kali, Anda diminta memasangkannya lagi |
+| Bluetooth mati dan tetap mati selagi mencerminkan | Hanya **Kendalikan iPad** yang menyalakannya |
 
 <a id="hp"></a>
 

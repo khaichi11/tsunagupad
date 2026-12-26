@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- The Ubuntu panel is much shorter: every choice opens as its own page, a connected device
+  takes the place of the QR code, and nothing lies on top of anything else.
+- An iPad that was already connected as a speaker could not be controlled, because Ubuntu
+  took that for the mouse and keyboard. Now the two are told apart.
+- The iPad no longer comes back by itself after you disconnect it in the laptop's Bluetooth
+  settings, and after closing the control window it may still use the laptop as a speaker.
+- Closing the control window sometimes left the iPad connected.
+- Mirroring no longer switches Bluetooth on; only **Control the iPad** does.
+- A second Tsunagu-Pad started without AirPlay no longer stops the mirroring of the first.
+
 ## 0.3.0
 
 One desk for all your screens: the iPad was only the start.

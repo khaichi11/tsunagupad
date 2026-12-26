@@ -16,6 +16,8 @@ typedef enum {
     BTHID_LUPA,         /* teks: sama; harus dilupakan di iPad lalu dipasangkan lagi */
     BTHID_TERSAMBUNG,   /* teks: nama perangkatnya */
     BTHID_GAGAL,        /* teks: mati | tidak-ada | berhenti | ditolak */
+    BTHID_SUARA,        /* teks: nama iPad yang tersambung sebagai pengeras suara dan sedang dialihkan */
+    BTHID_DILEPAS,      /* diputuskan dari pengaturan Bluetooth komputer ini; pemanggil mematikan kendalinya */
 } BthidKeadaan;
 
 typedef void (*BthidKabar)(BthidKeadaan keadaan, const char *teks, gpointer user);
@@ -28,7 +30,7 @@ extern const gsize bthid_peta_n;
 extern const gsize bthid_ukuran[BTHID_JUMLAH + 1];
 
 gboolean bthid_ada(void);                       /* Bluetooth komputer ini bisa dipakai begini */
-Bthid *bthid_new(BthidKabar kabar, gpointer user);
+Bthid *bthid_new(BthidKabar kabar, gpointer user, gboolean nyalakan);     /* Bluetooth yang mati ikut dinyalakan */
 const char *bthid_nama(void);                   /* yang diketuk di daftar Bluetooth iPad */
 const char *bthid_alias(Bthid *b);              /* nama komputer ini di sana, bila berbeda */
 gboolean bthid_diusik(Bthid *b, gboolean hentikan);     /* Blueman memanggil iPad ini tiap menit */

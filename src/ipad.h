@@ -1,7 +1,7 @@
 /* Layar iPad di komputer ini dan kendalinya: lihat src/ipad.c.
  *
  * Pesan halaman web/ipad.js -> program: satu byte jenis, lalu isinya (little-endian).
- *     K  1 = nyalakan kendali (Bluetooth), 0 = matikan
+ *     K  1 = nyalakan kendali (Bluetooth), 2 = hanya bila Bluetooth menyala, 0 = matikan
  *     D  usage HID keyboard, turun
  *     N  tombol mouse (bit), dx, dy (2+2 byte bertanda), roda, roda samping (bertanda)
  *     S  dua jari: menyentuh, nomor, x, y (1+1+2+2 byte, 0..10000), lalu jumlah jarinya

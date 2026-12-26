@@ -52,6 +52,8 @@ struct _Ipad {
     Bthid *bt;
     gboolean bisa_kendali;
     gboolean minta_kendali;         /* jendelanya dibuka dari "Kendalikan iPad" */
+    gboolean sendiri;               /* dinyalakan halamannya, bukan diklik */
+    guint henti_timer;
     BthidKeadaan keadaan;
     char *teks;
     guint media_timer;
@@ -63,6 +65,7 @@ struct _Ipad {
 static const char *const nama_keadaan[] = {
     [BTHID_MULAI] = "mulai", [BTHID_MENUNGGU] = "menunggu", [BTHID_KODE] = "kode", [BTHID_KETIK] = "ketik",
     [BTHID_HAMPIR] = "hampir", [BTHID_LUPA] = "lupa", [BTHID_TERSAMBUNG] = "tersambung", [BTHID_GAGAL] = "gagal",
+    [BTHID_SUARA] = "suara", [BTHID_DILEPAS] = "dilepas",
 };
 
 static gboolean halaman_ada(Ipad *p)
@@ -346,11 +349,31 @@ static void lepas_semua(Ipad *p)
 
 /* ---------- kendali: Bluetooth ---------- */
 
+/* Dimatikan bukan oleh jendelanya. Tidak langsung: bthid yang mengabarkannya masih bekerja. */
+static gboolean henti_nanti(gpointer data)
+{
+    Ipad *p = data;
+    const gboolean dilepas = p->keadaan == BTHID_DILEPAS;
+    p->henti_timer = 0;
+    kendali_henti(p);
+    if (dilepas)
+        p->teks = g_strdup("dilepas");
+    kabari_halaman(p);
+    return G_SOURCE_REMOVE;
+}
+
 static void kabar(BthidKeadaan keadaan, const char *teks, gpointer data)
 {
     Ipad *p = data;
-    if (keadaan == p->keadaan && g_strcmp0(teks, p->teks) == 0)
+    if (p->henti_timer || (keadaan == p->keadaan && g_strcmp0(teks, p->teks) == 0))
         return;
+    /* Yang menyala sendiri karena terakhir dipakai tidak menyalakan Bluetooth, dan tidak
+     * mengeluh kalau pengguna memang mematikannya. */
+    const gboolean diam = p->sendiri && keadaan == BTHID_GAGAL && g_str_equal(teks, "mati");
+    if (keadaan != BTHID_MULAI)
+        p->sendiri = FALSE;
+    if (diam || keadaan == BTHID_DILEPAS)
+        p->henti_timer = g_idle_add(henti_nanti, p);
     if (keadaan != p->keadaan)
         tsunagu_event("ipad", "state", nama_keadaan[keadaan], keadaan == BTHID_GAGAL ? "sebab" : "nama",
                       keadaan == BTHID_TERSAMBUNG || keadaan == BTHID_GAGAL ? teks : "", NULL);
@@ -360,10 +383,13 @@ static void kabar(BthidKeadaan keadaan, const char *teks, gpointer data)
     kabari_halaman(p);
 }
 
-static void kendali_mulai(Ipad *p)
+static void kendali_mulai(Ipad *p, gboolean sendiri)
 {
-    if (!p->bt)
-        p->bt = bthid_new(kabar, p);
+    if (p->bt)
+        return;
+    p->sendiri = sendiri;
+    g_clear_pointer(&p->teks, g_free);
+    p->bt = bthid_new(kabar, p, !sendiri);
 }
 
 static void kendali_henti(Ipad *p)
@@ -372,6 +398,10 @@ static void kendali_henti(Ipad *p)
     if (ditekan)
         g_source_remove(p->media_timer);
     p->media_timer = 0;
+    if (p->henti_timer)
+        g_source_remove(p->henti_timer);
+    p->henti_timer = 0;
+    g_clear_pointer(&p->teks, g_free);
     if (!p->bt)
         return;
     if (ditekan)
@@ -379,7 +409,6 @@ static void kendali_henti(Ipad *p)
     lepas_semua(p);
     bthid_istirahat(g_steal_pointer(&p->bt));
     p->keadaan = BTHID_MULAI;
-    g_clear_pointer(&p->teks, g_free);
     tsunagu_event("ipad", "state", "ditutup", NULL);
 }
 
@@ -454,7 +483,7 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
         return;
     if (d[0] == 'K' && n >= 2) {
         if (d[1])
-            kendali_mulai(p);
+            kendali_mulai(p, d[1] == 2);
         else
             kendali_henti(p);
         kabari_halaman(p);
@@ -485,7 +514,7 @@ static void on_pesan(SoupWebsocketConnection *conn, gint type, GBytes *bytes, gp
     } else if (d[0] == 'U' && (p->keadaan == BTHID_GAGAL || p->keadaan == BTHID_LUPA)) {
         bthid_free(g_steal_pointer(&p->bt));
         kabar(BTHID_MULAI, "", p);
-        p->bt = bthid_new(kabar, p);
+        p->bt = bthid_new(kabar, p, TRUE);
     }
 }
 
@@ -515,7 +544,7 @@ void ipad_halaman(Ipad *p, SoupWebsocketConnection *conn)
         g_source_remove(p->sepi_timer);
     p->sepi_timer = 0;
     if (p->minta_kendali)
-        kendali_mulai(p);
+        kendali_mulai(p, FALSE);
     p->minta_kendali = FALSE;
     p->bisa_kendali = p->bt || bthid_ada();
     kabari_halaman(p);
@@ -527,7 +556,7 @@ void ipad_mulai(Ipad *p)
     if (!p)
         return;
     if (halaman_ada(p)) {
-        kendali_mulai(p);
+        kendali_mulai(p, FALSE);
         kabari_halaman(p);
     } else {
         p->minta_kendali = TRUE;

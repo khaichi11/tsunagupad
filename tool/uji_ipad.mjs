@@ -11,6 +11,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,13 @@ fs.mkdirSync(skema);
 fs.writeFileSync(path.join(skema, 'blueman.gschema.xml'), `<schemalist><schema id="org.blueman.plugins.autoconnect"
   path="/org/blueman/plugins/autoconnect/"><key type="a(ss)" name="services"><default>[]</default></key></schema></schemalist>`);
 execFileSync('glib-compile-schemas', [skema]);
-const ENV = { DBUS_SYSTEM_BUS_ADDRESS: alamat, HOME: rumah, UXPLAY_TIRUAN: airplay, GSETTINGS_SCHEMA_DIR: skema, GSETTINGS_BACKEND: 'keyfile' };
+/* Daftar sambungan Bluetooth yang di komputer asli dipegang kernel. */
+const hci = path.join(rumah, 'hci_tiruan.so');
+execFileSync('cc', ['-shared', '-fPIC', '-o', hci, path.join(tool, 'hci_tiruan.c'), '-ldl']);
+const ENV = { DBUS_SYSTEM_BUS_ADDRESS: alamat, HOME: rumah, UXPLAY_TIRUAN: airplay, GSETTINGS_SCHEMA_DIR: skema, GSETTINGS_BACKEND: 'keyfile',
+  HCI_TIRUAN: path.join(rumah, 'hci') };
+/* Alamat iPad tiruan, dihitung sama seperti di bluez_tiruan.py. */
+const alamatBt = (nama) => ['02', ...createHash('md5').update(nama).digest('hex').match(/../g).slice(0, 5)].join(':').toUpperCase();
 const blueman = (...isi) => execFileSync('gsettings', [...isi.slice(0, 1), 'org.blueman.plugins.autoconnect', 'services', ...isi.slice(1)],
   { env: { ...process.env, ...ENV, XDG_CONFIG_HOME: rumah }, encoding: 'utf8' }).trim();
 
@@ -67,6 +74,7 @@ function bluez(tambahan = {}) {
     minta: (...kata) => p.stdin.write(`${kata.join(' ')}\n`),
     sampai: (nama, cocok = () => true) => sampai(() => kejadian.find((k) => k.event === nama && cocok(k))),
     laporan: (n) => kejadian.filter((k) => k.event === 'laporan' && k.nomor === n).map((k) => k.isi),
+    berapa: (nama) => kejadian.filter((k) => k.event === nama).length,
     berhenti: () => new Promise((ok) => { p.once('exit', ok); p.kill(); }),
   };
 }
@@ -155,7 +163,7 @@ async function sentuhDiAndroid(deskriptor) {
 const semua = [];
 const kemampuan = () => JSON.parse(execFileSync(program, ['capabilities'], { env: { ...process.env, ...ENV }, encoding: 'utf8' })).ipad;
 let bt = null, j = null;
-const d = jalankan(program, ['receive', '--name', 'Laptop Uji', '--no-cable', '--no-localsend'], ENV);
+const d = jalankan(program, ['receive', '--name', 'Laptop Uji', '--no-cable', '--no-localsend'], { ...ENV, LD_PRELOAD: hci });
 const status = (s, ms = 8000) => sampai(() => j.nilai(`keadaan === ${JSON.stringify(s)}`), ms);
 const tulisan = () => j.nilai("[$('judul'), $('isi'), $('kode'), $('ya'), $('tidak')].map((e) => (e.hidden || e.parentNode.hidden ? '' : e.textContent)).join(' | ')");
 const klik = async (id) => {
@@ -211,6 +219,7 @@ try {
   const peta = bacaPeta(petaMentah);
   harap('peta laporan terbaca utuh dan ukurannya cocok', JSON.stringify(peta.ukuran) === '{"1":8,"2":2,"3":7,"4":13}', peta);
   harap('tombol khusus sesuai urutan yang dipakai program', JSON.stringify(peta.usage[2].slice(0, 5)) === '[64,545,430,101,48]' && peta.usage[2].length === 12, peta.usage);
+  const pertama = Date.now();
   harap('tersambung, dengan nama iPad-nya', await status('tersambung') && (await tulisan()).startsWith('iPadPertama'), await tulisan());
   harap('cara menampilkan layarnya disebut', (await j.nilai("$('catatan').textContent")).includes('“Laptop Uji”'));
   harap('panel diberi tahu', d.kejadian.find((k) => k.event === 'ipad' && k.state === 'tersambung')?.nama === 'iPadPertama', d.kejadian);
@@ -282,6 +291,20 @@ try {
   /* Tanpa bagian layar sentuhnya: pembaca multitouch Linux melewati mouse pada perangkat yang sama, iPad tidak. */
   if (process.env.ADB) await diAndroid(petaMentah.slice(0, petaMentah.indexOf('050d0904a101')));
 
+  /* ---------- diputuskan pengguna di pengaturan Bluetooth laptopnya ---------- */
+  await tunggu(Math.max(0, 10500 - (Date.now() - pertama)));      // yang baru tersambung bisa terputus sendiri
+  bt.kejadian.length = 0;
+  d.kejadian.length = 0;
+  bt.minta('putus', 'iPadPertama', 'laptop');
+  harap('diputuskan dari laptop: kendalinya ikut selesai', await sampai(async () => /iPad disconnected/.test(await tulisan())) && await status('diam') &&
+    d.kejadian.some((k) => k.event === 'ipad' && k.state === 'ditutup'), [await tulisan(), d.kejadian]);
+  await tunggu(1500);
+  harap('dan iPad tidak dipanggil lagi', !bt.kejadian.some((k) => k.event === 'iklan' && k.nyala), bt.kejadian);
+  await klik('ya');
+  harap('sambungkan lagi: menunggu iPad', await status('menunggu') && await bt.sampai('iklan', (k) => k.nyala), bt.kejadian);
+  bt.minta('kembali', 'iPadPertama');
+  harap('dan langsung tersambung', await status('tersambung'), await tulisan());
+
   /* ---------- pergi lalu kembali ---------- */
   bt.kejadian.length = 0;
   bt.minta('putus', 'iPadPertama');
@@ -292,22 +315,61 @@ try {
   await klik('beranda');
   harap('laporan mengalir lagi', await sampai(() => bt.laporan(2).join() === '0100,0000'), bt.laporan(2));
 
+  /* ---------- iPad yang sama juga memakai laptop ini sebagai pengeras suara ---------- */
+  bt.kejadian.length = 0;
+  bt.minta('suara', 'iPadPertama');
+  await tunggu(3200);
+  harap('suaranya menyusul: kendalinya tidak terganggu', await j.nilai("keadaan === 'tersambung'") && !bt.berapa('diputuskan') && !bt.berapa('iklan'), bt.kejadian);
+  bt.minta('putus', 'iPadPertama', 'le');
+  harap('mouse dan keyboardnya pergi, suaranya tinggal: diiklankan lagi', await bt.sampai('iklan', (k) => k.nyala), bt.kejadian);
+  harap('suaranya dilepas supaya iPad bisa kembali', await status('suara') && /iPadPertama is connected as a speaker/.test(await tulisan()) &&
+    await bt.sampai('diputuskan') && await status('menunggu'), [await tulisan(), bt.kejadian]);
+  bt.minta('kembali', 'iPadPertama');
+  harap('lalu iPad kembali', await status('tersambung'), await tulisan());
+  bt.minta('putus', 'iPadPertama');
+  await status('menunggu');
+  bt.kejadian.length = 0;
+  bt.minta('suara', 'iPadPertama');
+  await tunggu(300);
+  harap('pengeras suara saja belum berarti tersambung', await j.nilai("keadaan === 'menunggu'") && !bt.berapa('iklan'), [await tulisan(), bt.kejadian]);
+  bt.minta('kembali', 'iPadPertama');
+  harap('mouse dan keyboardnya menyusul: tersambung tanpa diputuskan dulu', await status('tersambung') && !bt.berapa('diputuskan'), bt.kejadian);
+  bt.minta('putus', 'iPadPertama');
+  await status('menunggu');
+  bt.kejadian.length = 0;
+  for (let i = 1; i <= 3; i++) {
+    bt.minta('suara', 'iPadPertama');
+    await sampai(() => bt.berapa('diputuskan') === i);
+    await status('menunggu');
+  }
+  bt.minta('suara', 'iPadPertama');
+  harap('iPad berkeras memilih suara: diminta memasangkan ulang', await status('lupa') && /Forget This Device/.test(await tulisan()), [await tulisan(), bt.kejadian]);
+  await tunggu(5500);
+  harap('dan sesudah tiga kali tidak dilawan lagi', bt.berapa('diputuskan') === 3 && await j.nilai("keadaan === 'lupa'"), [await tulisan(), bt.kejadian]);
+  bt.minta('putus', 'iPadPertama');
+  bt.minta('kembali', 'iPadPertama');
+  harap('kalau iPad datang juga, tetap diterima', await status('tersambung'), await tulisan());
+
   /* ---------- Blueman memanggil iPad ini tiap menit ---------- */
   harap('tanpa Blueman tidak ada yang ditanyakan', await j.nilai('!diusik'));
-  blueman('set', "[('IPADPERTAMA', '0'), ('AA:BB', '1')]");
   /* Setelan tiruannya berupa berkas; di mesin yang sibuk programnya baru membacanya sesaat kemudian. */
-  for (let i = 0; i < 6; i++) {
-    await j.kirim('Page.reload');
-    await tunggu(500);
-    await sampai(async () => { try { return await j.nilai("keadaan === 'tersambung'"); } catch { return false; } });
-    if (await j.nilai('diusik')) break;
-    await tunggu(1000);
-  }
-  harap('dipanggil Blueman: ditawarkan dihentikan', await sampai(async () => /Blueman keeps calling/.test(await tulisan())), await tulisan());
+  const dipanggilBlueman = async (keadaannya) => {
+    blueman('set', `[('${alamatBt('iPadPertama')}', '0'), ('AA:BB', '1')]`);
+    for (let i = 0; i < 6; i++) {
+      await j.kirim('Page.reload');
+      await tunggu(500);
+      await sampai(async () => { try { return await j.nilai(`keadaan === '${keadaannya}'`); } catch { return false; } });
+      if (await j.nilai('diusik')) break;
+      await tunggu(1000);
+    }
+    return sampai(async () => /Blueman keeps calling/.test(await tulisan()));
+  };
+  harap('dipanggil Blueman: ditawarkan dihentikan', await dipanggilBlueman('tersambung'), await tulisan());
   await klik('ya');
   harap('dihentikan, dan hanya untuk iPad ini', await sampai(async () => !/Blueman/.test(await tulisan())) && blueman('get') === "[('AA:BB', '1')]", blueman('get'));
 
   /* ---------- halaman dimuat ulang ---------- */
+  bt.kejadian.length = 0;
   await j.kirim('Page.reload');
   await tunggu(500);
   harap('halaman dimuat ulang tetap tersambung', await status('tersambung') && !bt.kejadian.some((k) => k.event === 'diputuskan'), bt.kejadian);
@@ -315,6 +377,10 @@ try {
   /* ---------- iPad lain, ditolak ---------- */
   bt.minta('putus', 'iPadPertama');
   await status('menunggu');
+  harap('dipanggil Blueman selagi menunggu iPad: juga diberi tahu', await dipanggilBlueman('menunggu'), await tulisan());
+  await klik('tidak');
+  harap('boleh dibiarkan', await sampai(async () => /Waiting for the iPad/.test(await tulisan())), await tulisan());
+  blueman('set', '[]');
   bt.kejadian.length = 0;
   bt.minta('pasang', 'iPadLain', 'izin');
   harap('tanpa kode: ditanyakan', await status('kode') && /Allow this iPad/.test(await tulisan()), await tulisan());
@@ -351,9 +417,17 @@ try {
   await jendelaHilang();
   harap('pemasangan perangkat lain kembali ke desktop', await bt.sampai('agen dicabut'), bt.kejadian);
   bt.kejadian.length = 0;
+  bt.minta('kembali', 'iPadPertama');
+  harap('iPad yang terlanjur kembali sebagai mouse dan keyboard dilepas', await bt.sampai('diputuskan'), bt.kejadian);
+  bt.kejadian.length = 0;
+  bt.minta('suara', 'iPadPertama');
+  await tunggu(2500);
+  harap('tetapi boleh tersambung sebagai pengeras suara', !bt.berapa('diputuskan'), bt.kejadian);
+  d.kejadian.length = 0;
   d.panel('KendaliIpad');
   j = await halamanTerbuka(portJendela, '/ipad.html');
-  harap('bisa dibuka lagi', j && await status('menunggu'));
+  harap('bisa dibuka lagi: pengeras suaranya dialihkan', j && await d.sampai((k) => k.event === 'ipad' && k.state === 'suara') &&
+    await bt.sampai('diputuskan') && await status('menunggu'), [d.kejadian, bt.kejadian]);
   harap('layanannya tetap terpasang selama itu', !bt.kejadian.some((k) => k.event.startsWith('layanan')), bt.kejadian);
   bt.minta('kembali', 'iPadPertama');
   harap('iPad yang sama langsung tersambung', await status('tersambung'), bt.kejadian);
@@ -388,8 +462,10 @@ try {
   await status('menunggu');
   bt.minta('diam', 'iPadBandel', 'tetap');
   harap('tetap tidak memakai: diminta memasangkan ulang', await status('lupa', 16000) && /Forget This Device/.test(await tulisan()), await tulisan());
+  bt.kejadian.length = 0;
   await klik('ya');
   harap('coba lagi: diiklankan lagi', await status('menunggu'), await tulisan());
+  harap('dan sambungan yang lama diputuskan', await bt.sampai('diputuskan', (k) => k.path.endsWith('iPadBandel')), bt.kejadian);
   bt.minta('sebentar', 'iPadKunciLama');
   await tunggu(800);
   harap('pergi seketika satu kali: belum tentu apa-apa', await j.nilai("keadaan === 'menunggu'"), await tulisan());
@@ -426,6 +502,7 @@ try {
   bt.minta('pasang', 'iPadLayar', 'kode');
   await status('kode');
   await klik('ya');
+  const layarTersambung = Date.now();
   harap('tersambung: kartunya menyingkir', await status('tersambung') && await j.nilai("$('kartu').hidden && !$('cara').hidden"), await tulisan());
   await klikDi(0.5, 0.5);
   harap('mouse: klik gambar memegang pointer iPad', await sampai(() => j.nilai('dipegang()')));
@@ -488,6 +565,17 @@ try {
   harap('berganti cara: jarinya tidak tertinggal', await sampai(() => jari(bt.laporan(4).at(-1))[0][0] === 0), bt.laporan(4).map(jari));
   harap('tidak ada galat di halaman', j.catatan.length === 0, j.catatan);
 
+  await tunggu(Math.max(0, 10500 - (Date.now() - layarTersambung)));
+  bt.minta('putus', 'iPadLayar', 'laptop');
+  harap('diputuskan dari laptop: gambarnya tetap', await sampai(async () => /iPad disconnected.*Connect again/.test(await tulisan())) &&
+    await j.nilai('!kanvas.hidden'), await tulisan());
+  await klik('tidak');
+  harap('nanti saja: kartunya selesai', await sampai(() => j.nilai("$('kartu').hidden && keadaan === 'diam'")), await tulisan());
+  await klik('kendali');
+  harap('kendalinya bisa dinyalakan lagi', await status('menunggu'), await tulisan());
+  bt.minta('kembali', 'iPadLayar');
+  harap('tersambung lagi, kartunya menyingkir', await status('tersambung') && await sampai(() => j.nilai("$('kartu').hidden")), await tulisan());
+
   /* ---------- selesai mencerminkan ---------- */
   bt.kejadian.length = 0;
   d.kejadian.length = 0;
@@ -498,6 +586,19 @@ try {
   j = await halamanTerbuka(portJendela, '/ipad.html');
   harap('mencerminkan lagi: jendela dan kendalinya kembali', j && await sampai(() => j.nilai('!kanvas.hidden')) && await status('menunggu') &&
     /Waiting for the iPad/.test(await tulisan()), await tulisan());
+  uxplay.minta('henti');
+  await jendelaHilang();
+  bt.minta('mati');
+  await tunggu(300);
+  bt.kejadian.length = 0;
+  uxplay.minta('mulai', 'tegak');
+  j = await halamanTerbuka(portJendela, '/ipad.html');
+  await sampai(() => j.nilai('!kanvas.hidden'));
+  await tunggu(1000);
+  harap('Bluetooth sedang dimatikan: tidak dinyalakan diam-diam', await j.nilai("keadaan === 'diam' && $('kartu').hidden") && !bt.berapa('adaptor'),
+    [await tulisan(), bt.kejadian]);
+  await klik('kendali');
+  harap('baru menyala kalau diminta', (await bt.sampai('adaptor'))?.nyala && await status('menunggu'), [await tulisan(), bt.kejadian]);
   await klik('tidak');
   harap('nanti saja: tinggal gambarnya', await status('diam') && await j.nilai("$('kartu').hidden && !$('kendali').hidden"), await tulisan());
   j.kirim('Page.close');

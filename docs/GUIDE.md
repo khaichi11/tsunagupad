@@ -221,8 +221,15 @@ and set its speed under General, Trackpad & Mouse.
 On Ubuntu the installer adds a small service, `tsunagupad-bluetooth@hci0`, that lowers
 the kernel's default Bluetooth interval from 30 to 50 ms down to 15 ms. Without it
 Linux asks the iPad to slow down. Your own values in `/etc/bluetooth/main.conf` win.
-If Blueman is set to auto-connect the iPad, it calls it every minute as a speaker and
-Bluetooth seems to flap; the control window offers to take the iPad off that list.
+
+When Bluetooth on Ubuntu does something you did not ask for:
+
+| What you see | Why, and what to do |
+|---|---|
+| The iPad connects again after you disconnected it | While its control is on, the laptop waits for it. Closing the window ends that, and so does disconnecting the iPad in the laptop's Bluetooth settings |
+| It still comes back every minute | Another app is calling it. Blueman does when the iPad is on its auto-connect list, and calls it as a speaker; the control window offers to take it off that list |
+| The iPad is connected, but the control window keeps waiting | An iPad can use this laptop as a speaker, as a mouse and keyboard, or both. If it is only connected as a speaker, the window ends that so that the iPad can come back as the second. After three tries it asks you to pair again |
+| Bluetooth is off and stays off while mirroring | Only **Control the iPad** switches it on |
 
 <a id="hp"></a>
 

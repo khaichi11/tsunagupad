@@ -10,6 +10,8 @@
  */
 #include <gio/gio.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -111,7 +113,7 @@ struct _Bthid {
     GDBusNodeInfo *info;
     GCancellable *batal;
     guint pengawas, tunda;          /* bluetoothd berhenti; bus sistem tidak ada */
-    guint pantau[3];                /* perangkat dan adaptor berubah, perangkat baru */
+    guint pantau[4];                /* perangkat dan adaptor berubah, perangkat baru, perangkat diputuskan */
     GArray *terdaftar;              /* objek D-Bus */
     char *adaptor, *alias;
     AlamatL2 ini, dia;              /* alamat adaptornya dan alamat iPad */
@@ -124,6 +126,14 @@ struct _Bthid {
     GHashTable *pelanggan;
     guint langganan;                /* bit nomor laporan */
     char *perangkat, *nama;         /* iPad yang sedang tersambung */
+    gint64 sejak;                   /* perangkat itu tersambung */
+    char *terakhir;                 /* yang baru saja terputus */
+    gint64 terakhir_sejak;
+    gboolean le_terlihat, dilepas;
+    GHashTable *kenal;              /* semua perangkat BlueZ: objek -> Kenalan */
+    char *suara;                    /* iPad yang tersambung hanya sebagai pengeras suara */
+    gint64 suara_sejak, suara_putus;    /* sejak kapan, dan kapan diputuskan dari sini */
+    guint suara_ke, le_ke, awas_timer;
     char *tamu, *nama_tamu;         /* sudah menyambung, belum berlangganan laporannya */
     gint64 tamu_sejak;
     gboolean tamu_dilihat, tamu_terpasang, tamu_ditahan;
@@ -134,10 +144,17 @@ struct _Bthid {
     gboolean ganda_lupa;            /* iPad dikira tidak mengikuti layanan yang dipasang ulang */
     gint64 ditolak_sejak;           /* perangkat yang pergi lagi seketika tanpa memasangkan */
     GDBusMethodInvocation *tanya;   /* pemasangan yang menunggu jawaban pengguna */
-    gboolean terpasang, rusak;
+    gboolean terpasang, rusak, nyalakan;
     gboolean kuno;                  /* BlueZ sebelum 5.85 */
     guint istirahat_timer;
+    gint64 istirahat_sejak;
 };
+
+typedef struct {
+    guint8 alamat[6];               /* urutan kernel: byte terakhir dulu */
+    gboolean apple, tablet, terpasang;
+    char *nama;
+} Kenalan;
 
 /* Sesudah kendalinya dimatikan, layanannya dibiarkan terpasang sebentar. iPad yang melihat
  * mouse dan keyboardnya dicabut selagi tersambung mencatatnya hilang; dengan begini ia hanya
@@ -145,6 +162,9 @@ struct _Bthid {
 #define ISTIRAHAT 600           /* detik */
 #ifndef IKLAN_RAPAT
 #define IKLAN_RAPAT 30          /* detik; uji memakai yang lebih singkat */
+#endif
+#ifndef LEPAS_SENDIRI
+#define LEPAS_SENDIRI 10        /* detik */
 #endif
 static Bthid *istirahat;
 
@@ -195,6 +215,103 @@ static void panggil(Bthid *b, const char *path, const char *iface, const char *m
     *l = (Langkah) { b, lanjut };
     g_dbus_connection_call(b->bus, BLUEZ, path, iface, metode, p, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 15000,
                            b->batal, langkah_selesai, l);
+}
+
+/* ---------- suara atau mouse ---------- */
+
+/* iPad punya dua sambungan terpisah ke laptop yang sama: Bluetooth klasik, dengan laptop
+ * sebagai pengeras suaranya, dan LE, dengan laptop sebagai mouse dan keyboardnya. BlueZ
+ * menggabungkan keduanya dalam satu "Connected"; bedanya hanya ada di daftar sambungan
+ * kernel, yang boleh dibaca siapa saja. */
+enum { KLASIK = 1, LE = 2 };
+
+typedef struct {                /* struct hci_conn_info milik kernel */
+    guint16 nomor;
+    guint8 alamat[6], jenis, keluar;
+    guint16 keadaan;
+    guint32 mode;
+} SambunganHci;
+
+typedef struct {                /* struct hci_conn_list_req */
+    guint16 adaptor, jumlah;
+    SambunganHci isi[24];
+} DaftarHci;
+
+#define HCI_DAFTAR _IOR('H', 212, int)
+#define HCI_LE 0x80
+#define HCI_JADI 1              /* BT_CONNECTED */
+#define HCI_DISIAPKAN 7         /* BT_CONFIG */
+
+static gboolean baca_daftar(Bthid *b, DaftarHci *d)
+{
+    *d = (DaftarHci) { .jumlah = G_N_ELEMENTS(d->isi) };
+    if (!b->adaptor || sscanf(b->adaptor, "/org/bluez/hci%hu", &d->adaptor) != 1)
+        return FALSE;
+    int s = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, 1 /* BTPROTO_HCI */);
+    gboolean ya = s >= 0 && ioctl(s, HCI_DAFTAR, d) == 0;
+    if (s >= 0)
+        close(s);
+    return ya;
+}
+
+static int jalur_di(const DaftarHci *d, const Kenalan *k)
+{
+    int jalur = 0;
+    for (guint i = 0; i < d->jumlah; i++) {
+        const SambunganHci *s = &d->isi[i];
+        /* Yang baru dipanggil atau sedang ditutup juga ada di daftarnya. */
+        if ((s->keadaan == HCI_JADI || s->keadaan == HCI_DISIAPKAN) && memcmp(s->alamat, k->alamat, sizeof k->alamat) == 0)
+            jalur |= s->jenis == HCI_LE ? LE : KLASIK;
+    }
+    return jalur;
+}
+
+/* Gabungan KLASIK dan LE; 0 bila tidak bisa diketahui. */
+static int jalur_ke(Bthid *b, const char *path)
+{
+    DaftarHci d;
+    const Kenalan *k = g_hash_table_lookup(b->kenal, path);
+    return k && baca_daftar(b, &d) ? jalur_di(&d, k) : 0;
+}
+
+static void kenalan_bebas(gpointer data)
+{
+    Kenalan *k = data;
+    g_free(k->nama);
+    g_free(k);
+}
+
+/* sifat: semuanya, atau hanya yang berubah. */
+static void kenali(Bthid *b, const char *path, GVariant *sifat)
+{
+    const char *t;
+    gboolean ya;
+    Kenalan *k = g_hash_table_lookup(b->kenal, path);
+    if (g_variant_lookup(sifat, "Address", "&s", &t)) {
+        if (!k)
+            g_hash_table_insert(b->kenal, g_strdup(path), k = g_new0(Kenalan, 1));
+        guint8 *o = k->alamat;
+        if (sscanf(t, "%2hhx:%2hhx:%2hhx:%2hhx:%2hhx:%2hhx", o + 5, o + 4, o + 3, o + 2, o + 1, o) != 6)
+            memset(o, 0, sizeof k->alamat);
+    }
+    if (!k)
+        return;
+    if (g_variant_lookup(sifat, "Alias", "&s", &t)) {
+        g_free(k->nama);
+        k->nama = g_strdup(t);
+    }
+    if (g_variant_lookup(sifat, "Modalias", "&s", &t))
+        k->apple = g_str_has_prefix(t, "bluetooth:v004C");
+    if (g_variant_lookup(sifat, "Icon", "&s", &t))
+        k->tablet = g_str_equal(t, "computer") || g_str_equal(t, "tablet");
+    if (g_variant_lookup(sifat, "Paired", "b", &ya))
+        k->terpasang = ya;
+}
+
+/* iPhone dan AirPods juga buatan Apple; sambungan mereka bukan urusan jendela ini. */
+static gboolean ipad(const Kenalan *k)
+{
+    return k->apple && k->tablet && k->terpasang;
 }
 
 /* ---------- menahan sambungan ---------- */
@@ -485,11 +602,20 @@ static gboolean kunci_lama(Bthid *b)
     return lagi;
 }
 
+static void suara_habis(Bthid *b)
+{
+    g_clear_pointer(&b->suara, g_free);
+}
+
 static void tersambung(Bthid *b, const char *perangkat)
 {
     if (g_strcmp0(b->perangkat, perangkat) == 0)
         return;
     tamu_pergi(b);
+    suara_habis(b);
+    b->suara_ke = 0;
+    b->sejak = g_get_monotonic_time();
+    b->le_terlihat = FALSE;
     g_free(b->perangkat);
     b->perangkat = g_strdup(perangkat);
     if (b == istirahat) {               /* baru selesai berlangganan ketika kendalinya sudah dimatikan */
@@ -510,8 +636,10 @@ static void terputus(Bthid *b)
     }
     b->ganda_lupa = FALSE;
     lepas(b);
-    g_clear_pointer(&b->perangkat, g_free);
-    if (b == istirahat)
+    g_free(b->terakhir);
+    b->terakhir = g_steal_pointer(&b->perangkat);
+    b->terakhir_sejak = g_get_monotonic_time();
+    if (b == istirahat || b->dilepas)
         return;
     b->kabar(BTHID_MULAI, "", b->user);
     iklankan(b, TRUE);
@@ -521,15 +649,127 @@ static void menyambung(Bthid *b, const char *path)
 {
     if (b->perangkat)
         return;
+    int jalur = jalur_ke(b, path);
     if (b == istirahat) {
-        if (g_hash_table_contains(b->pelanggan, path))
-            putuskan(b, path);          /* menyambung tepat ketika iklannya sedang dicabut */
+        /* Menyambung tepat ketika iklannya sedang dicabut. Yang datang sesudah itu, atau
+         * datang sebagai pengeras suara, adalah pilihan pengguna sendiri. */
+        if (g_hash_table_contains(b->pelanggan, path) &&
+            (jalur == LE || (!jalur && g_get_monotonic_time() - b->istirahat_sejak < 5 * G_USEC_PER_SEC)))
+            putuskan(b, path);
         return;
     }
+    if (jalur == KLASIK)
+        return;                         /* awasi() yang mengurusnya */
     if (g_hash_table_contains(b->pelanggan, path))
         tersambung(b, path);
     else if (b->iklan)
         tamu_datang(b, path);
+}
+
+/* iPad yang sudah menjadi pengeras suara laptop ini tidak datang lagi sebagai mouse dan
+ * keyboard. Sambungan suaranya diputuskan, lalu ia kembali lewat iklannya. Kalau iPad
+ * tetap memilih suara, ia tidak dilawan terus: pengguna diminta memasangkannya lagi. */
+#define TUNGGU_SUARA 2          /* detik; mouse dan keyboardnya bisa menyusul sendiri */
+#define SUARA_LAGI 30           /* detik; kembali secepat ini berarti iPad yang memilihnya */
+#define SUARA_MAKS 3
+
+static void suara_ada(Bthid *b, const char *path, const Kenalan *k)
+{
+    gint64 kini = g_get_monotonic_time();
+    if (g_strcmp0(b->suara, path) != 0) {
+        g_free(b->suara);
+        b->suara = g_strdup(path);
+        b->suara_sejak = kini;
+        if (kini - b->suara_putus > SUARA_LAGI * G_USEC_PER_SEC)
+            b->suara_ke = 0;
+    }
+    if (b->tanya || b->tamu || kini - b->suara_sejak < TUNGGU_SUARA * G_USEC_PER_SEC)
+        return;
+    b->suara_sejak = kini + 3 * G_USEC_PER_SEC;         /* memutuskannya perlu waktu */
+    if (++b->suara_ke > SUARA_MAKS) {
+        if (b->suara_ke == SUARA_MAKS + 1)
+            b->kabar(BTHID_LUPA, k->nama ? k->nama : "iPad", b->user);
+        return;
+    }
+    b->suara_putus = kini;
+    b->kabar(BTHID_SUARA, k->nama ? k->nama : "iPad", b->user);
+    putuskan(b, path);
+}
+
+/* Selama dikendalikan, sekali sedetik. BlueZ tidak mengabarkan mouse dan keyboard yang
+ * datang atau pergi selagi suaranya tersambung, sebab "Connected" tidak berubah. */
+static gboolean awasi(gpointer data)
+{
+    Bthid *b = data;
+    DaftarHci d;
+    GHashTableIter i;
+    gpointer path, isi;
+    if (b->rusak || !baca_daftar(b, &d)) {
+        b->awas_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    if (b->perangkat) {
+        const Kenalan *k = g_hash_table_lookup(b->kenal, b->perangkat);
+        int jalur = k ? jalur_di(&d, k) : 0;
+        if (jalur & LE)
+            b->le_terlihat = TRUE;
+        else if (jalur == KLASIK && b->le_terlihat)
+            terputus(b);
+        return G_SOURCE_CONTINUE;
+    }
+    gboolean ada = FALSE, le = FALSE;
+    g_hash_table_iter_init(&i, b->kenal);
+    while (!ada && g_hash_table_iter_next(&i, &path, &isi)) {
+        int jalur = ipad(isi) ? jalur_di(&d, isi) : 0;
+        if (jalur == KLASIK) {
+            ada = TRUE;
+            if (g_strcmp0(b->tamu, path) == 0) {
+                tamu_pergi(b);
+                b->kabar(BTHID_MENUNGGU, NAMA_IKLAN, b->user);
+            }
+            suara_ada(b, path, isi);
+        } else if (jalur & LE && g_strcmp0(b->tamu, path) != 0) {
+            /* Yang belum pernah berlangganan mungkin hanya sedang diputuskan; itu perlu dua detik. */
+            le = TRUE;
+            if (g_hash_table_contains(b->pelanggan, path) || ++b->le_ke > 3)
+                menyambung(b, path);
+            break;
+        }
+    }
+    if (!le)
+        b->le_ke = 0;
+    if (!ada)
+        suara_habis(b);
+    return G_SOURCE_CONTINUE;
+}
+
+static void awas(Bthid *b, gboolean ya)
+{
+    if (b->awas_timer)
+        g_source_remove(b->awas_timer);
+    b->awas_timer = ya ? g_timeout_add_seconds(1, awasi, b) : 0;
+}
+
+/* Memutuskan iPad di pengaturan Bluetooth laptop berarti pengguna tidak mau ia tersambung.
+ * Kalau iklannya dinyalakan lagi, iPad kembali seketika. BlueZ lama tidak menyebut
+ * sebabnya. Yang terjadi di detik-detik awal bukan ulah pengguna, lihat tahan(). */
+static void bluez_memutus(GDBusConnection *c, const char *pengirim, const char *path, const char *iface,
+                          const char *sinyal, GVariant *p, gpointer data)
+{
+    Bthid *b = data;
+    const char *sebab;
+    gint64 kini = g_get_monotonic_time();
+    gboolean dia = b->perangkat ? g_str_equal(path, b->perangkat)
+                                : g_strcmp0(path, b->terakhir) == 0 && kini - b->terakhir_sejak < 2 * G_USEC_PER_SEC;
+    if (b == istirahat || !dia || !g_variant_is_of_type(p, G_VARIANT_TYPE("(ss)")))
+        return;
+    g_variant_get(p, "(&s&s)", &sebab, NULL);
+    if (g_str_equal(sebab, "org.bluez.Reason.Local") && kini - b->sejak > LEPAS_SENDIRI * G_USEC_PER_SEC &&
+        !(jalur_ke(b, path) & LE)) {
+        b->dilepas = TRUE;
+        iklankan(b, FALSE);
+        b->kabar(BTHID_DILEPAS, "", b->user);
+    }
 }
 
 /* Perangkat yang belum dikenal dikabarkan sebagai objek baru yang sudah tersambung. */
@@ -543,6 +783,8 @@ static void bluez_bertambah(GDBusConnection *c, const char *pengirim, const char
         return;
     g_variant_get(p, "(&o@a{sa{sv}})", &objek, &isi);
     GVariant *sifat = g_variant_lookup_value(isi, "org.bluez.Device1", G_VARIANT_TYPE_VARDICT);
+    if (sifat)
+        kenali(data, objek, sifat);
     if (sifat && g_variant_lookup(sifat, "Connected", "b", &ada) && ada)
         menyambung(data, objek);
     g_clear_pointer(&sifat, g_variant_unref);
@@ -558,11 +800,19 @@ static void bluez_berubah(GDBusConnection *c, const char *pengirim, const char *
     if (g_strcmp0(path, b->adaptor) == 0) {
         if (g_variant_lookup(sifat, "Powered", "b", &ada) && !ada)
             gagal(b, "mati", NULL);
-    } else if (g_variant_lookup(sifat, "Connected", "b", &ada)) {
+        g_variant_unref(sifat);
+        return;
+    }
+    kenali(b, path, sifat);
+    if (g_variant_lookup(sifat, "Connected", "b", &ada)) {
         if (ada) {
             menyambung(b, path);
         } else if (g_strcmp0(b->perangkat, path) == 0) {
             terputus(b);
+        } else if (g_strcmp0(b->suara, path) == 0) {
+            suara_habis(b);
+            if (!b->tanya && b->suara_ke <= SUARA_MAKS)
+                b->kabar(BTHID_MENUNGGU, NAMA_IKLAN, b->user);
         } else if (g_strcmp0(b->tamu, path) == 0) {
             gboolean lupa = kunci_lama(b);
             tamu_pergi(b);              /* pemasangannya tidak jadi */
@@ -776,13 +1026,32 @@ const char *bthid_alias(Bthid *b)
     return b && b->alias ? b->alias : "";
 }
 
+/* siapa: alamat, atau objek D-Bus-nya; Blueman 2.4 pernah mencatat yang itu. */
+static gboolean ipad_ini(Bthid *b, const char *siapa)
+{
+    char *alamat = g_strdelimit(g_strdup(siapa), "_", ':');
+    gsize n = strlen(alamat);
+    GHashTableIter i;
+    gpointer path, isi;
+    gboolean ya = FALSE;
+    g_hash_table_iter_init(&i, b->kenal);
+    while (!ya && g_hash_table_iter_next(&i, &path, &isi)) {
+        const guint8 *a = ((Kenalan *) isi)->alamat;
+        char teks[18];
+        g_snprintf(teks, sizeof teks, "%02X:%02X:%02X:%02X:%02X:%02X", a[5], a[4], a[3], a[2], a[1], a[0]);
+        ya = (ipad(isi) || g_strcmp0(b->perangkat, path) == 0) && n >= 17 && g_ascii_strcasecmp(alamat + n - 17, teks) == 0;
+    }
+    g_free(alamat);
+    return ya;
+}
+
 /* Blueman bisa disuruh menyambungkan perangkat pilihan tiap menit. Bagi iPad itu berarti
  * dipanggil sebagai pengeras suara, ditolak, lalu dipanggil lagi: Bluetooth laptop tampak
- * mati-nyala begitu kendalinya selesai, dan radionya terus sibuk. */
+ * mati-nyala, yang sudah diputuskan tersambung lagi, dan radionya terus sibuk. */
 gboolean bthid_diusik(Bthid *b, gboolean hentikan)
 {
     GSettingsSchemaSource *sumber = g_settings_schema_source_get_default();
-    GSettingsSchema *skema = b && b->perangkat && sumber
+    GSettingsSchema *skema = b && b->bus && sumber
         ? g_settings_schema_source_lookup(sumber, "org.blueman.plugins.autoconnect", TRUE) : NULL;
     gboolean ada = FALSE;
     if (!skema)
@@ -792,13 +1061,11 @@ gboolean bthid_diusik(Bthid *b, gboolean hentikan)
     if (v && g_variant_is_of_type(v, G_VARIANT_TYPE("a(ss)"))) {
         GVariantBuilder sisa;
         GVariantIter i;
-        const char *siapa, *layanan, *akhir = strrchr(b->perangkat, '/');
-        char *alamat = g_strdelimit(g_strdup(g_str_has_prefix(akhir, "/dev_") ? akhir + 5 : ""), "_", ':');
+        const char *siapa, *layanan;
         g_variant_builder_init(&sisa, G_VARIANT_TYPE("a(ss)"));
         g_variant_iter_init(&i, v);
         while (g_variant_iter_next(&i, "(&s&s)", &siapa, &layanan)) {
-            /* Blueman 2.4 pernah mencatat jalur D-Bus-nya, bukan alamatnya. */
-            if (g_ascii_strcasecmp(siapa, alamat) == 0 || g_str_equal(siapa, b->perangkat))
+            if (ipad_ini(b, siapa))
                 ada = TRUE;
             else
                 g_variant_builder_add(&sisa, "(ss)", siapa, layanan);
@@ -807,7 +1074,6 @@ gboolean bthid_diusik(Bthid *b, gboolean hentikan)
         if (ada && hentikan)
             ada = !g_settings_set_value(s, "services", baru);
         g_variant_unref(baru);
-        g_free(alamat);
     }
     g_clear_pointer(&v, g_variant_unref);
     g_object_unref(s);
@@ -858,6 +1124,7 @@ static void layanan_siap(Bthid *b, GVariant *v, GError *e)
     b->terpasang = TRUE;
     if (!b->perangkat)          /* yang sedang diputuskan diiklankan begitu ia pergi */
         iklankan(b, TRUE);
+    awas(b, TRUE);
 }
 
 static void agen_utama(Bthid *b, GVariant *v, GError *e)
@@ -884,6 +1151,22 @@ static void menyala(Bthid *b, GVariant *v, GError *e)
     }
     panggil(b, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent",
             g_variant_new("(os)", AKAR "/agen", "DisplayYesNo"), agen_siap);
+}
+
+static void kenali_semua(Bthid *b, GVariant *objek)
+{
+    GVariantIter i;
+    GVariant *semua = g_variant_get_child_value(objek, 0), *isi;
+    const char *path;
+    g_variant_iter_init(&i, semua);
+    while (g_variant_iter_next(&i, "{&o@a{sa{sv}}}", &path, &isi)) {
+        GVariant *sifat = g_variant_lookup_value(isi, "org.bluez.Device1", G_VARIANT_TYPE_VARDICT);
+        if (sifat)
+            kenali(b, path, sifat);
+        g_clear_pointer(&sifat, g_variant_unref);
+        g_variant_unref(isi);
+    }
+    g_variant_unref(semua);
 }
 
 /* Adaptor pertama yang bisa beriklan sebagai perangkat BLE, dan sifat-sifatnya. */
@@ -935,8 +1218,11 @@ static void objek_dapat(Bthid *b, GVariant *v, GError *e)
     if (g_variant_lookup(sifat, "Modalias", "&s", &model) && sscanf(model, "usb:v1D6Bp0246d%4x", &versi) == 1)
         b->kuno = versi < 0x0555;
     g_variant_unref(sifat);
+    kenali_semua(b, v);
     if (nyala)
         menyala(b, NULL, NULL);
+    else if (!b->nyalakan)
+        gagal(b, "mati", NULL);
     else
         panggil(b, b->adaptor, "org.freedesktop.DBus.Properties", "Set",
                 g_variant_new("(ssv)", "org.bluez.Adapter1", "Powered", g_variant_new_boolean(TRUE)), menyala);
@@ -989,7 +1275,7 @@ static gboolean tanpa_bus(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-Bthid *bthid_new(BthidKabar kabar, gpointer user)
+Bthid *bthid_new(BthidKabar kabar, gpointer user, gboolean nyalakan)
 {
     static const GDBusInterfaceVTable unsur = { unsur_panggil, NULL, NULL, { 0 } };
     static const GDBusInterfaceVTable agen = { agen_panggil, NULL, NULL, { 0 } };
@@ -1003,14 +1289,17 @@ Bthid *bthid_new(BthidKabar kabar, gpointer user)
         b->istirahat_timer = 0;
         b->kabar = kabar;
         b->user = user;
+        b->dilepas = FALSE;
         menyala(b, NULL, NULL);
         return b;
     }
     b = g_new0(Bthid, 1);
     b->kabar = kabar;
     b->user = user;
+    b->nyalakan = nyalakan;
     b->tahan = -1;
     b->batal = g_cancellable_new();
+    b->kenal = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, kenalan_bebas);
     b->pelanggan = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     b->bus = buka_bus(NULL);
     if (!b->bus) {
@@ -1033,6 +1322,8 @@ Bthid *bthid_new(BthidKabar kabar, gpointer user)
                                                           NULL, dipantau[i], G_DBUS_SIGNAL_FLAGS_NONE, bluez_berubah, b, NULL);
     b->pantau[2] = g_dbus_connection_signal_subscribe(b->bus, BLUEZ, "org.freedesktop.DBus.ObjectManager", "InterfacesAdded",
                                                       NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE, bluez_bertambah, b, NULL);
+    b->pantau[3] = g_dbus_connection_signal_subscribe(b->bus, BLUEZ, "org.bluez.Device1", "Disconnected", NULL, NULL,
+                                                      G_DBUS_SIGNAL_FLAGS_NONE, bluez_memutus, b, NULL);
     panggil(b, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", NULL, objek_dapat);
     return b;
 }
@@ -1060,10 +1351,14 @@ void bthid_istirahat(Bthid *b)
     if (penyambung(b))
         putuskan(b, penyambung(b));
     tamu_pergi(b);
+    suara_habis(b);
+    b->suara_ke = 0;
+    awas(b, FALSE);
     iklankan(b, FALSE);
     /* Pemasangan perangkat lain kembali diurus desktop. */
     panggil(b, "/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent", g_variant_new("(o)", AKAR "/agen"), NULL);
     istirahat = b;
+    b->istirahat_sejak = g_get_monotonic_time();
     b->istirahat_timer = g_timeout_add_seconds(ISTIRAHAT, istirahat_habis, NULL);
 }
 
@@ -1089,6 +1384,7 @@ void bthid_free(Bthid *b)
     if (!b)
         return;
     g_cancellable_cancel(b->batal);
+    awas(b, FALSE);
     if (b->tunda)
         g_source_remove(b->tunda);
     if (b->iklan_timer)
@@ -1105,9 +1401,15 @@ void bthid_free(Bthid *b)
         for (guint i = 0; i < b->terdaftar->len; i++)
             g_dbus_connection_unregister_object(b->bus, g_array_index(b->terdaftar, guint, i));
         g_array_free(b->terdaftar, TRUE);
-        if (penyambung(b))
+        if (penyambung(b)) {
             g_dbus_connection_call(b->bus, BLUEZ, penyambung(b), "org.bluez.Device1", "Disconnect", NULL, NULL,
                                    G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
+            /* Bus yang gagal menulis ke sambungan yang menutup diri membuang juga pesan darinya yang
+             * belum dibaca; iPad lalu tetap tersambung. Jawabannya berarti sudah diteruskan. */
+            GVariant *v = g_dbus_connection_call_sync(b->bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                                      "GetId", NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
+            g_clear_pointer(&v, g_variant_unref);
+        }
         g_dbus_connection_flush_sync(b->bus, NULL, NULL);
         g_dbus_connection_close_sync(b->bus, NULL, NULL);
         g_object_unref(b->bus);
@@ -1116,6 +1418,9 @@ void bthid_free(Bthid *b)
     tamu_pergi(b);
     g_object_unref(b->batal);
     g_hash_table_unref(b->pelanggan);
+    g_hash_table_unref(b->kenal);
+    g_free(b->suara);
+    g_free(b->terakhir);
     g_free(b->perangkat);
     g_free(b->nama);
     g_free(b->adaptor);

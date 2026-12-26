@@ -21,7 +21,7 @@ static gboolean jawab(gpointer data)
 
 static void kabar(BthidKeadaan keadaan, const char *teks, gpointer user)
 {
-    static const char *const kata[] = { "mulai", "menunggu", "kode", "ketik", "hampir", "lupa", "tersambung", "gagal" };
+    static const char *const kata[] = { "mulai", "menunggu", "kode", "ketik", "hampir", "lupa", "tersambung", "gagal", "suara", "dilepas" };
     printf("%s %s\n", kata[keadaan], teks);
     fflush(stdout);
     if (keadaan == BTHID_KODE)
@@ -54,7 +54,7 @@ static void dibaca(GObject *o, GAsyncResult *r, gpointer data)
     } else if (g_str_equal(baris, "tutup")) {
         bthid_istirahat(g_steal_pointer(&b));
     } else if (g_str_equal(baris, "buka")) {
-        b = bthid_new(kabar, NULL);
+        b = bthid_new(kabar, NULL, TRUE);
     } else if (b) {
         laporkan(baris);
     }
@@ -71,7 +71,7 @@ int main(void)
     fflush(stdout);
     g_free(peta);
     loop = g_main_loop_new(NULL, FALSE);
-    b = bthid_new(kabar, NULL);
+    b = bthid_new(kabar, NULL, TRUE);
     GInputStream *dasar = g_unix_input_stream_new(0, FALSE);
     GDataInputStream *masuk = g_data_input_stream_new(dasar);
     g_data_input_stream_read_line_async(masuk, 0, NULL, dibaca, NULL);

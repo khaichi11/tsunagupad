@@ -15,10 +15,17 @@ per baris; kejadian ditulis ke stdout sebagai JSON:
                      sampai layanannya diumumkan ulang; iPad lalu berlangganan lagi
   sebentar NAMA      menyambung dengan kunci yang sudah dihapus di sini, lalu pergi seketika
   headset NAMA       perangkat lain milik laptop ini menyambung
-  putus NAMA         sambungannya hilang
-  kembali NAMA       menyambung lagi; BlueZ mengingat langganannya
+  suara NAMA         iPad menyambung lewat Bluetooth klasik, dengan laptop ini sebagai pengeras
+                     suaranya; bagi BlueZ sama-sama "Connected"
+  kembali NAMA       menyambung lagi lewat LE; BlueZ mengingat langganannya
+  putus NAMA [CARA]  sambungannya hilang; CARA: le (hanya yang itu) | laptop (diputuskan di
+                     pengaturan Bluetooth komputer ini)
   mati               Bluetooth dimatikan
+
+Daftar sambungan yang di komputer asli dipegang kernel ditulis ke berkas HCI_TIRUAN dan dibaca
+hci_tiruan.c.
 """
+import hashlib
 import json
 import os
 import sys
@@ -44,8 +51,10 @@ XML = """<node>
  <method name='RegisterAdvertisement'><arg type='o' direction='in'/><arg type='a{sv}' direction='in'/></method>
  <method name='UnregisterAdvertisement'><arg type='o' direction='in'/></method></interface>
 <interface name='org.bluez.Device1'>
- <method name='Disconnect'/><property name='Alias' type='s' access='read'/><property name='Icon' type='s' access='read'/>
- <property name='Name' type='s' access='read'/>
+ <method name='Disconnect'/><signal name='Disconnected'><arg type='s'/><arg type='s'/></signal>
+ <property name='Address' type='s' access='read'/><property name='AddressType' type='s' access='read'/>
+ <property name='Alias' type='s' access='read'/><property name='Icon' type='s' access='read'/>
+ <property name='Name' type='s' access='read'/><property name='Modalias' type='s' access='read'/>
  <property name='Paired' type='b' access='read'/><property name='Connected' type='b' access='read'/></interface>
 </node>"""
 info = Gio.DBusNodeInfo.new_for_xml(XML)
@@ -54,7 +63,9 @@ nyala = os.environ.get('BLUEZ_MATI') is None
 klien = agen = menyusul = None
 didengar = set()
 unsur = {}
-terpasang, tersambung, headset = set(), set(), set()
+terpasang, headset = set(), set()
+jalur = {}                      # perangkat -> {'le', 'klasik'} yang sedang tersambung
+SIFAT_PERANGKAT = ('Address', 'AddressType', 'Alias', 'Name', 'Icon', 'Modalias', 'Paired', 'Connected')
 
 
 def lapor(kejadian, **isi):
@@ -62,19 +73,35 @@ def lapor(kejadian, **isi):
 
 
 def sinyal(path, iface, **sifat):
-    if 'Connected' in sifat:
-        (tersambung.add if sifat['Connected'].unpack() else tersambung.discard)(path)
     bus.emit_signal(None, path, SIFAT, 'PropertiesChanged', GLib.Variant('(sa{sv}as)', (iface, sifat, [])))
 
 
-def datang(dev, baru):
-    """Yang belum dikenal dikabarkan BlueZ sebagai objek baru yang sudah tersambung."""
-    if not baru:
-        sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', True))
-        return
-    tersambung.add(dev)
-    bus.emit_signal(None, '/', 'org.freedesktop.DBus.ObjectManager', 'InterfacesAdded', GLib.Variant('(oa{sa{sv}})', (dev, {
-        'org.bluez.Device1': {n: baca(None, None, dev, None, n) for n in ('Alias', 'Paired', 'Connected')}})))
+def alamat(dev):
+    """Alamat buatan, selalu sama untuk nama yang sama; uji_ipad.mjs menghitungnya juga."""
+    n = hashlib.md5(dev.rsplit('_', 1)[1].encode()).hexdigest()
+    return ':'.join(['02', *(n[i:i + 2] for i in range(0, 10, 2))]).upper()
+
+
+def catat_jalur():
+    if nama := os.environ.get('HCI_TIRUAN'):
+        with open(nama + '.baru', 'w') as f:
+            f.writelines(f'{alamat(dev)} {j}\n' for dev, isi in jalur.items() for j in sorted(isi))
+        os.replace(nama + '.baru', nama)
+
+
+def atur(dev, kini, sebab='Remote', baru=False):
+    """Sambungan perangkat ini menjadi kini. Connected hanya dikabarkan bila berubah: yang kedua
+    datang dan yang pertama dari dua pergi tanpa kabar."""
+    lama = jalur.get(dev, set())
+    jalur[dev] = set(kini)
+    catat_jalur()
+    if lama - jalur[dev]:
+        bus.emit_signal(None, dev, 'org.bluez.Device1', 'Disconnected', GLib.Variant('(ss)', (f'org.bluez.Reason.{sebab}', '')))
+    if baru:        # yang belum dikenal dikabarkan BlueZ sebagai objek baru yang sudah tersambung
+        bus.emit_signal(None, '/', 'org.freedesktop.DBus.ObjectManager', 'InterfacesAdded', GLib.Variant('(oa{sa{sv}})', (dev, {
+            'org.bluez.Device1': {n: baca(None, None, dev, None, n) for n in ('Address', 'AddressType', 'Alias', 'Paired', 'Connected')}})))
+    elif bool(lama) != bool(jalur[dev]):
+        sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', bool(jalur[dev])))
 
 
 def panggil(path, iface, metode, isi, lanjut):
@@ -95,7 +122,8 @@ def dipanggil(c, pengirim, path, iface, metode, p, inv):
         inv.return_value(GLib.Variant('(a{oa{sa{sv}}})', ({ADAPTOR: {
             'org.bluez.Adapter1': {'Powered': GLib.Variant('b', nyala), 'Roles': GLib.Variant('as', ['central', 'peripheral']),
                                    'Alias': GLib.Variant('s', 'laptop-uji')},
-            'org.bluez.GattManager1': {}, 'org.bluez.LEAdvertisingManager1': {}}},)))
+            'org.bluez.GattManager1': {}, 'org.bluez.LEAdvertisingManager1': {}},
+            **{dev: {'org.bluez.Device1': {n: baca(None, None, dev, None, n) for n in SIFAT_PERANGKAT}} for dev in dikenal}},)))
         return
     if metode == 'RegisterAgent':
         agen = isi[0]
@@ -129,14 +157,13 @@ def dipanggil(c, pengirim, path, iface, metode, p, inv):
     elif metode == 'UnregisterAgent':
         lapor('agen dicabut')
     elif metode == 'Disconnect':
-        # Aslinya dua detik; jawabannya baru datang sesudah sambungannya benar-benar putus.
+        # Aslinya dua detik; jawabannya baru datang sesudah semua sambungannya benar-benar putus.
         def putus():
             lapor('diputuskan', path=path)
-            if path in tersambung:
-                sinyal(path, 'org.bluez.Device1', Connected=GLib.Variant('b', False))
+            atur(path, set(), 'Local')
             inv.return_value(None)
             return False
-        GLib.timeout_add(300, putus)
+        GLib.timeout_add(1000 if jalur.get(path) == {'klasik'} else 300, putus)
         return
     inv.return_value(None)
 
@@ -147,9 +174,15 @@ def baca(c, pengirim, path, iface, nama):
     if nama == 'Roles':
         return GLib.Variant('as', ['central', 'peripheral'])
     if nama in ('Paired', 'Connected'):
-        return GLib.Variant('b', path in (terpasang if nama == 'Paired' else tersambung))
+        return GLib.Variant('b', path in terpasang if nama == 'Paired' else bool(jalur.get(path)))
+    if nama == 'Address':
+        return GLib.Variant('s', alamat(path))
+    if nama == 'AddressType':
+        return GLib.Variant('s', 'public')
     if nama == 'Icon':
-        return GLib.Variant('s', 'audio-headset' if path in headset else 'phone')
+        return GLib.Variant('s', 'audio-headset' if path in headset else 'computer')
+    if nama == 'Modalias':
+        return GLib.Variant('s', 'bluetooth:v05D6p000Ad0240' if path in headset else 'bluetooth:v004Cp7900d1B20')
     return GLib.Variant('s', 'laptop-uji' if path == ADAPTOR else path.rsplit('_', 1)[1])
 
 
@@ -185,7 +218,7 @@ def ipad(nama, cara):
     if cara:
         baru = dev not in dikenal
         perangkat(nama)
-        datang(dev, baru)
+        atur(dev, {'le'}, baru=baru)
     kar = {k: v['org.bluez.GattCharacteristic1'] for k, v in unsur.items() if 'org.bluez.GattCharacteristic1' in v}
     des = {k: v['org.bluez.GattDescriptor1'] for k, v in unsur.items() if 'org.bluez.GattDescriptor1' in v}
     peta = next(k for k, v in kar.items() if v['UUID'].startswith('00002a4b'))
@@ -198,10 +231,10 @@ def ipad(nama, cara):
     def dipasangkan(hasil, galat):
         lapor('dipasangkan', nama=nama, galat=galat)
         if galat:
-            sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', False))
+            atur(dev, set(), 'Authentication')
         else:
             terpasang.add(dev)
-            sinyal(dev, 'org.bluez.Device1', Paired=GLib.Variant('b', True))
+            sinyal(dev, 'org.bluez.Device1', **{n: baca(None, None, dev, None, n) for n in ('Paired', 'Icon', 'Modalias')})
             lanjut()
 
     def pasang():
@@ -254,19 +287,32 @@ def ipad(nama, cara):
     lanjut()
 
 
-def perintah(sumber, syarat):
-    global nyala, menyusul
-    baris = sumber.readline()
-    if not baris:
+sisa = b''
+
+
+def masuk(fd, syarat):
+    global sisa
+    isi = os.read(fd, 65536)
+    if not isi:
         utama.quit()
         return False
-    kata = baris.split()
+    *baris, sisa = (sisa + isi).split(b'\n')
+    for b in baris:
+        perintah(b.decode().split())
+    return True
+
+
+def perintah(kata):
+    global nyala, menyusul
     if kata[0] == 'pasang':
         ipad(kata[1], kata[2])
     elif kata[0] in ('diam', 'headset'):
         dev = perangkat(kata[1])
-        (headset if kata[0] == 'headset' else terpasang).add(dev)
-        sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', True))
+        terpasang.add(dev)
+        if kata[0] == 'headset':
+            headset.add(dev)
+        sinyal(dev, 'org.bluez.Device1', **{n: baca(None, None, dev, None, n) for n in SIFAT_PERANGKAT[:-1]})
+        atur(dev, {'klasik'} if kata[0] == 'headset' else {'le'})
         if kata[-1] == 'sembuh':
             menyusul = lambda: ipad(kata[1], None)
     elif kata[0] == 'ulang':
@@ -274,14 +320,17 @@ def perintah(sumber, syarat):
         ipad(kata[1], None)
     elif kata[0] == 'sebentar':
         dev = perangkat(kata[1])
-        datang(dev, True)
-        GLib.timeout_add(200, lambda: sinyal(dev, 'org.bluez.Device1', Connected=GLib.Variant('b', False)))
-    elif kata[0] in ('putus', 'kembali'):
-        sinyal(f'{ADAPTOR}/dev_{kata[1]}', 'org.bluez.Device1', Connected=GLib.Variant('b', kata[0] == 'kembali'))
+        atur(dev, {'le'}, baru=True)
+        GLib.timeout_add(200, lambda: atur(dev, set()))
+    elif kata[0] in ('suara', 'kembali'):
+        dev = perangkat(kata[1])
+        atur(dev, jalur.get(dev, set()) | {'klasik' if kata[0] == 'suara' else 'le'})
+    elif kata[0] == 'putus':
+        dev = perangkat(kata[1])
+        atur(dev, jalur.get(dev, set()) - {'le'} if kata[-1] == 'le' else set(), 'Local' if kata[-1] == 'laptop' else 'Remote')
     elif kata[0] == 'mati':
         nyala = False
         sinyal(ADAPTOR, 'org.bluez.Adapter1', Powered=GLib.Variant('b', False))
-    return True
 
 
 for path, nama in (('/', 'org.freedesktop.DBus.ObjectManager'), ('/org/bluez', 'org.bluez.AgentManager1'),
@@ -296,7 +345,8 @@ lain = Gio.DBusConnection.new_for_address_sync(
 lain.signal_subscribe(None, None, None, None, None, Gio.DBusSignalFlags.NONE,
                       lambda c, s, path, i, n, p: lapor('bocor', path=path) if p.unpack()[:1] == ('org.bluez.GattCharacteristic1',) else None)
 
+catat_jalur()
 utama = GLib.MainLoop()
 Gio.bus_own_name_on_connection(bus, 'org.bluez', Gio.BusNameOwnerFlags.NONE, lambda *a: lapor('siap'), lambda *a: utama.quit())
-GLib.io_add_watch(sys.stdin, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, perintah)
+GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, masuk)
 utama.run()
