@@ -151,15 +151,29 @@ gboolean win_uxplay_mulai(const char *const *args, WinSelesai selesai, gpointer 
     return TRUE;
 }
 
+/* Konsolnya hanya dipakai program ini dan UxPlay, seperti saat dijalankan panel. */
+static gboolean konsol_sendiri(void)
+{
+    DWORD id[4], n = GetConsoleProcessList(id, G_N_ELEMENTS(id));
+    if (!n || n > G_N_ELEMENTS(id))
+        return FALSE;
+    for (DWORD i = 0; i < n; i++)
+        if (id[i] != GetCurrentProcessId() && id[i] != GetProcessId(child))
+            return FALSE;
+    return TRUE;
+}
+
 /* pamit: UxPlay mengirim kabar mDNS supaya namanya langsung hilang dari daftar Screen
- * Mirroring di iPad. Ctrl+C sampai ke semua proses di konsol yang sama; program ini
- * sendiri mengabaikannya (win_quit_watch). Tanpa pamit bila akan langsung dinyalakan lagi. */
+ * Mirroring di iPad. Ctrl+C sampai ke semua proses di konsol yang sama: program ini
+ * mengabaikannya (win_quit_watch), tetapi yang lain di terminal pengguna akan ikut mati.
+ * Tanpa pamit bila akan langsung dinyalakan lagi. */
 void win_uxplay_henti(gboolean pamit)
 {
     if (!child)
         return;
     child_gen++;
-    if (!pamit || !GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) || WaitForSingleObject(child, 3000) != WAIT_OBJECT_0) {
+    if (!pamit || !konsol_sendiri() || !GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) ||
+        WaitForSingleObject(child, 3000) != WAIT_OBJECT_0) {
         TerminateProcess(child, 0);
         WaitForSingleObject(child, 2000);
     }
