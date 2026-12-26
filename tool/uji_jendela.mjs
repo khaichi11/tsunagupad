@@ -7,8 +7,10 @@
  *
  * SPDX-License-Identifier: MIT
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { bersihkan, izinkan, jalankan, lingkungan, portJendela, rumah } from './daemon.mjs';
 import { hex, hpJaringan, rahasia, sidik } from './hp_tiruan.mjs';
@@ -83,7 +85,13 @@ try {
 
   /* ---------- browser yang tetap berjalan di latar ---------- */
   const kabel = path.join(rumah, 'kabel'), portJetson = await portBebas();
-  const jetson = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>Jetson</title>'); }).listen(portJetson, '127.0.0.1');
+  const jetson = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>Jetson</title><script>var ws = new WebSocket("ws://" + location.host)</script>'); });
+  jetson.on('upgrade', (q, s) => {
+    s.on('error', () => {});
+    s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${
+      createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
+  });
+  jetson.listen(portJetson, '127.0.0.1');
   mulai('tinggal');
   d = jalankan(process.argv[2], ['receive', '--no-airplay', '--no-localsend'],
     { TSUNAGUPAD_BROWSER: browser, TSUNAGUPAD_UJI_JETSON: `127.0.0.1:${portJetson}`, TSUNAGUPAD_UJI_JETSON_KABEL: kabel });
@@ -102,8 +110,17 @@ try {
     return Boolean(ada) && sendiri === sebelum && dibuka().length === sebelum + 1;
   };
   fs.writeFileSync(kabel, '');
-  const { url } = await d.sampai((k) => k.event === 'jetson' && k.state === 'tampil');
-  harap('jendela Jetson bisa dibuka lagi walau browsernya masih berjalan', await lagi(new URL(url).origin, 1500), dibuka());
+  const asal = new URL((await d.sampai((k) => k.event === 'jetson' && k.state === 'tampil')).url);
+  /* Sambungan bekas mengambil berkas dibiarkan terbuka oleh browser yang masih berjalan. */
+  const bekas = net.connect(Number(asal.port), '127.0.0.1');
+  bekas.on('error', () => {});
+  bekas.write(`GET / HTTP/1.1\r\nHost: ${asal.host}\r\n\r\n`);
+  h = await halamanTerbuka(portJendela, asal.origin);
+  await h.sampai('ws.readyState === 1');
+  d.panel('Jendela');
+  await tunggu(1500);
+  harap('jendela Jetson yang masih terbuka tidak dibuka dua kali', dibuka().length === 1 && h.ada(), dibuka());
+  harap('sesudah ditutup bisa dibuka lagi walau browsernya masih berjalan', await lagi(asal.origin, 1500), dibuka());
   fs.rmSync(kabel);
   await d.sampai((k) => k.event === 'jetson' && k.state === 'dicabut');
   jetson.close();

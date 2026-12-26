@@ -334,6 +334,15 @@ try {
   harap('layanannya tetap terpasang selama itu', !bt.kejadian.some((k) => k.event.startsWith('layanan')), bt.kejadian);
   bt.minta('kembali', 'iPadPertama');
   harap('iPad yang sama langsung tersambung', await status('tersambung'), bt.kejadian);
+  bt.kejadian.length = 0;
+  await j.nilai("kirim('G', [KHUSUS.beranda]); kirim('K', [0]); true");
+  harap('dimatikan selagi tombol khusus ditekan: tombolnya dilepas', await sampai(() => bt.laporan(2).join() === '0100,0000'), bt.laporan(2));
+  await bt.sampai('diputuskan');
+  bt.kejadian.length = 0;
+  await j.nilai("kirim('K', [1]); true");
+  await bt.sampai('iklan', (k) => k.nyala);
+  bt.minta('kembali', 'iPadPertama');
+  await status('tersambung');
 
   /* ---------- dipasangkan ulang di iPad: BlueZ mengirim semuanya dua kali ---------- */
   bt.kejadian.length = 0;

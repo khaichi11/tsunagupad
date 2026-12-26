@@ -387,6 +387,8 @@ static int buka_aksesori(Aoa *a, libusb_device *dev)
     int antar_muka = -1;
     if (libusb_get_active_config_descriptor(dev, &c) == 0) {
         for (int i = 0; i < c->bNumInterfaces && antar_muka < 0; i++) {
+            if (c->interface[i].num_altsetting < 1)
+                continue;
             const struct libusb_interface_descriptor *n = &c->interface[i].altsetting[0];
             if (n->bInterfaceClass != 0xff || n->bInterfaceSubClass != 0xff || n->bNumEndpoints != 2)
                 continue;

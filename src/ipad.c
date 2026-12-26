@@ -367,11 +367,14 @@ static void kendali_mulai(Ipad *p)
 
 static void kendali_henti(Ipad *p)
 {
-    if (p->media_timer)
+    const gboolean ditekan = p->media_timer != 0;
+    if (ditekan)
         g_source_remove(p->media_timer);
     p->media_timer = 0;
     if (!p->bt)
         return;
+    if (ditekan)
+        kirim_media(p, 0);
     lepas_semua(p);
     bthid_istirahat(g_steal_pointer(&p->bt));
     p->keadaan = BTHID_MULAI;
