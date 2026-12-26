@@ -165,13 +165,18 @@ jobs:
         run: dbus-run-session -- node tool/uji_hp.mjs "$PWD/build/tsunagupad"
       - name: Uji sambungan yang hilang tanpa kabar (HP, halaman iPad, presentasi)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
-        run: dbus-run-session -- node tool/uji_putus.mjs "$PWD/build/tsunagupad"
+        run: |
+          cc -O1 -Wall -shared -fPIC -o build/libgstrapuh.so tool/encoder_rapuh.c $(pkg-config --cflags --libs gstreamer-1.0)
+          dbus-run-session -- node tool/uji_putus.mjs "$PWD/build/tsunagupad" "$PWD/build/libgstrapuh.so"
       - name: Uji mode presentasi (contekan, foto, hemat daya, tanpa penyimpanan)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_presentasi.mjs "$PWD/build/tsunagupad"
       - name: Uji berkas (LocalSend, disk tersendat, layanan desktop yang bisu)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dbus-run-session -- node tool/uji_berkas.mjs "$PWD/build/tsunagupad"
+      - name: Uji perintah terminal (on, off, status, send)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dbus-run-session -- node tool/uji_perintah.mjs "$PWD/build/tsunagupad"
       - name: Uji peninjauan berkas (ditahan terpisah, dilihat, baru disimpan)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.arch == 'X64' }}
         run: dbus-run-session -- node tool/uji_tinjau.mjs "$PWD/build/tsunagupad"
@@ -224,7 +229,8 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends pipewire wireplumber gstreamer1.0-pipewire
           mkdir -p "$JEJAK"
-          dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu
+          cc -O1 -Wall -o build/monitor_colok tool/monitor_colok.c $(pkg-config --cflags --libs gio-2.0 gstreamer-1.0)
+          dbus-run-session -- node tool/uji_layar.mjs build/tsunagupad --encoder cpu --colok build/monitor_colok
         env:
           JEJAK: ${{ runner.temp }}/jejak
       - uses: actions/upload-artifact@v7
@@ -500,6 +506,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "off: kode $LASTEXITCODE" }
           Start-Sleep -Seconds 4
           if ((Keadaan).share -ne 'stopped') { throw "menyala lagi sesudah dimatikan" }
+          # Pilihan dari panel diteruskan ke proses yang berjalan sebagai SYSTEM, kecuali yang tidak diizinkan.
+          function Minta($teks) {
+            $pipa = [IO.Pipes.NamedPipeClientStream]::new('.', 'tsunagupad-service', [IO.Pipes.PipeDirection]::InOut)
+            $pipa.Connect(5000)
+            $pipa.ReadMode = [IO.Pipes.PipeTransmissionMode]::Message
+            $kirim = [Text.Encoding]::UTF8.GetBytes($teks)
+            $pipa.Write($kirim, 0, $kirim.Length)
+            $terima = [byte[]]::new(4096)
+            $n = $pipa.Read($terima, 0, $terima.Length)
+            $pipa.Dispose()
+            [Text.Encoding]::UTF8.GetString($terima, 0, $n)
+          }
+          $jawab = Minta 'share-on --port 1'
+          if ($jawab -ne 'error opsi --port tidak diizinkan lewat layanan') { throw "opsi terlarang: $jawab" }
+          $jawab = Minta 'share-on --quality hemat --no-input'
+          if ($jawab -ne 'ok' -or -not (Tunggu 'running')) { throw "share-on: $jawab" }
+          $baris = (Get-CimInstance Win32_Process -Filter "Name = 'tsunagupad.exe'").CommandLine
+          if (-not ($baris -match '--quality "?hemat"? "?--no-input')) { throw "pilihannya tidak diteruskan: $($baris -join ' | ')" }
+          & $exe off
+          if (-not (Tunggu 'stopped')) { throw "tidak berhenti sesudah share-on" }
           & $exe service disable
           if (Test-Path "$data\session\tsunagupad\token") { throw "kode aksesnya tertinggal" }
           Remove-Item -Recurse -Force "$data.asing-*" -ErrorAction SilentlyContinue
@@ -518,10 +544,29 @@ jobs:
           $monitors = & $exe monitors
           $monitors
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          & $exe second-off
           Get-Content second.log, second.err -ErrorAction SilentlyContinue
           if (-not $placed) { throw "monitor virtual tidak disambungkan" }
           if (-not ($monitors -match '"virtual":true')) { throw "monitor virtual tidak muncul di daftar monitor" }
+          # Proses yang mati mendadak meninggalkan monitornya. Yang berikutnya mengambil alih, lalu melepasnya.
+          $p = Start-Process -FilePath $exe -ArgumentList 'share', '--second', '1280x800', '--test-source' `
+                 -RedirectStandardOutput second2.log -RedirectStandardError second2.err -PassThru -NoNewWindow
+          for ($i = 0; $i -lt 60 -and -not (Select-String -Path second2.log -Pattern '"ready"' -Quiet -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+          & $exe off
+          if (-not $p.WaitForExit(15000)) { throw "tidak berhenti dengan off" }
+          Get-Content second2.log, second2.err -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace '#k=\w+', '#k=...' }
+          if ((& $exe monitors) -match '"virtual":true') { throw "monitor virtual sisa proses yang mati tidak dilepas" }
+          # Gagal mulai karena port-nya dipakai program lain: monitornya juga tidak boleh tertinggal.
+          $lain = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 18767)
+          $lain.Start()
+          $p = Start-Process -FilePath $exe -ArgumentList 'share', '--second', '1280x800', '--test-source', '--port', '18767' `
+                 -RedirectStandardOutput second3.log -RedirectStandardError second3.err -PassThru -NoNewWindow
+          $null = $p.Handle
+          $selesai = $p.WaitForExit(30000)
+          $lain.Stop()
+          Get-Content second3.log, second3.err -ErrorAction SilentlyContinue
+          if (-not $selesai -or $p.ExitCode -eq 0) { throw "tetap berjalan walau port-nya terpakai" }
+          if (-not (Select-String -Path second3.log -Pattern 'Port 18767 sedang dipakai' -Quiet)) { throw "alasannya tidak dijelaskan" }
+          if ((& $exe monitors) -match '"virtual":true') { throw "monitor virtual tertinggal sesudah gagal mulai" }
       - name: Uji penerima AirPlay (tetap jalan dan bisa ditemukan lewat mDNS)
         if: ${{ !cancelled() && steps.pasang.outcome == 'success' }}
         shell: pwsh
