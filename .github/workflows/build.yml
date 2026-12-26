@@ -677,8 +677,8 @@ jobs:
         with:
           name: tsunagupad-windows
           path: |
-            dist/windows/*.exe
-            dist/windows/*.zip
+            dist/windows/Tsunagu-Pad-*.exe
+            dist/windows/Tsunagu-Pad-*.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
