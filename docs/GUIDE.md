@@ -228,6 +228,8 @@ When Bluetooth on Ubuntu does something you did not ask for:
 |---|---|
 | The iPad connects again after you disconnected it | While its control is on, the laptop waits for it. Closing the window ends that, and so does disconnecting the iPad in the laptop's Bluetooth settings |
 | It still comes back every minute | Another app is calling it. Blueman does when the iPad is on its auto-connect list, and calls it as a speaker; the control window offers to take it off that list |
+| The settings say the iPad is connected, but nothing works and it can't be connected again | Ubuntu sometimes misses that a connection has ended. The control window corrects that within a few seconds. Without it, disconnect the iPad in the laptop's Bluetooth settings and wait until it is shown as disconnected |
+| The laptop can't connect to the iPad | iPads usually refuse a connection that the laptop starts. Start from the iPad: Settings, Bluetooth, then tap the laptop's name |
 | The iPad is connected, but the control window keeps waiting | An iPad can use this laptop as a speaker, as a mouse and keyboard, or both. If it is only connected as a speaker, the window ends that so that the iPad can come back as the second. After three tries it asks you to pair again |
 | Bluetooth is off and stays off while mirroring | Only **Control the iPad** switches it on |
 

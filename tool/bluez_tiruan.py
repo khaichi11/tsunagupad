@@ -20,6 +20,8 @@ per baris; kejadian ditulis ke stdout sebagai JSON:
   kembali NAMA       menyambung lagi lewat LE; BlueZ mengingat langganannya
   putus NAMA [CARA]  sambungannya hilang; CARA: le (hanya yang itu) | laptop (diputuskan di
                      pengaturan Bluetooth komputer ini)
+  basi NAMA          sambungannya hilang di kernel tanpa BlueZ dikabari; BlueZ terus menyebutnya
+                     tersambung sampai diminta memutuskannya
   mati               Bluetooth dimatikan
 
 Daftar sambungan yang di komputer asli dipegang kernel ditulis ke berkas HCI_TIRUAN dan dibaca
@@ -65,6 +67,7 @@ didengar = set()
 unsur = {}
 terpasang, headset = set(), set()
 jalur = {}                      # perangkat -> {'le', 'klasik'} yang sedang tersambung
+basi = set()
 SIFAT_PERANGKAT = ('Address', 'AddressType', 'Alias', 'Name', 'Icon', 'Modalias', 'Paired', 'Connected')
 
 
@@ -92,7 +95,8 @@ def catat_jalur():
 def atur(dev, kini, sebab='Remote', baru=False):
     """Sambungan perangkat ini menjadi kini. Connected hanya dikabarkan bila berubah: yang kedua
     datang dan yang pertama dari dua pergi tanpa kabar."""
-    lama = jalur.get(dev, set())
+    lama = jalur.get(dev, set()) | ({'basi'} if dev in basi else set())
+    basi.discard(dev)
     jalur[dev] = set(kini)
     catat_jalur()
     if lama - jalur[dev]:
@@ -174,7 +178,7 @@ def baca(c, pengirim, path, iface, nama):
     if nama == 'Roles':
         return GLib.Variant('as', ['central', 'peripheral'])
     if nama in ('Paired', 'Connected'):
-        return GLib.Variant('b', path in terpasang if nama == 'Paired' else bool(jalur.get(path)))
+        return GLib.Variant('b', path in terpasang if nama == 'Paired' else bool(jalur.get(path)) or path in basi)
     if nama == 'Address':
         return GLib.Variant('s', alamat(path))
     if nama == 'AddressType':
@@ -328,6 +332,11 @@ def perintah(kata):
     elif kata[0] == 'putus':
         dev = perangkat(kata[1])
         atur(dev, jalur.get(dev, set()) - {'le'} if kata[-1] == 'le' else set(), 'Local' if kata[-1] == 'laptop' else 'Remote')
+    elif kata[0] == 'basi':
+        dev = perangkat(kata[1])
+        jalur[dev] = set()
+        basi.add(dev)
+        catat_jalur()
     elif kata[0] == 'mati':
         nyala = False
         sinyal(ADAPTOR, 'org.bluez.Adapter1', Powered=GLib.Variant('b', False))

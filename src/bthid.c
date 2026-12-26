@@ -130,6 +130,7 @@ struct _Bthid {
     char *terakhir;                 /* yang baru saja terputus */
     gint64 terakhir_sejak;
     gboolean le_terlihat, dilepas;
+    gint64 diputus;                 /* kapan terakhir memutuskan dari sini */
     GHashTable *kenal;              /* semua perangkat BlueZ: objek -> Kenalan */
     char *suara;                    /* iPad yang tersambung hanya sebagai pengeras suara */
     gint64 suara_sejak, suara_putus;    /* sejak kapan, dan kapan diputuskan dari sini */
@@ -153,6 +154,8 @@ struct _Bthid {
 typedef struct {
     guint8 alamat[6];               /* urutan kernel: byte terakhir dulu */
     gboolean apple, tablet, terpasang;
+    gboolean tersambung;            /* menurut BlueZ */
+    guint basi;                     /* detik; menurut kernel tidak */
     char *nama;
 } Kenalan;
 
@@ -286,6 +289,9 @@ static void kenali(Bthid *b, const char *path, GVariant *sifat)
 {
     const char *t;
     gboolean ya;
+    gsize n = b->adaptor ? strlen(b->adaptor) : 0;
+    if (!n || strncmp(path, b->adaptor, n) != 0 || path[n] != '/')
+        return;                         /* milik adaptor lain, yang daftarnya tidak dibaca */
     Kenalan *k = g_hash_table_lookup(b->kenal, path);
     if (g_variant_lookup(sifat, "Address", "&s", &t)) {
         if (!k)
@@ -306,6 +312,8 @@ static void kenali(Bthid *b, const char *path, GVariant *sifat)
         k->tablet = g_str_equal(t, "computer") || g_str_equal(t, "tablet");
     if (g_variant_lookup(sifat, "Paired", "b", &ya))
         k->terpasang = ya;
+    if (g_variant_lookup(sifat, "Connected", "b", &ya))
+        k->tersambung = ya;
 }
 
 /* iPhone dan AirPods juga buatan Apple; sambungan mereka bukan urusan jendela ini. */
@@ -456,6 +464,7 @@ static void sifatnya(Bthid *b, const char *path, Lanjut lanjut)
 /* Papan ketik layar iPad kembali begitu keyboard ini terputus. */
 static void putuskan(Bthid *b, const char *path)
 {
+    b->diputus = g_get_monotonic_time();
     panggil(b, path, "org.bluez.Device1", "Disconnect", NULL, NULL);
 }
 
@@ -696,8 +705,28 @@ static void suara_ada(Bthid *b, const char *path, const Kenalan *k)
     putuskan(b, path);
 }
 
-/* Selama dikendalikan, sekali sedetik. BlueZ tidak mengabarkan mouse dan keyboard yang
- * datang atau pergi selagi suaranya tersambung, sebab "Connected" tidak berubah. */
+/* Kadang sambungannya sudah tidak ada di kernel tanpa BlueZ dikabari. BlueZ lalu menyebut iPad
+ * tersambung selamanya: tidak tampak bisa diputuskan, dan tidak bisa disambungkan lagi. Begitu
+ * diminta memutuskannya, BlueZ membetulkan catatannya. */
+#define BASI 5                  /* detik */
+
+static void betulkan(Bthid *b, const DaftarHci *d)
+{
+    GHashTableIter i;
+    gpointer path, isi;
+    g_hash_table_iter_init(&i, b->kenal);
+    while (g_hash_table_iter_next(&i, &path, &isi)) {
+        Kenalan *k = isi;
+        if (!k->tersambung || !ipad(k) || jalur_di(d, k))
+            k->basi = 0;
+        else if (++k->basi == BASI)
+            putuskan(b, path);
+    }
+}
+
+/* Selama dikendalikan, dan sebentar sesudahnya, sekali sedetik. BlueZ tidak mengabarkan mouse
+ * dan keyboard yang datang atau pergi selagi suaranya tersambung, sebab "Connected" tidak
+ * berubah. */
 static gboolean awasi(gpointer data)
 {
     Bthid *b = data;
@@ -708,6 +737,9 @@ static gboolean awasi(gpointer data)
         b->awas_timer = 0;
         return G_SOURCE_REMOVE;
     }
+    betulkan(b, &d);
+    if (b == istirahat)
+        return G_SOURCE_CONTINUE;
     if (b->perangkat) {
         const Kenalan *k = g_hash_table_lookup(b->kenal, b->perangkat);
         int jalur = k ? jalur_di(&d, k) : 0;
@@ -761,7 +793,8 @@ static void bluez_memutus(GDBusConnection *c, const char *pengirim, const char *
     gint64 kini = g_get_monotonic_time();
     gboolean dia = b->perangkat ? g_str_equal(path, b->perangkat)
                                 : g_strcmp0(path, b->terakhir) == 0 && kini - b->terakhir_sejak < 2 * G_USEC_PER_SEC;
-    if (b == istirahat || !dia || !g_variant_is_of_type(p, G_VARIANT_TYPE("(ss)")))
+    if (b == istirahat || !dia || !g_variant_is_of_type(p, G_VARIANT_TYPE("(ss)")) ||
+        (b->diputus && kini - b->diputus < 8 * G_USEC_PER_SEC))
         return;
     g_variant_get(p, "(&s&s)", &sebab, NULL);
     if (g_str_equal(sebab, "org.bluez.Reason.Local") && kini - b->sejak > LEPAS_SENDIRI * G_USEC_PER_SEC &&
@@ -1353,7 +1386,6 @@ void bthid_istirahat(Bthid *b)
     tamu_pergi(b);
     suara_habis(b);
     b->suara_ke = 0;
-    awas(b, FALSE);
     iklankan(b, FALSE);
     /* Pemasangan perangkat lain kembali diurus desktop. */
     panggil(b, "/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent", g_variant_new("(o)", AKAR "/agen"), NULL);

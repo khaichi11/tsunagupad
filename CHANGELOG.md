@@ -11,6 +11,8 @@
 - The iPad no longer comes back by itself after you disconnect it in the laptop's Bluetooth
   settings, and after closing the control window it may still use the laptop as a speaker.
 - Closing the control window sometimes left the iPad connected.
+- Ubuntu sometimes keeps showing the iPad as connected after the connection has ended, and then
+  it can't be connected again. The control window now corrects that within a few seconds.
 - Mirroring no longer switches Bluetooth on; only **Control the iPad** does.
 - A second Tsunagu-Pad started without AirPlay no longer stops the mirroring of the first.
 

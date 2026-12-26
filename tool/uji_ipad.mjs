@@ -349,6 +349,13 @@ try {
   bt.minta('putus', 'iPadPertama');
   bt.minta('kembali', 'iPadPertama');
   harap('kalau iPad datang juga, tetap diterima', await status('tersambung'), await tulisan());
+  bt.kejadian.length = 0;
+  d.kejadian.length = 0;
+  bt.minta('basi', 'iPadPertama');
+  harap('hilang tanpa BlueZ dikabari: dibetulkan, dan iPad ditunggu lagi', await status('menunggu', 12000) && bt.berapa('diputuskan') === 1 &&
+    !d.kejadian.some((k) => k.state === 'dilepas'), [await tulisan(), bt.kejadian]);
+  bt.minta('kembali', 'iPadPertama');
+  harap('dan bisa tersambung lagi', await status('tersambung'), await tulisan());
 
   /* ---------- Blueman memanggil iPad ini tiap menit ---------- */
   harap('tanpa Blueman tidak ada yang ditanyakan', await j.nilai('!diusik'));
@@ -423,6 +430,10 @@ try {
   bt.minta('suara', 'iPadPertama');
   await tunggu(2500);
   harap('tetapi boleh tersambung sebagai pengeras suara', !bt.berapa('diputuskan'), bt.kejadian);
+  bt.minta('basi', 'iPadPertama');
+  harap('kendalinya mati: sambungan yang sudah tidak ada tetap dibetulkan', await sampai(() => bt.berapa('diputuskan') === 1, 10000), bt.kejadian);
+  bt.kejadian.length = 0;
+  bt.minta('suara', 'iPadPertama');
   d.kejadian.length = 0;
   d.panel('KendaliIpad');
   j = await halamanTerbuka(portJendela, '/ipad.html');

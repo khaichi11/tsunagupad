@@ -233,6 +233,8 @@ Bila Bluetooth di Ubuntu berbuat sesuatu yang tidak Anda minta:
 |---|---|
 | iPad tersambung lagi sesudah diputuskan | Selama kendalinya menyala, laptop menunggu iPad. Itu selesai bila jendelanya ditutup, atau bila iPad diputuskan di pengaturan Bluetooth laptop |
 | Tetap kembali setiap menit | Ada aplikasi lain yang memanggilnya. Blueman begitu bila iPad ada di daftar sambungan otomatisnya, dan memanggilnya sebagai pengeras suara; jendela kendali menawarkan mengeluarkan iPad dari daftar itu |
+| Pengaturan menyebut iPad tersambung, tetapi tidak ada yang jalan dan tidak bisa disambungkan lagi | Ubuntu kadang tidak tahu bahwa sambungannya sudah berakhir. Jendela kendali membetulkannya dalam beberapa detik. Tanpa jendela itu, putuskan iPad di pengaturan Bluetooth laptop dan tunggu sampai tertulis terputus |
+| Laptop tidak bisa menyambung ke iPad | iPad biasanya menolak sambungan yang dimulai dari laptop. Mulailah dari iPad: Pengaturan, Bluetooth, lalu ketuk nama laptop |
 | iPad tersambung, tetapi jendela kendali terus menunggu | iPad bisa memakai laptop ini sebagai pengeras suara, sebagai mouse dan keyboard, atau keduanya. Bila hanya sebagai pengeras suara, jendela itu memutuskannya supaya iPad bisa kembali sebagai yang kedua. Sesudah tiga kali, Anda diminta memasangkannya lagi |
 | Bluetooth mati dan tetap mati selagi mencerminkan | Hanya **Kendalikan iPad** yang menyalakannya |
 
