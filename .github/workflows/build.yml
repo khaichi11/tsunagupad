@@ -21,6 +21,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - name: Tag cocok dengan versinya
+        if: github.ref_type == 'tag'
+        run: grep -qx "VERSION *:= *${GITHUB_REF_NAME#v}" Makefile || { echo "::error::Tag $GITHUB_REF_NAME, tetapi versi di Makefile lain"; exit 1; }
       - name: Bangun APK
         env:
           KUNCI_B64: ${{ secrets.TSUNAGUPAD_KUNCI_B64 }}
@@ -29,6 +32,10 @@ jobs:
           if [ -n "$KUNCI_B64" ]; then
             (umask 077; echo "$KUNCI_B64" | base64 -d > "$RUNNER_TEMP/kunci.p12")
             export TSUNAGUPAD_KUNCI="$RUNNER_TEMP/kunci.p12"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            # HP menolak pembaruan yang kuncinya berganti, jadi rilis tidak boleh memakai kunci sekali pakai.
+            echo "::error::Isi dulu secrets TSUNAGUPAD_KUNCI_B64 dan TSUNAGUPAD_KUNCI_SANDI"
+            exit 1
           else
             echo "::notice::APK ditandatangani dengan kunci sekali pakai (hanya untuk pengujian)"
           fi
