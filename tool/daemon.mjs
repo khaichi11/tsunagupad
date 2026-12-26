@@ -73,15 +73,21 @@ export function jalankan(program, argumen, tambahan = {}) {
     { env: lingkungan, encoding: 'utf8' });
     if (r.status !== 0) console.error(`panel ${perintah}: ${r.stderr}`);
   };
-  /* 0 = berhenti rapi */
+  /* 0 = berhenti rapi. Yang lama berhenti dirasakan pengguna tiap kali berpindah arah. */
   const berhenti = async () => {
     if (p.exitCode === null && p.signalCode === null) {
       const habis = new Promise((ok) => { p.once('exit', ok); });
-      p.kill();
+      /* kill() di Windows mematikan paksa, jadi memakai tanda yang sama dengan panelnya. */
+      if (!windows || spawnSync('powershell', ['-NoProfile', '-Command',
+        `if (-not [Threading.EventWaitHandle]::OpenExisting('Local\\tsunagupad-quit-${p.pid}').Set()) { exit 1 }`], { stdio: 'inherit' }).status !== 0) p.kill();
+      const mulai = Date.now();
       await Promise.race([habis, tunggu(8000)]);
+      const lama = Date.now() - mulai;
+      if (process.env.CEREWET || lama > 1000) console.error(`    berhenti dalam ${lama} ms`);
+      if (lama > 2500 && lama < 8000) return `lambat: ${lama} ms`;
     }
     if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); return 'macet'; }
-    return windows ? 0 : p.exitCode ?? p.signalCode;
+    return p.exitCode ?? p.signalCode;
   };
   return { p, kejadian, sampai, panel, berhenti };
 }
