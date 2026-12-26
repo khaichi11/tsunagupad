@@ -696,6 +696,12 @@ typedef struct {
 static HWND coretan_hwnd;
 static GPtrArray *goresan;
 
+/* Goresan yang sudah digambar, seukuran jendelanya: setiap titik baru cukup menambah satu ruas
+ * dan memperbarui sekitarnya, bukan seluruh layar. Hanya ada selama ada goresan. */
+static HDC coretan_dc;
+static HGDIOBJ coretan_bawaan;
+static RECT coretan_area;
+
 static void gores_bebas(gpointer data)
 {
     Gores *g = data;
@@ -708,41 +714,9 @@ static LRESULT CALLBACK coretan_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
-        RECT r;
-        GetClientRect(hwnd, &r);
-        HDC mem = CreateCompatibleDC(dc);
-        HBITMAP bmp = CreateCompatibleBitmap(dc, r.right, r.bottom);
-        HGDIOBJ lama = SelectObject(mem, bmp);
-        HBRUSH kunci = CreateSolidBrush(WARNA_KUNCI);
-        FillRect(mem, &r, kunci);
-        DeleteObject(kunci);
-        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        for (guint i = 0; goresan && i < goresan->len; i++) {
-            Gores *g = goresan->pdata[i];
-            LOGBRUSH lb = { BS_SOLID, g->warna, 0 };
-            HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, g->tebal, &lb, 0, NULL);
-            HGDIOBJ lp2 = SelectObject(mem, pen);
-            POINT *pt = (POINT *) g->titik->data;
-            guint n = g->titik->len;
-            POINT *loc = g_new(POINT, MAX(n, 2));
-            for (guint k = 0; k < n; k++) {
-                loc[k].x = pt[k].x - vx;
-                loc[k].y = pt[k].y - vy;
-            }
-            if (n == 1) {
-                loc[1] = loc[0];
-                loc[1].x += 1;
-                n = 2;
-            }
-            Polyline(mem, loc, (int) n);
-            g_free(loc);
-            SelectObject(mem, lp2);
-            DeleteObject(pen);
-        }
-        BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, lama);
-        DeleteObject(bmp);
-        DeleteDC(mem);
+        const RECT *r = &ps.rcPaint;
+        if (coretan_dc)
+            BitBlt(dc, r->left, r->top, r->right - r->left, r->bottom - r->top, coretan_dc, r->left, r->top, SRCCOPY);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -751,10 +725,76 @@ static LRESULT CALLBACK coretan_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static void coretan_tampil(void)
+static void coretan_lupakan(void)
+{
+    if (!coretan_dc)
+        return;
+    DeleteObject(SelectObject(coretan_dc, coretan_bawaan));
+    DeleteDC(coretan_dc);
+    coretan_dc = NULL;
+}
+
+/* Titik ke-dari dan sesudahnya, disambung dari titik sebelumnya. */
+static void coretan_ruas(const Gores *g, guint dari)
+{
+    guint awal = dari ? dari - 1 : 0, n = g->titik->len - awal;
+    const POINT *pt = (const POINT *) g->titik->data + awal;
+    POINT *loc = g_new(POINT, MAX(n, 2));
+    for (guint k = 0; k < n; k++) {
+        loc[k].x = pt[k].x - coretan_area.left;
+        loc[k].y = pt[k].y - coretan_area.top;
+    }
+    if (n == 1) {
+        loc[1] = loc[0];
+        loc[1].x += 1;
+        n = 2;
+    }
+    LOGBRUSH lb = { BS_SOLID, g->warna, 0 };
+    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, g->tebal, &lb, 0, NULL);
+    HGDIOBJ lama = SelectObject(coretan_dc, pen);
+    Polyline(coretan_dc, loc, (int) n);
+    DeleteObject(SelectObject(coretan_dc, lama));
+    RECT kotor = { loc[0].x, loc[0].y, loc[0].x, loc[0].y };
+    for (guint k = 1; k < n; k++) {
+        kotor.left = MIN(kotor.left, loc[k].x);
+        kotor.top = MIN(kotor.top, loc[k].y);
+        kotor.right = MAX(kotor.right, loc[k].x);
+        kotor.bottom = MAX(kotor.bottom, loc[k].y);
+    }
+    g_free(loc);
+    InflateRect(&kotor, g->tebal + 1, g->tebal + 1);
+    InvalidateRect(coretan_hwnd, &kotor, FALSE);
+}
+
+/* Dari awal: goresan pertama, ada yang dihapus, atau susunan layarnya berubah. */
+static void coretan_ulang(void)
+{
+    RECT r = { 0, 0, coretan_area.right - coretan_area.left, coretan_area.bottom - coretan_area.top };
+    if (!coretan_dc) {
+        HDC layar = GetDC(NULL);
+        HBITMAP isi = CreateCompatibleBitmap(layar, r.right, r.bottom);
+        if (isi) {
+            coretan_dc = CreateCompatibleDC(layar);
+            coretan_bawaan = SelectObject(coretan_dc, isi);
+        }
+        ReleaseDC(NULL, layar);
+        if (!isi)
+            return;
+    }
+    HBRUSH kunci = CreateSolidBrush(WARNA_KUNCI);
+    FillRect(coretan_dc, &r, kunci);
+    DeleteObject(kunci);
+    for (guint i = 0; i < goresan->len; i++)
+        coretan_ruas(goresan->pdata[i], 0);
+    InvalidateRect(coretan_hwnd, NULL, FALSE);
+}
+
+/* TRUE bila gambarnya harus dimulai dari awal. */
+static gboolean coretan_tampil(void)
 {
     int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    RECT area = { vx, vy, vx + vw, vy + vh };
     if (!coretan_hwnd) {
         WNDCLASSEXW wc = { .cbSize = sizeof wc };
         wc.lpfnWndProc = coretan_proc;
@@ -764,22 +804,33 @@ static void coretan_tampil(void)
         coretan_hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
                                        WS_EX_NOACTIVATE, L"TsunaguPadCoretan", L"", WS_POPUP,
                                        vx, vy, vw, vh, NULL, NULL, wc.hInstance, NULL);
-        SetLayeredWindowAttributes(coretan_hwnd, WARNA_KUNCI, 0, LWA_COLORKEY);
     }
-    SetWindowPos(coretan_hwnd, HWND_TOPMOST, vx, vy, vw, vh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (coretan_dc && EqualRect(&area, &coretan_area))
+        return FALSE;
+    ShowWindow(coretan_hwnd, SW_HIDE);      /* susunan layarnya berubah */
+    coretan_lupakan();
+    coretan_area = area;
+    return TRUE;
+}
+
+static void coretan_sembunyi(void)
+{
+    if (coretan_hwnd)
+        ShowWindow(coretan_hwnd, SW_HIDE);
+    coretan_lupakan();
 }
 
 static void coretan_hapus(void)
 {
     if (goresan)
         g_ptr_array_set_size(goresan, 0);
-    if (coretan_hwnd)
-        ShowWindow(coretan_hwnd, SW_HIDE);
+    coretan_sembunyi();
 }
 
 static void coretan_terima(JsonObject *o)
 {
     const char *aksi = json_object_get_string_member_with_default(o, "aksi", "");
+    gboolean ulang = FALSE;
     if (!goresan)
         goresan = g_ptr_array_new_with_free_func(gores_bebas);
     POINT pt = { (LONG) g_ascii_strtod(json_object_get_string_member_with_default(o, "x", "0"), NULL),
@@ -803,16 +854,37 @@ static void coretan_terima(JsonObject *o)
     } else if (g_str_equal(aksi, "undo")) {
         if (goresan->len)
             g_ptr_array_remove_index(goresan, goresan->len - 1);
+        ulang = TRUE;
     } else if (g_str_equal(aksi, "hapus")) {
         g_ptr_array_set_size(goresan, 0);
     }
     if (goresan->len == 0) {
-        if (coretan_hwnd)
-            ShowWindow(coretan_hwnd, SW_HIDE);
+        coretan_sembunyi();
         return;
     }
-    coretan_tampil();
-    InvalidateRect(coretan_hwnd, NULL, FALSE);
+    if (coretan_tampil() || ulang) {
+        coretan_ulang();
+    } else {
+        const Gores *g = goresan->pdata[goresan->len - 1];
+        coretan_ruas(g, g->titik->len - 1);
+    }
+    if (!coretan_dc) {      /* memorinya tidak cukup */
+        coretan_sembunyi();
+        return;
+    }
+    /* Muncul: digambar dulu selagi tembus pandang, supaya layarnya tidak berkedip hitam. */
+    gboolean muncul = !IsWindowVisible(coretan_hwnd);
+    if (muncul)
+        SetLayeredWindowAttributes(coretan_hwnd, WARNA_KUNCI, 0, LWA_COLORKEY | LWA_ALPHA);
+    /* Goresan baru: di atas lagi, walau sementara itu ada jendela lain yang juga meminta di atas. */
+    if (muncul || g_str_equal(aksi, "mulai"))
+        SetWindowPos(coretan_hwnd, HWND_TOPMOST, coretan_area.left, coretan_area.top,
+                     coretan_area.right - coretan_area.left, coretan_area.bottom - coretan_area.top,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (muncul) {
+        RedrawWindow(coretan_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+        SetLayeredWindowAttributes(coretan_hwnd, WARNA_KUNCI, 0, LWA_COLORKEY);
+    }
 }
 
 /* ---------- izin perangkat baru ----------

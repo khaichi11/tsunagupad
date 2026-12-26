@@ -2,7 +2,7 @@
 /* Uji panel Windows (ikon di samping jam) pada program yang terpasang, dengan setelan di
  * folder sementara: siap sejak masuk Windows, izin HP baru lewat kotak pesan, "Kirim ke"
  * dari File Explorer, berkas masuk yang ditinjau dulu, jendela kendali iPad, pulih sesudah
- * programnya mati mendadak, dan keluar.
+ * programnya mati mendadak, keluar, dan coretan mode presentasi di layar.
  *
  *   node tool/uji_tray.mjs "C:\Program Files\Tsunagu-Pad\bin"
  * SPDX-License-Identifier: MIT
@@ -17,7 +17,7 @@ import path from 'node:path';
 process.env.TSUNAGUPAD_UJI_PORT = '8765';       // panel memakai port bawaan
 const { bersihkan, kode, lingkungan, portJendela, rumah } = await import('./daemon.mjs');
 const { hpJaringan, kirimBerkas, perangkatBaru, terimaBerkas } = await import('./hp_tiruan.mjs');
-const { halamanTerbuka, harap, lulus, tunggu } = await import('./peramban.mjs');
+const { bukaPeramban, halamanTerbuka, harap, lulus, tunggu } = await import('./peramban.mjs');
 
 const bin = process.argv[2];
 const tray = path.join(bin, 'tsunagupad-tray.exe');
@@ -35,6 +35,9 @@ Add-Type -Namespace Uji -Name W -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder t, int n);
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
+[DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+[DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr dc, int x, int y);
 '@
 ${isi}`, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 });
   if (r.stderr.trim()) console.error(r.stderr.slice(0, 600));
@@ -42,7 +45,7 @@ ${isi}`, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 });
 }
 const perintah = (nama) => powershell(`[Uji.W]::PostMessageW([Uji.W]::FindWindowW('TsunaguPadTray', [NullString]::Value), 0x111, [IntPtr]${PERINTAH[nama]}, [IntPtr]::Zero)`);
 /* Menjawab kotak pesan dengan judul itu: 6 = Ya, 7 = Tidak. */
-const jawab = (judul, tombol) => powershell(`for ($i = 0; $i -lt 100; $i++) {
+const jawab = (judul, tombol, kali = 100) => powershell(`for ($i = 0; $i -lt ${kali}; $i++) {
   $h = [Uji.W]::FindWindowW('#32770', '${judul}')
   if ($h -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 300; [Uji.W]::PostMessageW($h, 0x111, [IntPtr]${tombol}, [IntPtr]::Zero); break }
   Start-Sleep -Milliseconds 200 }`);
@@ -198,6 +201,53 @@ Kirim $t ${PESAN_IKON} 0x400; $d = Tampak
   harap(`terhenti: ${e.stack}`, false);
 } finally {
   if (p.exitCode === null) p.kill();
+}
+
+/* ---------- coretan mode presentasi: digambar panel di atas layar laptop ---------- */
+/* Warna layar di titik-titik itu (0..1) begitu sama dengan yang dicari, atau yang terakhir terlihat. */
+const warnaLayar = (titik, cari) => powershell(`$dc = [Uji.W]::GetDC([IntPtr]::Zero); $w = [Uji.W]::GetSystemMetrics(0); $h = [Uji.W]::GetSystemMetrics(1)
+for ($i = 0; $i -lt 40; $i++) {
+  $ada = @(${titik.map(([x, y]) => `[Uji.W]::GetPixel($dc, [int]($w * ${x}), [int]($h * ${y}))`).join(', ')}) | ForEach-Object {
+    switch ($_) { 0x303bff { 'merah' } 0x58d130 { 'hijau' } 0 { 'hitam' } 4294967295 { 'gagal' } default { 'lain' } } }
+  if (($ada -join ',') -eq '${cari}') { break }
+  Start-Sleep -Milliseconds 100
+}
+$ada -join ','`);
+fs.writeFileSync(path.join(setelan, 'panel.json'), JSON.stringify({ mode: 'share' }));
+const q = spawn(tray, ['--autostart'], { env, stdio: 'ignore' });
+let peramban = null;
+try {
+  harap('panel dibuka lagi', await sampai(() => powershell(`[Uji.W]::FindWindowW('TsunaguPadTray', [NullString]::Value) -ne [IntPtr]::Zero`) === 'True', 20000));
+  perintah('TOGGLE');
+  harap('berbagi layar menyala dari panel', await sampai(terbuka, 40000));
+  peramban = await bukaPeramban();
+  const h = await peramban.halaman(`http://127.0.0.1:8765/presentasi.html#k=${kode()}`);
+  harap('halaman presentasi tersambung', await sampai(async () => await h.nilai('siap')
+    || (jawab('Tsunagu-Pad: izinkan perangkat?', 6, 1), await h.nilai('siap')), 40000), await h.nilai(`$('pesan').textContent`));
+  const TITIK = [[.4, .5], [.6, .5], [.5, .3], [.2, .8]];      // jauh dari pemberitahuan di kanan bawah
+  const semula = warnaLayar(TITIK, '');
+  harap('layarnya bisa dibaca', /^(lain|hitam)(,(lain|hitam)){3}$/.test(semula), semula);
+  await h.nilai(`goresan = [{ warna: '#ff3b30', tebal: 14, titik: [[.25, .5], [.5, .5], [.75, .5]] }]; kirimCoretan(); true`);
+  const satu = warnaLayar(TITIK.slice(0, 2), 'merah,merah'), sekitar = warnaLayar(TITIK.slice(2), semula.split(',').slice(2).join());
+  harap('coretan tampil di atas layar', satu === 'merah,merah', satu);
+  harap('selain coretannya tembus pandang', sekitar === semula.split(',').slice(2).join(), [semula, sekitar]);
+  await h.nilai(`send({ type: 'gambar', aksi: 'mulai', x: .5, y: .1, warna: '#30d158', tebal: 14 });
+    for (let i = 1; i <= 60; i++) send({ type: 'gambar', aksi: 'titik', x: .5, y: .1 + i * .005 }); true`);
+  const dua = warnaLayar(TITIK.slice(0, 3), 'merah,merah,hijau');
+  harap('goresan berikutnya ditambahkan ruas demi ruas', dua === 'merah,merah,hijau', dua);
+  await h.nilai(`send({ type: 'gambar', aksi: 'undo' }); true`);
+  const tiga = warnaLayar(TITIK.slice(0, 3), ['merah,merah', semula.split(',')[2]].join());
+  harap('undo hanya menghapus yang terakhir', tiga === ['merah,merah', semula.split(',')[2]].join(), tiga);
+  await h.nilai(`$('btn-hapus').click(); true`);
+  const empat = warnaLayar(TITIK, semula);
+  harap('hapus membersihkan layarnya', empat === semula, [semula, empat]);
+  perintah('EXIT');
+  harap('panel kedua keluar rapi', await sampai(() => q.exitCode !== null) && q.exitCode === 0, q.exitCode);
+} catch (e) {
+  harap(`terhenti: ${e.stack}`, false);
+} finally {
+  await peramban?.tutup();
+  if (q.exitCode === null) q.kill();
 }
 /* Tanpa jejaknya, kegagalan yang hanya sesekali tidak bisa ditelusuri. */
 if (!lulus()) console.log(fs.readFileSync(path.join(setelan, 'catatan.txt'), 'utf8').replaceAll(kode(), 'KODE'));
