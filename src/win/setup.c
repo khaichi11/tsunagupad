@@ -392,10 +392,13 @@ static int path_edit(const char *dir, gboolean add)
     wchar_t *value = g_malloc0(size + 2 * sizeof(wchar_t));
     if (baca == ERROR_SUCCESS)
         baca = RegQueryValueExW(key, L"Path", NULL, &type, (BYTE *) value, &size);
-    char *current = win_utf8(value);
-    g_free(value);
     /* PATH milik seluruh komputer: bila isinya tidak terbaca utuh, tidak ditulis apa pun. */
-    if ((baca != ERROR_SUCCESS && baca != ERROR_FILE_NOT_FOUND) || !current) {
+    char *current = win_utf8(value);
+    wchar_t *lagi = win_utf16(current);
+    gboolean utuh = !wcscmp(lagi, value);
+    g_free(lagi);
+    g_free(value);
+    if ((baca != ERROR_SUCCESS && baca != ERROR_FILE_NOT_FOUND) || !utuh) {
         g_printerr("PATH sistem tidak terbaca; tidak diubah.\n");
         RegCloseKey(key);
         g_free(current);

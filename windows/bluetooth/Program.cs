@@ -501,8 +501,9 @@ static class Program
                 foreach (string id in File.ReadAllLines(berkasIngat).Where(delegate(string b) { return b.Length > 0; }).Take(8))
                     dikenal[id] = new Perangkat { Id = id, Diingat = true };
         }
-        catch (IOException)
+        catch (Exception)
         {
+            /* hanya ingatan: tanpa itu kendalinya tetap jalan */
         }
     }
 
@@ -517,7 +518,7 @@ static class Program
                 File.WriteAllLines(berkasIngat, new[] { p.Id }.Concat(dikenal.Values
                     .Where(delegate(Perangkat x) { return x.Diingat && x != p; }).Select(delegate(Perangkat x) { return x.Id; })).Take(8));
         }
-        catch (IOException)
+        catch (Exception)
         {
         }
     }

@@ -906,11 +906,25 @@ int win_cmd_on(int argc, char **argv)
     return rc;
 }
 
+/* Dijalankan layanan dan masih bersiap: port-nya belum terbuka, jadi belum terlihat di sana. */
+static gboolean layanan_bersiap(void)
+{
+    char *jawab = NULL;
+    gboolean ya = win_service_installed() && win_service_request("status", &jawab, NULL) &&
+                  strstr(jawab, "\"share\":\"running\"");
+    g_free(jawab);
+    return ya;
+}
+
 int win_cmd_off(void)
 {
     guint32 pid = running_share();
-    if (!pid) {
+    if (!pid && (!layanan_bersiap() || !win_service_request("share-off", NULL, NULL))) {
         g_print("Tsunagu-Pad tidak sedang berjalan.\n");
+        return 0;
+    }
+    if (!pid) {
+        g_print("Tsunagu-Pad dihentikan.\n");
         return 0;
     }
     if (!win_signal_quit(pid, 5000) && win_service_installed()) {
