@@ -259,7 +259,12 @@ final class Berkas {
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             ContentResolver r = ctx.getContentResolver();
             m.uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            m.out = m.uri == null ? null : r.openOutputStream(m.uri);
+            try {
+                m.out = m.uri == null ? null : r.openOutputStream(m.uri);
+            } finally {
+                if (m.uri != null && m.out == null)
+                    r.delete(m.uri, null, null);
+            }
         } else {
             File d = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             m.file = new File(d, m.nama);
