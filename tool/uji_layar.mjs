@@ -10,9 +10,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bersihkan, izinkan, jalankan, kode, port } from './daemon.mjs';
+import { bersihkan, izinkan, jalankan, kode, port, rumah } from './daemon.mjs';
 import { bukaGnome } from './desktop.mjs';
 import { hex, rahasia, sidik } from './hp_tiruan.mjs';
 import { bukaPeramban, harap, lulus, tunggu } from './peramban.mjs';
@@ -137,6 +138,56 @@ const PASANG_KUNCI = `const {Gio} = imports.gi; const o = global.kunci = Gio.DBu
   '<node><interface name="org.gnome.ScreenSaver"><method name="GetActive"><arg type="b" direction="out"/></method></interface></node>',
   {GetActive: () => Main.sessionMode.currentMode === 'unlock-dialog'});
   o.export(Gio.DBus.session, '/org/gnome/ScreenSaver'); Gio.DBus.session.own_name('org.gnome.ScreenSaver', 0, null, null); return true;`;
+/* Tanda kutip dan garis panjang dibuat sendiri oleh keyboard layar iPad. */
+async function ketik(h, nama) {
+  await h.nilai(`send({ type: 'text', s: 'Halo? “A” it’s—ok…' }); true`);
+  harap(nama, await gnome.sampai(`Main.overview.searchEntry.text === 'Halo? "A" it\\'s--ok...'`, 5000), [gnome.js('return Main.overview.searchEntry.text;'), d.p.signalCode]);
+  const isian = () => gnome.js('return Main.overview.searchEntry.text;'), kosongkan = () => gnome.js(`Main.overview.searchEntry.text = ''; return 1;`);
+  kosongkan();
+  await h.nilai(`kbd.focus(); kbd.value = ' tempelan'; kbd.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste' })); kbd.blur(); true`);
+  harap('  tempelan juga', await gnome.sampai(`Main.overview.searchEntry.text === 'tempelan'`, 3000), isian());
+  /* Ditahan: kabar "ditekan" berulang, "dilepas" hanya sekali atau tidak datang sama sekali. */
+  const tekan = (type, autoRepeat = false) => h.kirim('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, autoRepeat });
+  for (const [cara, lepas] of [['dilepas', () => tekan('keyUp')], ['halamannya ditinggalkan', () => h.nilai(`window.dispatchEvent(new Event('blur')); true`)]]) {
+    kosongkan();
+    for (let i = 0; i < 15; i++) {
+      await tekan('rawKeyDown', i > 0);
+      await tunggu(60);
+    }
+    await lepas();
+    await tunggu(300);
+    const awal = isian();
+    await tunggu(900);
+    harap(`  tombol yang ditahan berhenti saat ${cara}`, /^zz+$/.test(awal) && isian() === awal, [awal.length, isian().length]);
+    await tekan('keyUp');
+  }
+}
+/* Tombol mouse kedua datang ke halaman sebagai pointermove, bukan pointerdown. */
+async function duaTombol(h) {
+  const [x, y] = await h.nilai(DI_HALAMAN(.5, .5));
+  gnome.js(`const {Clutter} = imports.gi; const T = {[Clutter.EventType.BUTTON_PRESS]: '+', [Clutter.EventType.BUTTON_RELEASE]: '-'};
+    global.tombolUji = []; global.tombolId = global.stage.connect('captured-event', (a, e) => {
+      if (T[e.type()]) global.tombolUji.push(T[e.type()] + e.get_button()); return false; }); return 1;`);
+  for (const [type, button, buttons] of [['mousePressed', 'left', 1], ['mousePressed', 'right', 3], ['mouseReleased', 'left', 2], ['mouseReleased', 'right', 0]]) {
+    await h.kirim('Input.dispatchMouseEvent', { x, y, type, button, buttons, clickCount: 1, pointerType: 'mouse' });
+    await tunggu(80);
+  }
+  await tunggu(200);
+  const hasil = gnome.js('global.stage.disconnect(global.tombolId); return global.tombolUji;');
+  harap('dua tombol mouse ditahan bersamaan', hasil.join() === '+1,+3,-1,-3', hasil);
+}
+async function dikunci(h) {
+  const awal = d.kejadian.length;
+  gnome.js(`Main.sessionMode.pushMode('unlock-dialog'); global.backend.get_remote_access_controller().inhibit_remote_access(); return 1;`);
+  harap('dikunci: iPad diberi tahu', await d.sampai((k) => d.kejadian.indexOf(k) >= awal && k.event === 'portal' && k.state === 'locked', 8000)
+    && await h.sampai(`document.body.innerText.includes('terkunci')`, 3000), await keadaan(h));
+}
+async function kunciDibuka(h) {
+  await h.nilai('window.lama = video.srcObject; true');
+  await tunggu(500);
+  gnome.js(`global.backend.get_remote_access_controller().uninhibit_remote_access(); Main.sessionMode.popMode('unlock-dialog'); return 1;`);
+  harap('dibuka: gambarnya lanjut sendiri', await h.sampai(`${TAMPIL} && video.srcObject !== window.lama`, 15000), [await keadaan(h), d.kejadian.slice(-4)]);
+}
 /* Pilihan skala berbeda antarversi GNOME: 1,25 di GNOME 46, 1,3333 sejak GNOME 47. */
 const pecahan = (w) => `global.skalaUji % 1 > .2 && Math.abs(global.stage.width - ${w} / global.skalaUji) < 4`;
 const cpu = () => ['cpu', 'cpu-sw', 'vic-x264'].includes(d.kejadian.find((k) => k.event === 'ready')?.encoder);
@@ -194,10 +245,10 @@ try {
     await berubah(h, 'tiap perubahan di layar sampai');
     await mendarat(h, 'sentuhan mendarat di titik yang sama', TITIK, UTAMA);
     harap('kliknya diterima', gnome.js('return global.diklik;') === 1, gnome.js('return global.diklik;'));
+    await duaTombol(h);
     gnome.js('Main.overview.show(); return 1;');
     await tunggu(700);
-    await h.nilai(`send({ type: 'text', s: 'halo ipad' }); true`);
-    harap('ketikan sampai', await gnome.sampai(`Main.overview.searchEntry.text === 'halo ipad'`, 5000), gnome.js('return Main.overview.searchEntry.text;'));
+    await ketik(h, 'ketikan sampai');
     gnome.js('Main.overview.hide(); return 1;');
 
     /* ---------- halaman ditutup dan dibuka berulang ----------
@@ -216,12 +267,12 @@ try {
 
     /* ---------- layar dikunci ---------- */
     gnome.js(PASANG_KUNCI);
-    gnome.js(`Main.sessionMode.pushMode('unlock-dialog'); global.backend.get_remote_access_controller().inhibit_remote_access(); return 1;`);
-    harap('dikunci: iPad diberi tahu', await d.sampai((k) => k.event === 'portal' && k.state === 'locked', 8000) && await h.sampai(`document.body.innerText.includes('terkunci')`, 3000), await keadaan(h));
-    await h.nilai('window.lama = video.srcObject; true');
-    await tunggu(500);
-    gnome.js(`global.backend.get_remote_access_controller().uninhibit_remote_access(); Main.sessionMode.popMode('unlock-dialog'); return 1;`);
-    harap('dibuka: gambarnya lanjut sendiri', await h.sampai(`${TAMPIL} && video.srcObject !== window.lama`, 15000), [await keadaan(h), d.kejadian.slice(-4)]);
+    await dikunci(h);
+    /* iPad yang baru dibuka selagi terkunci juga menunggu, lalu mendapat gambarnya. */
+    await h.tutup();
+    h = await buka();
+    harap('iPad yang menyambung selagi terkunci diberi tahu', await h.sampai(`document.body.innerText.includes('terkunci')`, 5000), await keadaan(h));
+    await kunciDibuka(h);
     await tunggu(500);
     await mendarat(h, 'dan tetap bisa dikendalikan', [[.3, .3]], UTAMA);
     const galat = h.catatan.filter((x) => !x.includes('Cross-Origin-Opener-Policy'));     // hanya soal http, bukan https
@@ -254,13 +305,36 @@ try {
     delete lingkungan.TSUNAGUPAD_UJI_KABEL;
 
     /* ---------- layar tambahan ---------- */
+    /* Letak yang dipilih pengguna: di kiri, dicatat sewaktu ukurannya masih lain. Harus tetap di
+     * kiri, juga sesudah monitornya dibuat ulang karena layar dikunci. */
+    const letak = path.join(rumah, 'tsunagupad', 'second-screen');
+    const diKiri = `Main.layoutManager.monitors.length === 2 && (() => { const a = Main.layoutManager.primaryMonitor, b = Main.layoutManager.monitors.find((m) => m !== a); return b.x - a.x === -2360; })()`;
+    const susunan = () => [gnome.js('return Main.layoutManager.monitors.map((m) => [m.x, m.y, m.width]);'), fs.readFileSync(letak, 'utf8')];
+    fs.mkdirSync(path.dirname(letak), { recursive: true });
+    fs.writeFileSync(letak, '-1000 0\n');
     h = await mulai('layar tambahan', ['--second', '2360x1640', '--quality', 'lancar']);
     harap('dikirim utuh', await h.nilai('video.videoWidth') === 2360, await h.nilai('[video.videoWidth, video.videoHeight]'));
-    harap('GNOME melihat dua monitor', await gnome.sampai('Main.layoutManager.monitors.length === 2'));
+    harap('GNOME menaruhnya di sisi yang dipilih', await gnome.sampai(diKiri, 8000), susunan());
     await mendarat(h, 'sentuhan di layar tambahan', TITIK, KEDUA);
+    gnome.js('Main.overview.show(); return 1;');
+    await tunggu(700);
+    await ketik(h, 'ketikan sampai dari layar tambahan');
+    gnome.js('Main.overview.hide(); return 1;');
+    await dikunci(h);
+    harap('monitor tambahannya dilepas selama terkunci', await gnome.sampai('Main.layoutManager.monitors.length === 1'));
+    await kunciDibuka(h);
+    harap('monitor tambahannya kembali di tempatnya', await gnome.sampai(diKiri, 8000), susunan());
+    await mendarat(h, 'dan tetap bisa disentuh', [[.3, .3]], KEDUA);
     await h.tutup();
     harap('berhenti rapi', await d.berhenti() === 0);
     harap('monitornya dilepas lagi', await gnome.sampai('Main.layoutManager.monitors.length === 1'));
+
+    /* ---------- dihentikan dari bar atas GNOME ---------- */
+    d = berbagi('--second', '1280x800', '--quality', 'hemat');
+    await d.sampai((k) => k.event === 'ready', 20000);
+    const usai = new Promise((ok) => { d.p.once('exit', ok); });
+    gnome.js(`const r = global.backend.get_remote_access_controller(); r.inhibit_remote_access(); r.uninhibit_remote_access(); return 1;`);
+    harap('dihentikan dari GNOME: programnya ikut selesai', await Promise.race([usai, tunggu(8000).then(() => 'masih jalan')]) !== 'masih jalan' && d.kejadian.some((k) => k.event === 'error' && /dihentikan dari GNOME/.test(k.message)), d.kejadian.slice(-2));
   }
 } catch (e) {
   harap(`terhenti: ${e.stack}`, false);

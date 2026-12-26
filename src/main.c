@@ -806,7 +806,7 @@ static int cmd_share(int argc, char **argv)
                 if (endp == scale || vscale < 0.5 || vscale > 4)
                     return fail("Nilai --scale harus antara 0.5 dan 4, atau kata ikut");
             }
-            app.virtmon = virtmon_open(vw & ~1, vh & ~1,
+            app.virtmon = virtmon_open(&app, vw & ~1, vh & ~1,
                                        g_strcmp0(cursor, "lokal") == 0, vscale, &verr);
             if (!app.virtmon)
                 return fail(verr ? verr->message : "Monitor virtual gagal dibuat");

@@ -11,6 +11,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include <math.h>
 #include <stdio.h>
 
 #include "tsunagupad.h"
@@ -21,11 +22,14 @@
 #define MUTTER_SC_PATH "/org/gnome/Mutter/ScreenCast"
 
 struct _Virtmon {
+    App *app;
     GDBusConnection *bus;
     MutterSesi sesi;
+    MutterJaga *jaga;
+    guint kursor;           /* cursor-mode Mutter */
     int width, height;
-    double scale;           /* skala yang dipakai sekarang */
     double want;            /* skala pilihan pengguna; 0 = ikut monitor utama */
+    gint64 sebelum;         /* nomor "Meta-" terbesar sebelum monitor ini dibuat; -1 = tidak ada */
     guint watch;            /* langganan sinyal MonitorsChanged */
 };
 
@@ -163,13 +167,160 @@ void mutter_tutup(GDBusConnection *bus, MutterSesi *s)
 
 void mutter_masukan(GDBusConnection *bus, const MutterSesi *s, const char *method, GVariant *args)
 {
+    if (!s->rd) {               /* layar sedang terkunci */
+        g_variant_unref(g_variant_ref_sink(args));
+        return;
+    }
     g_dbus_connection_call(bus, MUTTER_RD, s->rd, MUTTER_RD ".Session", method, args,
                            NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
 }
 
-Virtmon *virtmon_open(int width, int height, gboolean hide_cursor, double scale, GError **error)
+/* ---------- layar dikunci ----------
+ *
+ * GNOME menutup sesinya saat layar dikunci dan menolak yang baru sampai kuncinya
+ * dibuka. Program tetap hidup menunggu, lalu gambarnya lanjut sendiri. Yang ditutup
+ * selagi layar tidak terkunci berarti dihentikan pengguna dari bar atas GNOME. */
+
+struct _MutterJaga {
+    App *app;
+    GDBusConnection *bus;
+    MutterSesi *sesi;
+    gboolean (*buka)(gpointer);
+    gpointer data;
+    guint sub, tunggu;
+    gboolean terkunci;
+};
+
+static gboolean layar_terkunci(GDBusConnection *bus)
+{
+    gboolean ya = FALSE;
+    GVariant *r = g_dbus_connection_call_sync(bus, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
+                                              "org.gnome.ScreenSaver", "GetActive", NULL, G_VARIANT_TYPE("(b)"),
+                                              G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
+    if (r) {
+        g_variant_get(r, "(b)", &ya);
+        g_variant_unref(r);
+    }
+    return ya;
+}
+
+static gboolean jaga_tunggu(gpointer data)
+{
+    MutterJaga *j = data;
+    if (layar_terkunci(j->bus)) {
+        if (!j->terkunci) {
+            j->terkunci = TRUE;
+            tsunagu_event("portal", "state", "locked", NULL);
+            if (j->app->gambar_tunda)
+                share_terkunci(j->app);
+        }
+        return G_SOURCE_CONTINUE;
+    }
+    if (!j->terkunci) {
+        j->tunggu = 0;
+        tsunagu_event("error", "message", "Berbagi layar dihentikan dari GNOME", NULL);
+        if (j->app->loop)
+            g_main_loop_quit(j->app->loop);
+        return G_SOURCE_REMOVE;
+    }
+    if (!j->buka(j->data))
+        return G_SOURCE_CONTINUE;
+    j->tunggu = 0;
+    j->terkunci = FALSE;
+    tsunagu_event("portal", "state", "granted", NULL);
+    if (j->app->gambar_tunda)
+        share_lanjut(j->app);
+    return G_SOURCE_REMOVE;
+}
+
+static void jaga_lepas(MutterJaga *j)
+{
+    if (j->sub)
+        g_dbus_connection_signal_unsubscribe(j->bus, j->sub);
+    j->sub = 0;
+}
+
+static void on_ditutup(GDBusConnection *c, const char *sender, const char *path, const char *iface,
+                       const char *signal, GVariant *params, gpointer data)
+{
+    MutterJaga *j = data;
+    gboolean jalan = j->app->pipeline || j->app->kabel;
+    jaga_lepas(j);
+    mutter_tutup(NULL, j->sesi);        /* sudah ditutup GNOME */
+    share_stop(j->app);
+    j->app->gambar_tunda = jalan;
+    if (!j->tunggu)
+        j->tunggu = g_timeout_add(600, jaga_tunggu, j);
+}
+
+void mutter_jaga(MutterJaga **pj, App *app, GDBusConnection *bus, MutterSesi *s, gboolean (*buka)(gpointer), gpointer data)
+{
+    MutterJaga *j = *pj;
+    if (!j) {
+        j = *pj = g_new0(MutterJaga, 1);
+        *j = (MutterJaga) { .app = app, .bus = bus, .sesi = s, .buka = buka, .data = data };
+    }
+    jaga_lepas(j);
+    j->sub = g_dbus_connection_signal_subscribe(bus, MUTTER_RD, MUTTER_RD ".Session", "Closed", s->rd, NULL,
+                                                G_DBUS_SIGNAL_FLAGS_NONE, on_ditutup, j, NULL);
+}
+
+void mutter_jaga_bebas(MutterJaga *j)
+{
+    if (!j)
+        return;
+    jaga_lepas(j);
+    if (j->tunggu)
+        g_source_remove(j->tunggu);
+    g_free(j);
+}
+
+/* ---------- monitor virtual ---------- */
+
+/* Mutter menamai semua monitor virtualnya Meta-0, Meta-1, dan seterusnya. Di mesin tanpa layar
+ * monitor utamanya juga bernama begitu. */
+static gint64 nomor_meta(const char *konektor)
+{
+    return konektor && g_str_has_prefix(konektor, "Meta-") ? g_ascii_strtoll(konektor + 5, NULL, 10) : -1;
+}
+
+static gboolean milik_ini(const Virtmon *v, const char *konektor)
+{
+    return nomor_meta(konektor) > v->sebelum;
+}
+
+static gboolean virt_buka(Virtmon *v, GError **error)
+{
+    GPtrArray *ada = layar_daftar();
+    v->sebelum = -1;
+    for (guint i = 0; i < ada->len; i++)
+        v->sebelum = MAX(v->sebelum, nomor_meta(((const Layar *) ada->pdata[i])->konektor));
+    g_ptr_array_unref(ada);
+    if (!mutter_rekam(v->bus, NULL, v->kursor, &v->sesi, error)) {
+        mutter_tutup(v->bus, &v->sesi);
+        return FALSE;
+    }
+    /* Monitornya baru lagi: letaknya baru dicatat sesudah dipasang virtmon_place, supaya
+     * letak bawaan GNOME tidak menimpa pilihan pengguna. */
+    if (v->watch)
+        g_dbus_connection_signal_unsubscribe(v->bus, v->watch);
+    v->watch = 0;
+    return TRUE;
+}
+
+static gboolean buka_lagi(gpointer data)
+{
+    Virtmon *v = data;
+    if (!virt_buka(v, NULL))
+        return FALSE;
+    mutter_jaga(&v->jaga, v->app, v->bus, &v->sesi, buka_lagi, v);
+    return TRUE;
+}
+
+Virtmon *virtmon_open(App *app, int width, int height, gboolean hide_cursor, double scale, GError **error)
 {
     Virtmon *v = g_new0(Virtmon, 1);
+    v->app = app;
     v->width = width;
     v->height = height;
     v->want = scale;
@@ -180,12 +331,16 @@ Virtmon *virtmon_open(int width, int height, gboolean hide_cursor, double scale,
      * saat ada isi layar yang berubah, jadi kursor terlihat tersendat. Dengan
      * metadata, Mutter mengirim posisi dan gambar kursor terus-menerus walau
      * layarnya diam, dan src/pwcap.c menempelkannya sendiri ke setiap frame. */
-    if (!v->bus || !mutter_rekam(v->bus, NULL, hide_cursor ? 0 : 2, &v->sesi, error)) {
+    v->kursor = hide_cursor ? 0 : 2;
+    if (!v->bus || !virt_buka(v, error)) {
         virtmon_close(v);
         return NULL;
     }
+    mutter_jaga(&v->jaga, app, v->bus, &v->sesi, buka_lagi, v);
     return v;
 }
+
+gboolean virtmon_siap(Virtmon *v) { return v->sesi.rd != NULL; }
 
 guint32 virtmon_node(Virtmon *v) { return v->sesi.node; }
 
@@ -226,13 +381,11 @@ void virtmon_key(Virtmon *v, int keycode, gboolean press)
     notify(v, "NotifyKeyboardKeycode", g_variant_new("(ub)", (guint32) keycode, press));
 }
 
-/* Menempatkan monitor virtual di tata letak desktop.
- *
- * Mutter baru membuat monitornya setelah ukuran aliran dinegosiasikan, dan
- * monitor itu belum masuk susunan layar sampai ada konfigurasi yang memuatnya.
- * Tanpa langkah ini layarnya gelap, kursor tidak pernah bisa ke sana, dan
- * susunannya hilang setiap kali sesi dimulai. Susunan layar yang sudah ada
- * disalin apa adanya; yang ditambahkan hanya monitor virtual di sisi kanan. */
+void virtmon_keysym(Virtmon *v, guint32 keysym, gboolean press)
+{
+    notify(v, "NotifyKeyboardKeysym", g_variant_new("(ub)", keysym, press));
+}
+
 /* Letak monitor virtual disimpan sendiri.
  *
  * Mutter memberi monitor ini nomor seri baru setiap sesi (0x000001, 0x000002,
@@ -279,7 +432,7 @@ typedef struct {
 
 static void free_mode(gpointer data);
 
-static GHashTable *current_modes(GVariant *monitors, char **virtual_connector)
+static GHashTable *current_modes(const Virtmon *v, GVariant *monitors, char **virtual_connector)
 {
     GHashTable *modes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, free_mode);
     GVariantIter iter;
@@ -315,8 +468,7 @@ static GHashTable *current_modes(GVariant *monitors, char **virtual_connector)
             g_clear_pointer(&scales, g_variant_unref);
             g_clear_pointer(&mprops, g_variant_unref);
         }
-        if (connector && g_str_has_prefix(connector, "Meta-") && virtual_connector &&
-            !*virtual_connector)
+        if (milik_ini(v, connector) && !*virtual_connector)
             *virtual_connector = g_strdup(connector);
         g_free(connector);
         g_clear_pointer(&spec, g_variant_unref);
@@ -368,7 +520,7 @@ static void record_layout(Virtmon *v)
         while (g_variant_iter_next(&mit, "@(ssss)", &member)) {
             char *connector = NULL;
             g_variant_get_child(member, 0, "s", &connector);
-            if (connector && g_str_has_prefix(connector, "Meta-")) {
+            if (milik_ini(v, connector)) {
                 vx = lx;
                 vy = ly;
                 have_virt = TRUE;
@@ -385,7 +537,8 @@ static void record_layout(Virtmon *v)
         g_clear_pointer(&lprops, g_variant_unref);
     }
 
-    if (have_main && have_virt) {
+    /* Letak yang sama berarti dicerminkan, atau monitor ini satu-satunya: tidak ada yang dicatat. */
+    if (have_main && have_virt && (vx != px || vy != py)) {
         int dx = 0, dy = 0;
         if (!layout_load(&dx, &dy) || dx != vx - px || dy != vy - py)
             layout_save(vx - px, vy - py);
@@ -403,204 +556,222 @@ static void on_monitors_changed(GDBusConnection *bus, const char *sender, const 
     record_layout(data);
 }
 
+/* Ukuran monitor di tata letak desktop. */
+static void ukuran_tata(const ModeInfo *m, guint32 putar, double skala, guint32 tata, int *w, int *h)
+{
+    double bagi = tata == 2 || skala <= 0 ? 1.0 : skala;        /* 1: sudah dibagi skala; 2: masih piksel */
+    *w = m ? (int) lround((putar & 1 ? m->height : m->width) / bagi) : 0;       /* 1 dan 3: diputar 90 atau 270 derajat */
+    *h = m ? (int) lround((putar & 1 ? m->width : m->height) / bagi) : 0;
+}
+
+/* Letak tersimpan, relatif terhadap monitor utama (mw x mh). GNOME menolak monitor yang
+ * bertumpuk atau berjauhan, dan itu yang terjadi bila ukuran salah satunya sudah berganti:
+ * percobaan kedua menempelkannya di sisi yang sama, sesudah itu letaknya dilupakan. */
+static gboolean letak_tersimpan(int coba, int mw, int mh, int w, int h, int *dx, int *dy)
+{
+    if (coba > 1 || !layout_load(dx, dy))
+        return FALSE;
+    if (coba == 0 || !mw || !mh || !w || !h)
+        return coba == 0;
+    double kanan = (double) *dx / mw, bawah = (double) *dy / mh, kiri = (double) -*dx / w, atas = (double) -*dy / h;
+    double sisi = MAX(MAX(kanan, bawah), MAX(kiri, atas));
+    if (sisi == kanan || sisi == kiri) {
+        *dx = sisi == kanan ? mw : -w;
+        *dy = CLAMP(*dy, 1 - h, mh - 1);
+    } else {
+        *dy = sisi == bawah ? mh : -h;
+        *dx = CLAMP(*dx, 1 - w, mw - 1);
+    }
+    return TRUE;
+}
+
+/* Satu monitor di tata letak desktop. */
+typedef struct {
+    int x, y, w, h;
+    double skala;
+    guint32 putar;
+    gboolean utama, sendiri;    /* monitor utama; monitor virtual milik program ini */
+    GVariant *isi;              /* a(ssa{sv}): konektor dan mode yang sedang dipakai */
+} Petak;
+
+static void petak_kosong(gpointer data)
+{
+    g_clear_pointer(&((Petak *) data)->isi, g_variant_unref);
+}
+
+static GVariant *mode_sekarang(GHashTable *modes, const char *konektor)
+{
+    const ModeInfo *m = g_hash_table_lookup(modes, konektor);
+    return g_variant_new("(ssa{sv})", konektor, m ? m->mode : "", NULL);
+}
+
+static GArray *petak_semua(const Virtmon *v, GVariant *logical, GHashTable *modes, guint32 tata)
+{
+    GArray *semua = g_array_new(FALSE, TRUE, sizeof(Petak));
+    g_array_set_clear_func(semua, petak_kosong);
+    GVariantIter it;
+    GVariant *anggota;
+    Petak q = { 0 };
+    g_variant_iter_init(&it, logical);
+    while (g_variant_iter_next(&it, "(iidub@a(ssss)@a{sv})", &q.x, &q.y, &q.skala, &q.putar, &q.utama, &anggota, NULL)) {
+        GVariantBuilder isi;
+        g_variant_builder_init(&isi, G_VARIANT_TYPE("a(ssa{sv})"));
+        q.w = q.h = 0;
+        q.sendiri = FALSE;
+        for (gsize i = 0; i < g_variant_n_children(anggota); i++) {
+            const char *konektor;
+            GVariant *satu = g_variant_get_child_value(anggota, i);
+            g_variant_get_child(satu, 0, "&s", &konektor);
+            if (!q.w)
+                ukuran_tata(g_hash_table_lookup(modes, konektor), q.putar, q.skala, tata, &q.w, &q.h);
+            q.sendiri |= milik_ini(v, konektor);
+            g_variant_builder_add_value(&isi, mode_sekarang(modes, konektor));
+            g_variant_unref(satu);
+        }
+        q.isi = g_variant_ref_sink(g_variant_builder_end(&isi));
+        g_array_append_val(semua, q);
+        g_variant_unref(anggota);
+    }
+    return semua;
+}
+
+static gboolean tata_pasang(Virtmon *v, guint32 serial, GArray *semua, GError **error)
+{
+    /* GNOME hanya menerima tata letak yang pojok kiri atasnya di titik nol. */
+    int x0 = G_MAXINT, y0 = G_MAXINT;
+    for (guint i = 0; i < semua->len; i++) {
+        x0 = MIN(x0, g_array_index(semua, Petak, i).x);
+        y0 = MIN(y0, g_array_index(semua, Petak, i).y);
+    }
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a(iiduba(ssa{sv}))"));
+    for (guint i = 0; i < semua->len; i++) {
+        const Petak *q = &g_array_index(semua, Petak, i);
+        g_variant_builder_add(&b, "(iidub@a(ssa{sv}))", q->x - x0, q->y - y0, q->skala, q->putar, q->utama, q->isi);
+    }
+    /* 1 = sementara, tidak ditulis ke monitors.xml.
+     *
+     * Menyimpannya sendiri justru berbahaya: setiap kali jumlah monitor berubah, GNOME
+     * mencari konfigurasi tersimpan yang cocok, dan satu entri lama yang buruk bisa menarik
+     * resolusi serta skala layar lain ikut berubah. */
+    GVariant *r = g_dbus_connection_call_sync(
+        v->bus, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig",
+        "ApplyMonitorsConfig", g_variant_new("(uua(iiduba(ssa{sv}))a{sv})", serial, 1u, &b, NULL),
+        NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, error);
+    if (!r)
+        return FALSE;
+    g_variant_unref(r);
+    return TRUE;
+}
+
+/* Satu percobaan. 0 selesai, 1 monitornya belum ada, 2 letak tersimpannya ditolak, -1 gagal. */
+static int tempatkan(Virtmon *v, int coba, GVariant *state, GError **error)
+{
+    guint32 serial = 0, tata = 1;
+    GVariant *monitors, *logical, *props;
+    char *virt = NULL;
+    g_variant_get(state, "(u@a((ssss)a(siiddada{sv})a{sv})@a(iiduba(ssss)a{sv})@a{sv})", &serial, &monitors, &logical, &props);
+    g_variant_lookup(props, "layout-mode", "u", &tata);
+    GHashTable *modes = current_modes(v, monitors, &virt);
+    GArray *semua = petak_semua(v, logical, modes, tata);
+    int hasil = 1;
+    if (virt) {
+        const Petak *utama = NULL;
+        Petak *ini = NULL;
+        for (guint i = 0; i < semua->len; i++)
+            if (g_array_index(semua, Petak, i).sendiri)
+                ini = &g_array_index(semua, Petak, i);
+        const gboolean terpasang = ini != NULL;
+        gboolean berubah = !terpasang, pindah = FALSE;
+        if (!terpasang) {
+            /* Ditaruh di sebelah kanan layar paling kanan. Di mesin tanpa layar sama sekali
+             * (misalnya Jetson headless) monitor virtual ini satu-satunya, jadi yang utama. */
+            GVariant *satu = mode_sekarang(modes, virt);
+            Petak q = { .skala = 1, .utama = semua->len == 0, .sendiri = TRUE,
+                        .isi = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("(ssa{sv})"), &satu, 1)) };
+            for (guint i = 0; i < semua->len; i++) {
+                const Petak *p = &g_array_index(semua, Petak, i);
+                q.x = MAX(q.x, p->x + p->w);
+                q.y = p->utama ? p->y : q.y;
+            }
+            g_array_append_val(semua, q);
+            ini = &g_array_index(semua, Petak, semua->len - 1);
+        }
+        for (guint i = 0; i < semua->len; i++)
+            if (g_array_index(semua, Petak, i).utama)
+                utama = &g_array_index(semua, Petak, i);
+
+        /* Skala yang diminta pengguna; kalau tidak diminta, ikut monitor utama, karena skala yang
+         * berbeda mengubah cara XWayland menggambar aplikasi X11 di monitor lain. Nilainya
+         * dibulatkan ke pilihan terdekat yang didukung mode ini. */
+        const ModeInfo *m = g_hash_table_lookup(modes, virt);
+        double minta = v->want > 0 ? v->want : utama ? utama->skala : 1, skala = minta;
+        for (int i = 0; m && i < m->n_scales; i++)
+            if (i == 0 || ABS(m->scales[i] - minta) < ABS(skala - minta))
+                skala = m->scales[i];
+        if (ABS(ini->skala - skala) > 0.001 || !terpasang) {
+            berubah = TRUE;
+            ini->skala = skala;
+            ukuran_tata(m, ini->putar, skala, tata, &ini->w, &ini->h);
+        }
+        int dx, dy;
+        if (utama && utama != ini && letak_tersimpan(coba, utama->w, utama->h, ini->w, ini->h, &dx, &dy) &&
+            (ini->x - utama->x != dx || ini->y - utama->y != dy)) {
+            pindah = TRUE;
+            ini->x = utama->x + dx;
+            ini->y = utama->y + dy;
+        }
+        hasil = 0;
+        if ((berubah || pindah) && !tata_pasang(v, serial, semua, pindah ? NULL : error)) {
+            if (pindah)
+                hasil = 2;
+            else if (!terpasang)
+                hasil = -1;
+            else
+                g_clear_error(error);   /* tetap terpasang, hanya skalanya belum sesuai keinginan */
+        }
+    }
+    g_array_unref(semua);
+    g_hash_table_destroy(modes);
+    g_free(virt);
+    g_variant_unref(monitors);
+    g_variant_unref(logical);
+    g_variant_unref(props);
+    return hasil;
+}
+
+/* Menempatkan monitor virtual di tata letak desktop.
+ *
+ * Mutter baru membuat monitornya setelah ukuran aliran dinegosiasikan, dan
+ * monitor itu belum masuk susunan layar sampai ada konfigurasi yang memuatnya.
+ * Tanpa langkah ini layarnya gelap, kursor tidak pernah bisa ke sana, dan
+ * susunannya hilang setiap kali sesi dimulai. Susunan layar yang sudah ada
+ * disalin apa adanya; yang ditambahkan hanya monitor virtual, di sisi kanan atau di tempat
+ * terakhir pengguna menaruhnya. */
 gboolean virtmon_place(Virtmon *v, GError **error)
 {
-    for (int attempt = 0; attempt < 20; attempt++) {
+    int coba = 0;
+    for (int kali = 0; kali < 20; kali++) {
         GVariant *state = g_dbus_connection_call_sync(
             v->bus, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
             "org.gnome.Mutter.DisplayConfig", "GetCurrentState", NULL,
             G_VARIANT_TYPE(STATE_TYPE), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
-        if (!state) {
-            g_usleep(400 * 1000);
-            continue;
+        int hasil = state ? tempatkan(v, coba, state, error) : 1;
+        g_clear_pointer(&state, g_variant_unref);
+        if (hasil == -1)
+            return FALSE;
+        if (hasil == 0) {
+            if (!v->watch)
+                v->watch = g_dbus_connection_signal_subscribe(
+                    v->bus, "org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
+                    "MonitorsChanged", "/org/gnome/Mutter/DisplayConfig", NULL,
+                    G_DBUS_SIGNAL_FLAGS_NONE, on_monitors_changed, v, NULL);
+            return TRUE;
         }
-        guint32 serial = 0;
-        GVariant *monitors = NULL, *logical = NULL, *props = NULL;
-        g_variant_get(state, "(u@a((ssss)a(siiddada{sv})a{sv})@a(iiduba(ssss)a{sv})@a{sv})",
-                      &serial, &monitors, &logical, &props);
-
-        char *virt = NULL;
-        GHashTable *modes = current_modes(monitors, &virt);
-
-        if (!virt) {
-            g_hash_table_destroy(modes);
-            g_variant_unref(monitors);
-            g_variant_unref(logical);
-            g_variant_unref(props);
-            g_variant_unref(state);
-            g_usleep(400 * 1000);
-            continue;   /* monitor baru ada setelah aliran dinegosiasikan */
-        }
-
-        /* Skala monitor utama dicari dulu: skala monitor virtual harus sama,
-         * kalau tidak GNOME mengubah cara XWayland menggambar dan aplikasi X11
-         * di monitor lain ikut berubah ukurannya. */
-        gdouble main_scale = 1.0;
-        gint32 main_x = 0, main_y = 0;
-        {
-            GVariantIter first;
-            gint32 fx = 0, fy = 0;
-            gdouble fscale = 1.0;
-            guint32 ftransform = 0;
-            gboolean fprimary = FALSE;
-            GVariant *fmembers = NULL, *fprops = NULL;
-            g_variant_iter_init(&first, logical);
-            while (g_variant_iter_next(&first, "(iidub@a(ssss)@a{sv})", &fx, &fy, &fscale,
-                                       &ftransform, &fprimary, &fmembers, &fprops)) {
-                if (fprimary && fscale > 0) {
-                    main_scale = fscale;
-                    main_x = fx;
-                    main_y = fy;
-                }
-                g_clear_pointer(&fmembers, g_variant_unref);
-                g_clear_pointer(&fprops, g_variant_unref);
-            }
-        }
-
-        /* Skala yang diminta pengguna; kalau tidak diminta, ikut monitor utama.
-         * Nilainya dibulatkan ke pilihan terdekat yang didukung mode ini. */
-        gdouble target = v->want > 0 ? v->want : main_scale;
-        gdouble want_scale = target;
-        {
-            ModeInfo *vinfo = g_hash_table_lookup(modes, virt);
-            gdouble best = -1;
-            for (int i = 0; vinfo && i < vinfo->n_scales; i++) {
-                gdouble d = ABS(vinfo->scales[i] - target);
-                if (best < 0 || d < best) {
-                    best = d;
-                    want_scale = vinfo->scales[i];
-                }
-            }
-        }
-        v->scale = want_scale;
-
-        GVariantBuilder out;
-        g_variant_builder_init(&out, G_VARIANT_TYPE("a(iiduba(ssa{sv}))"));
-        int right = 0;
-        gboolean placed = FALSE, rescaled = FALSE, any_monitor = FALSE, moved = FALSE;
-        int want_dx = 0, want_dy = 0;
-        gboolean have_layout = layout_load(&want_dx, &want_dy);
-        GVariantIter liter;
-        gint32 lx = 0, ly = 0;
-        gdouble scale = 1.0;
-        guint32 transform = 0;
-        gboolean primary = FALSE;
-        GVariant *members = NULL, *lprops = NULL;
-        g_variant_iter_init(&liter, logical);
-        while (g_variant_iter_next(&liter, "(iidub@a(ssss)@a{sv})", &lx, &ly, &scale, &transform,
-                                   &primary, &members, &lprops)) {
-            GVariantBuilder mon;
-            g_variant_builder_init(&mon, G_VARIANT_TYPE("a(ssa{sv})"));
-            GVariantIter it;
-            GVariant *member = NULL;
-            int width = 0;
-            gboolean is_virtual = FALSE;
-            g_variant_iter_init(&it, members);
-            while (g_variant_iter_next(&it, "@(ssss)", &member)) {
-                char *connector = NULL;
-                g_variant_get_child(member, 0, "s", &connector);
-                ModeInfo *info = g_hash_table_lookup(modes, connector);
-                if (g_strcmp0(connector, virt) == 0) {
-                    placed = TRUE;
-                    is_virtual = TRUE;
-                }
-                if (info && !width)
-                    width = info->width;
-                GVariantBuilder empty;
-                g_variant_builder_init(&empty, G_VARIANT_TYPE_VARDICT);
-                g_variant_builder_add(&mon, "(ssa{sv})", connector,
-                                      info ? info->mode : "", &empty);
-                g_free(connector);
-                g_variant_unref(member);
-            }
-            /* Susunan tersimpan dari GNOME bisa saja memberi monitor virtual
-             * skala yang berbeda; itu dibetulkan di sini tanpa mengubah
-             * monitor lain. */
-            if (is_virtual && ABS(scale - want_scale) > 0.001) {
-                scale = want_scale;
-                rescaled = TRUE;
-            }
-            /* Begitu pula letaknya: GNOME menaruhnya sendiri di tepi kanan
-             * karena nomor seri monitor ini berganti tiap sesi, jadi letak
-             * pilihan pengguna dipasang ulang di sini. */
-            if (is_virtual && have_layout &&
-                (lx != main_x + want_dx || ly != main_y + want_dy)) {
-                lx = main_x + want_dx;
-                ly = main_y + want_dy;
-                moved = TRUE;
-            }
-            g_variant_builder_add(&out, "(iiduba(ssa{sv}))", lx, ly, scale, transform,
-                                  primary, &mon);
-            any_monitor = TRUE;
-            if (scale > 0)
-                right = MAX(right, lx + (int) (width / scale));
-            g_clear_pointer(&members, g_variant_unref);
-            g_clear_pointer(&lprops, g_variant_unref);
-        }
-
-        gboolean ok = TRUE;
-        if (placed && (rescaled || moved)) {
-            GVariant *reply = g_dbus_connection_call_sync(
-                v->bus, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                "org.gnome.Mutter.DisplayConfig", "ApplyMonitorsConfig",
-                g_variant_new("(uua(iiduba(ssa{sv}))a{sv})", serial, 1u, &out, NULL),
-                NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL);
-            /* Gagal di sini bukan hal gawat: susunan yang sudah ada tetap
-             * dipakai, hanya letak atau skalanya belum sesuai keinginan. */
-            g_clear_pointer(&reply, g_variant_unref);
-        } else if (!placed) {
-            /* Monitor virtual ditaruh di sebelah kanan layar paling kanan. */
-            ModeInfo *info = g_hash_table_lookup(modes, virt);
-            GVariantBuilder mon, empty;
-            g_variant_builder_init(&mon, G_VARIANT_TYPE("a(ssa{sv})"));
-            g_variant_builder_init(&empty, G_VARIANT_TYPE_VARDICT);
-            g_variant_builder_add(&mon, "(ssa{sv})", virt, info ? info->mode : "", &empty);
-
-            /* Letak terakhir yang dipilih pengguna dipakai lagi; kalau belum
-             * pernah ada, monitornya ditaruh di tepi kanan.
-             *
-             * Di mesin tanpa layar sama sekali (misalnya Jetson headless),
-             * monitor virtual ini satu-satunya, jadi dia yang jadi utama. */
-            int vx = right, vy = 0, dx = 0, dy = 0;
-            if (any_monitor && layout_load(&dx, &dy)) {
-                vx = main_x + dx;
-                vy = main_y + dy;
-            }
-            g_variant_builder_add(&out, "(iiduba(ssa{sv}))", vx, vy, want_scale, 0u,
-                                  !any_monitor, &mon);
-
-            GVariant *reply = g_dbus_connection_call_sync(
-                v->bus, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                "org.gnome.Mutter.DisplayConfig", "ApplyMonitorsConfig",
-                /* 1 = sementara, tidak ditulis ke monitors.xml.
-                 *
-                 * Menyimpannya sendiri justru berbahaya: setiap kali jumlah
-                 * monitor berubah, GNOME mencari konfigurasi tersimpan yang
-                 * cocok, dan satu entri lama yang buruk bisa menarik resolusi
-                 * serta skala layar lain ikut berubah. Kalau pengguna menggeser
-                 * monitor iPad lewat Pengaturan, Pengaturan sendiri yang
-                 * menyimpannya, dan sesi berikutnya tinggal memakainya. */
-                g_variant_new("(uua(iiduba(ssa{sv}))a{sv})", serial, 1u, &out, NULL),
-                NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, error);
-            ok = reply != NULL;
-            g_clear_pointer(&reply, g_variant_unref);
-        } else {
-            g_variant_builder_clear(&out);
-        }
-
-
-        g_hash_table_destroy(modes);
-        g_free(virt);
-        g_variant_unref(monitors);
-        g_variant_unref(logical);
-        g_variant_unref(props);
-        g_variant_unref(state);
-        if (ok && !v->watch)
-            v->watch = g_dbus_connection_signal_subscribe(
-                v->bus, "org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
-                "MonitorsChanged", "/org/gnome/Mutter/DisplayConfig", NULL,
-                G_DBUS_SIGNAL_FLAGS_NONE, on_monitors_changed, v, NULL);
-        return ok;
+        if (hasil == 2)
+            coba++;
+        else
+            g_usleep(400 * 1000);       /* monitornya baru ada setelah aliran dinegosiasikan */
     }
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
                 "Monitor virtual tidak muncul di tata letak");
@@ -611,6 +782,7 @@ void virtmon_close(Virtmon *v)
 {
     if (!v)
         return;
+    mutter_jaga_bebas(v->jaga);
     if (v->bus && v->watch)
         g_dbus_connection_signal_unsubscribe(v->bus, v->watch);
     mutter_tutup(v->bus, &v->sesi);

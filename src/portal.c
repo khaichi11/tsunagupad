@@ -24,7 +24,6 @@
 #define IFACE_SC      "org.freedesktop.portal.ScreenCast"
 #define IFACE_REQUEST "org.freedesktop.portal.Request"
 #define IFACE_SESSION "org.freedesktop.portal.Session"
-#define MUTTER_RD     "org.gnome.Mutter.RemoteDesktop"
 
 #define DEVICE_KEYBOARD 1
 #define DEVICE_POINTER  2
@@ -49,10 +48,9 @@ struct _Portal {
     int pw, ph;             /* ukuran gambarnya; koordinat pointer Mutter memakai satuan ini */
     double hz;
     MutterSesi sesi;        /* terisi bila lewat GNOME langsung, tanpa xdg-desktop-portal */
+    MutterJaga *jaga;
     char *konektor;
     guint tata_sub, cek;    /* tata letak monitor berubah */
-    guint kunci;            /* menunggu kunci layar dibuka */
-    gboolean terkunci, lanjutkan;
     guint devices;          /* perangkat masukan yang diizinkan */
 };
 
@@ -339,76 +337,26 @@ static void lepas(Portal *p, guint *sub)
     *sub = 0;
 }
 
-static gboolean gnome_buka(Portal *p, GError **error);
-
-static gboolean layar_terkunci(Portal *p)
-{
-    gboolean ya = FALSE;
-    GVariant *r = g_dbus_connection_call_sync(p->bus, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
-                                              "org.gnome.ScreenSaver", "GetActive", NULL, G_VARIANT_TYPE("(b)"),
-                                              G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
-    if (r) {
-        g_variant_get(r, "(b)", &ya);
-        g_variant_unref(r);
-    }
-    return ya;
-}
-
-/* GNOME menutup sesinya saat layar dikunci dan menolak yang baru sampai kuncinya
- * dibuka. Program tetap hidup menunggu, lalu gambarnya lanjut sendiri. */
-static gboolean gnome_tunggu(gpointer data)
-{
-    Portal *p = data;
-    if (layar_terkunci(p)) {
-        if (!p->terkunci) {
-            p->terkunci = TRUE;
-            tsunagu_event("portal", "state", "locked", NULL);
-            share_pesan(p->app, "Layar komputer terkunci. Buka kuncinya, gambarnya lanjut sendiri.", TRUE);
-        }
-        return G_SOURCE_CONTINUE;
-    }
-    if (p->terkunci && gnome_buka(p, NULL)) {
-        p->kunci = 0;
-        p->terkunci = FALSE;
-        tsunagu_event("portal", "state", "granted", NULL);
-        if (p->lanjutkan)
-            share_lanjut(p->app);
-        return G_SOURCE_REMOVE;
-    }
-    if (p->terkunci)
-        return G_SOURCE_CONTINUE;
-    p->kunci = 0;
-    tsunagu_event("error", "message", "Berbagi layar dihentikan dari GNOME", NULL);
-    if (p->app->loop)
-        g_main_loop_quit(p->app->loop);
-    return G_SOURCE_REMOVE;
-}
-
-static void on_gnome_closed(GDBusConnection *c, const char *sender, const char *path, const char *iface,
-                            const char *signal, GVariant *params, gpointer data)
-{
-    Portal *p = data;
-    lepas(p, &p->closed_sub);
-    mutter_tutup(NULL, &p->sesi);       /* sudah ditutup GNOME */
-    p->lanjutkan = p->app->pipeline || p->app->kabel;
-    share_stop(p->app);
-    if (!p->kunci)
-        p->kunci = g_timeout_add(600, gnome_tunggu, p);
-}
-
 /* Monitornya dicabut, atau resolusi dan skalanya diubah: program dinyalakan ulang
  * panel dengan ukuran yang benar. Sinyal ini juga datang untuk hal lain (misalnya
  * kecerahan), jadi ukurannya dibandingkan dulu. */
+static void nyalakan_ulang(Portal *p)
+{
+    p->app->layar_berubah = TRUE;
+    if (p->app->loop)
+        g_main_loop_quit(p->app->loop);
+}
+
 static gboolean tata_dicek(gpointer data)
 {
     Portal *p = data;
     p->cek = 0;
+    if (!portal_siap(p))                /* selagi terkunci program baru tidak bisa dimulai; lihat gnome_buka_lagi */
+        return G_SOURCE_REMOVE;
     GPtrArray *daftar = layar_daftar();
     const Layar *l = layar_cari(daftar, p->konektor);
     if (daftar->len && (!l || l->pw != p->pw || l->ph != p->ph || l->w != p->w || l->h != p->h)) {
-        p->app->layar_berubah = TRUE;
-        if (p->app->loop)
-            g_main_loop_quit(p->app->loop);
+        nyalakan_ulang(p);
     } else if (l) {
         p->x = l->x;
         p->y = l->y;
@@ -425,6 +373,8 @@ static void on_tata_berubah(GDBusConnection *c, const char *sender, const char *
         g_source_remove(p->cek);
     p->cek = g_timeout_add(700, tata_dicek, p);
 }
+
+static gboolean gnome_buka_lagi(gpointer data);
 
 static gboolean gnome_buka(Portal *p, GError **error)
 {
@@ -446,14 +396,23 @@ static gboolean gnome_buka(Portal *p, GError **error)
         p->pw = l->pw;
         p->ph = l->ph;
         p->hz = l->hz;
-        p->closed_sub = g_dbus_connection_signal_subscribe(p->bus, MUTTER_RD, MUTTER_RD ".Session", "Closed",
-                                                           p->sesi.rd, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
-                                                           on_gnome_closed, p, NULL);
+        mutter_jaga(&p->jaga, p->app, p->bus, &p->sesi, gnome_buka_lagi, p);
     } else {
         mutter_tutup(p->bus, &p->sesi);
     }
     g_ptr_array_unref(daftar);
     return ok;
+}
+
+static gboolean gnome_buka_lagi(gpointer data)
+{
+    Portal *p = data;
+    const int w = p->w, h = p->h, pw = p->pw, ph = p->ph;
+    if (!gnome_buka(p, NULL))
+        return FALSE;
+    if (w != p->w || h != p->h || pw != p->pw || ph != p->ph)
+        nyalakan_ulang(p);
+    return TRUE;
 }
 
 Portal *portal_open_gnome(App *app, GError **error)
@@ -484,8 +443,7 @@ void portal_free(Portal *p)
     lepas(p, &p->tata_sub);
     if (p->cek)
         g_source_remove(p->cek);
-    if (p->kunci)
-        g_source_remove(p->kunci);
+    mutter_jaga_bebas(p->jaga);
     mutter_tutup(p->bus, &p->sesi);
     g_free(p->konektor);
     if (p->session) {
@@ -500,6 +458,11 @@ void portal_free(Portal *p)
     g_free(p->sender);
     g_free(p->session);
     g_free(p);
+}
+
+gboolean portal_siap(Portal *p)
+{
+    return !p->konektor || p->sesi.rd;
 }
 
 char *portal_sumber(Portal *p)
@@ -538,10 +501,7 @@ gboolean portal_can_control(Portal *p)
 
 static void gnome_masukan(Portal *p, const char *method, GVariant *args)
 {
-    if (p->sesi.rd)
-        mutter_masukan(p->bus, &p->sesi, method, args);
-    else                    /* layar sedang terkunci */
-        g_variant_unref(g_variant_ref_sink(args));
+    mutter_masukan(p->bus, &p->sesi, method, args);
 }
 
 static GVariant *no_options(void)

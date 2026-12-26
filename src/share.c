@@ -482,6 +482,11 @@ void share_pesan(App *app, const char *pesan, gboolean lanjut)
     g_object_unref(b);
 }
 
+void share_terkunci(App *app)
+{
+    share_pesan(app, "Layar komputer terkunci. Buka kuncinya, gambarnya lanjut sendiri.", TRUE);
+}
+
 void share_lanjut(App *app)
 {
     if (!app->client || app->pipeline || app->kabel)
@@ -1066,6 +1071,13 @@ static gboolean kabel_mulai(App *app, GstElement *pipeline, GError **error)
 gboolean share_start(App *app, GError **error)
 {
     share_stop(app);
+#ifndef G_OS_WIN32
+    if ((app->virtmon && !virtmon_siap(app->virtmon)) || (app->portal && !portal_siap(app->portal))) {
+        app->gambar_tunda = TRUE;
+        share_terkunci(app);
+        return TRUE;
+    }
+#endif
     app->session++;
     gboolean kabel = server_client_kabel(app);
     memset(&adapt, 0, sizeof adapt);
@@ -1385,6 +1397,7 @@ static void tunggu_alamat(App *app)
 
 void share_stop(App *app)
 {
+    app->gambar_tunda = FALSE;
     if (!app->pipeline && !app->kabel)
         return;
     app->session++;

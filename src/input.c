@@ -21,6 +21,7 @@
 
 #define ABS_POS_MAX  32767
 #define PRESSURE_MAX 4095
+#define GULIR_MAKS   100.0      /* klik roda dalam satu pesan */
 
 struct _Input {
     App *app;
@@ -327,8 +328,8 @@ static void pen_tablet(Input *in, const char *e, JsonArray *pts, guint n)
             emit(fd, EV_ABS, ABS_Y, (int) ((gint64) y * ABS_POS_MAX / sh));
         }
         if (len >= 5) {
-            emit(fd, EV_ABS, ABS_TILT_X, CLAMP((int) json_array_get_double_element(pt, 3), -90, 90));
-            emit(fd, EV_ABS, ABS_TILT_Y, CLAMP((int) json_array_get_double_element(pt, 4), -90, 90));
+            emit(fd, EV_ABS, ABS_TILT_X, (int) CLAMP(json_array_get_double_element(pt, 3), -90.0, 90.0));
+            emit(fd, EV_ABS, ABS_TILT_Y, (int) CLAMP(json_array_get_double_element(pt, 4), -90.0, 90.0));
         }
         if (!in->pen_near) {
             emit(fd, EV_KEY, BTN_TOOL_PEN, 1);
@@ -425,8 +426,8 @@ static void wheel(Input *in, double *acc, guint neg_button, guint pos_button)
 static void scroll_event(Input *in, JsonObject *o)
 {
     pointer_to(in, o);
-    in->scroll_y += json_object_get_double_member_with_default(o, "dy", 0);
-    in->scroll_x += json_object_get_double_member_with_default(o, "dx", 0);
+    in->scroll_y += CLAMP(json_object_get_double_member_with_default(o, "dy", 0), -GULIR_MAKS, GULIR_MAKS);
+    in->scroll_x += CLAMP(json_object_get_double_member_with_default(o, "dx", 0), -GULIR_MAKS, GULIR_MAKS);
     wheel(in, &in->scroll_y, 4, 5);
     wheel(in, &in->scroll_x, 6, 7);
     fake_flush(in);
@@ -466,6 +467,31 @@ static KeyCode find_spare_keycode(Display *dpy)
     return spare;
 }
 
+static void type_keysym(Input *in, guint32 ks)
+{
+    for (int tekan = 1; tekan >= 0; tekan--)
+        if (in->virtmon)
+            virtmon_keysym(in->virtmon, ks, tekan);
+        else
+            portal_keysym(in->portal, ks, tekan);
+}
+
+/* GNOME menekan sendiri tombolnya, termasuk Shift, tetapi membuang huruf yang tidak ada di
+ * layout keyboard komputer ini. Tanda baca cantik dari keyboard layar iPad ("smart
+ * punctuation") karena itu diketik dalam bentuk biasanya. */
+static const char *tanda_baca_biasa(gunichar ch)
+{
+    switch (ch) {
+    case 0x2018: case 0x2019: case 0x201A: return "'";
+    case 0x201C: case 0x201D: case 0x201E: return "\"";
+    case 0x2013: case 0x2010: case 0x2011: return "-";
+    case 0x2014: return "--";
+    case 0x2026: return "...";
+    case 0x00A0: return " ";
+    default: return NULL;
+    }
+}
+
 static void type_char(Input *in, gunichar ch)
 {
     KeySym ks;
@@ -478,10 +504,12 @@ static void type_char(Input *in, gunichar ch)
     else
         ks = 0x01000000 | ch;   /* keysym Unicode */
 
-    if (in->portal) {
-        /* Mutter memetakan sendiri keysym yang tidak ada di layout, termasuk Shift. */
-        portal_keysym(in->portal, ks, TRUE);
-        portal_keysym(in->portal, ks, FALSE);
+    if (in->virtmon || in->portal) {
+        const char *biasa = tanda_baca_biasa(ch);
+        for (const char *s = biasa; s && *s; s++)
+            type_keysym(in, (guint32) *s);
+        if (!biasa)
+            type_keysym(in, (guint32) ks);
         return;
     }
 
