@@ -179,18 +179,19 @@ static GPtrArray *filter_args(const char *line, char **why)
         { "--monitor", "-m", TRUE }, { "--no-input", NULL, FALSE },
     };
     GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
-    if (!line || !*line)
-        return out;
+    /* Kata pertama selalu dibaca sebagai nama program, dengan aturan kutip yang lain. */
+    char *baris = g_strconcat("tsunagupad ", line, NULL);
     int n = 0;
-    wchar_t *wline = win_utf16(line);
+    wchar_t *wline = win_utf16(baris);
     wchar_t **wargv = CommandLineToArgvW(wline, &n);
     g_free(wline);
+    g_free(baris);
     if (!wargv) {
         *why = g_strdup("argumen tidak bisa dibaca");
         g_ptr_array_unref(out);
         return NULL;
     }
-    for (int i = 0; i < n; i++) {
+    for (int i = 1; i < n; i++) {
         char *arg = win_utf8(wargv[i]);
         char *value = NULL;
         char *eq = g_str_has_prefix(arg, "--") ? strchr(arg, '=') : NULL;
@@ -414,9 +415,9 @@ static char *handle_command(const char *line)
         return g_strdup("ok");
     if (g_str_equal(line, "status")) {
         EnterCriticalSection(&lock);
-        char *reply = g_strdup_printf("{\"enabled\":%s,\"share\":\"%s\",\"session\":%ld}",
+        char *reply = g_strdup_printf("{\"enabled\":%s,\"share\":\"%s\",\"session\":%ld,\"pid\":%lu}",
                                       is_enabled() ? "true" : "false", child ? "running" : "stopped",
-                                      child ? (long) child_session : -1L);
+                                      child ? (long) child_session : -1L, (unsigned long) child_pid);
         LeaveCriticalSection(&lock);
         return reply;
     }

@@ -24,6 +24,10 @@
 #include <json-glib/json-glib.h>
 
 #include "../src/win/lahirkan.h"
+#include "../src/win/teks.h"
+
+#define W win_utf16
+#define U win_utf8
 
 #define WM_TRAY        (WM_APP + 1)
 #define WM_CHILD_LINE  (WM_APP + 2)
@@ -144,16 +148,6 @@ static HFONT font_icon, font_icon_small;
 static int S(int px)
 {
     return MulDiv(px, dpi, 96);
-}
-
-static wchar_t *W(const char *utf8)
-{
-    return (wchar_t *) g_utf8_to_utf16(utf8 ? utf8 : "", -1, NULL, NULL, NULL);
-}
-
-static char *U(const wchar_t *w)
-{
-    return g_utf16_to_utf8((const gunichar2 *) (w ? w : L""), -1, NULL, NULL, NULL);
 }
 
 static void set_str(char **slot, const char *value)
@@ -666,7 +660,7 @@ static DWORD WINAPI reader_thread(LPVOID p)
         for (DWORD i = 0; i < n; i++) {
             if (buf[i] == '\n') {
                 g_strchomp(line->str);
-                PostMessageW(main_hwnd, WM_CHILD_LINE, r->id, (LPARAM) g_strdup(line->str));
+                PostMessageW(main_hwnd, WM_CHILD_LINE, r->id, (LPARAM) g_utf8_make_valid(line->str, -1));
                 g_string_truncate(line, 0);
             } else {
                 g_string_append_c(line, buf[i]);
@@ -674,7 +668,7 @@ static DWORD WINAPI reader_thread(LPVOID p)
         }
     }
     if (line->len)
-        PostMessageW(main_hwnd, WM_CHILD_LINE, r->id, (LPARAM) g_strdup(line->str));
+        PostMessageW(main_hwnd, WM_CHILD_LINE, r->id, (LPARAM) g_utf8_make_valid(line->str, -1));
     g_string_free(line, TRUE);
     CloseHandle(r->pipe);
     WaitForSingleObject(r->process, INFINITE);
@@ -1146,13 +1140,29 @@ static void sumber_lupa(void)
     tanya_selesai(NULL);
 }
 
+/* PID yang mendengarkan port berbagi layar, untuk mengenali sesi milik layanan. */
+static DWORD port_owner(guint port);
+
+/* Berbagi layar yang mati mendadak tidak sempat melepas monitor virtualnya: desktop tetap
+ * terbentang ke layar yang tidak kelihatan, dan jendela bisa hilang di sana. Yang sedang
+ * berbagi layar (mis. `tsunagupad on`) tidak diganggu. */
+static void sisa_layar(void)
+{
+    if (port_owner(SHARE_PORT))
+        return;
+    const char *off[] = { "second-off", NULL };
+    g_free(run_tool(off, NULL, NULL));
+}
+
 static void child_stop(void)
 {
-    KillTimer(main_hwnd, TIMER_ULANG);
+    if (KillTimer(main_hwnd, TIMER_ULANG))
+        sisa_layar();       /* terputus, dan tidak jadi dinyalakan ulang */
     if (!child)
         return;
     HANDLE p = child;
-    DWORD pid = child_pid;
+    DWORD pid = child_pid, code = 0;
+    gboolean share = g_strcmp0(child_kind, "share") == 0;
     child = NULL;
     child_pid = 0;
     child_id++;   /* baris dan kabar keluar dari proses lama diabaikan */
@@ -1164,10 +1174,11 @@ static void child_stop(void)
         child_in = NULL;
     }
     signal_quit(pid, p, 6000);
+    if (share && GetExitCodeProcess(p, &code) && code)
+        sisa_layar();
     CloseHandle(p);
 }
 
-/* PID yang mendengarkan port berbagi layar, untuk mengenali sesi milik layanan. */
 static DWORD port_owner(guint port)
 {
     DWORD size = 0;
@@ -1650,17 +1661,21 @@ static void on_child_exit(DWORD code)
     gboolean quick = g_get_monotonic_time() - started_at < 10 * G_USEC_PER_SEC;
     gboolean ulang = code != 0 && (!share || !quick) && g_strcmp0(kind, config.mode) == 0;
     if (share && code == 3) {
-        /* Ukuran atau letak monitor berubah: nyalakan lagi dengan ukuran baru. */
+        /* Ukuran atau letak monitor berubah: nyalakan lagi dengan ukuran baru. Daftar
+         * monitornya ikut dibaca ulang, karena yang dipilih bisa baru saja dicabut. */
+        monitors_loaded = FALSE;
         start();
     } else if (ulang && (quick_exits = quick ? quick_exits + 1 : 0) < 3) {
         set_str(&status_text, "Terputus, menyalakan ulang…");
         SetTimer(main_hwnd, TIMER_ULANG, 2000, NULL);
-    } else if (ulang) {
-        quick_exits = 0;
-        notify("Tsunagu-Pad berhenti berulang kali. Pastikan tidak ada yang lain yang memakai port 8765, "
-               "lalu nyalakan lagi.");
-        set_str(&status_text, NULL);
     } else {
+        if (ulang) {
+            quick_exits = 0;
+            notify("Tsunagu-Pad berhenti berulang kali. Pastikan tidak ada yang lain yang memakai port 8765, "
+                   "lalu nyalakan lagi.");
+        }
+        if (share && code)
+            sisa_layar();
         set_str(&status_text, NULL);
     }
     g_free(kind);
@@ -3544,12 +3559,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     }
     g_free(marker);
 
-    /* Sisa monitor virtual dari sesi yang berhenti mendadak dilepas dulu,
-     * kecuali ada sesi berbagi layar yang masih berjalan (mis. `tsunagupad on`). */
-    if (!port_owner(SHARE_PORT)) {
-        const char *off[] = { "second-off", NULL };
-        g_free(run_tool(off, NULL, NULL));
-    }
+    sisa_layar();
 
     /* Pintasan keyboard untuk membuka panel dari mana saja. */
     RegisterHotKey(main_hwnd, HOTKEY_PANEL, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'I');

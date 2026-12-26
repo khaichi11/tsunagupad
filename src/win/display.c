@@ -29,7 +29,7 @@
 struct _Vdisp {
     char device[64];
     int width, height;
-    gboolean was_active;    /* monitor virtual sudah menyala sebelum kita mulai */
+    gboolean biarkan;       /* sedang dipakai proses lain: tidak dilepas saat selesai */
 };
 
 /* ---------- konfigurasi tampilan (CCD) ---------- */
@@ -762,22 +762,40 @@ static gboolean request_mode(const wchar_t *dev, int w, int h)
     return FALSE;
 }
 
-Vdisp *vdisp_open(int width, int height, double scale, GError **error)
+/* Monitor virtual yang sudah menyala dibiarkan hanya bila proses lain sedang memakainya.
+ * Tanpa pemegang, itu sisa proses yang mati mendadak: diambil alih dan ikut dilepas saat
+ * selesai. Kuncinya dipegang sampai proses ini berakhir; proses lama yang sedang keluar
+ * ditunggu sebentar, karena monitornya baru dilepas di akhir. */
+static gboolean dipakai_proses_lain(void)
 {
-    char gdi[64];
-    gboolean was_active = vdd_active_device(gdi, NULL, NULL, NULL);
-    if (!was_active) {
+    static HANDLE kunci;
+    for (int i = 0; !kunci && i < 50; i++) {
+        if (i)
+            g_usleep(100 * 1000);
+        HANDLE h = CreateMutexW(NULL, FALSE, L"Local\\tsunagupad-layar-kedua");
+        if (h && GetLastError() != ERROR_ALREADY_EXISTS)
+            kunci = h;
+        else if (h)
+            CloseHandle(h);
+    }
+    return !kunci;
+}
+
+/* Menyalakan monitor virtual dengan ukuran, letak, dan skalanya. */
+static gboolean siapkan(int width, int height, double scale, char gdi[64], GError **error)
+{
+    LUID adapter;
+    UINT32 source;
+    if (!vdd_active_device(gdi, NULL, NULL, NULL)) {
         if (!vdd_attach(error))
-            return NULL;
+            return FALSE;
         /* Windows butuh sesaat sampai monitor baru muncul di desktop. */
         for (int i = 0; i < 40 && !vdd_active_device(gdi, NULL, NULL, NULL); i++)
             g_usleep(100 * 1000);
     }
-    LUID adapter;
-    UINT32 source;
     if (!vdd_active_device(gdi, &adapter, &source, NULL)) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Monitor virtual tidak muncul setelah dinyalakan");
-        return NULL;
+        return FALSE;
     }
 
     wchar_t *wdev = win_utf16(gdi);
@@ -795,9 +813,7 @@ Vdisp *vdisp_open(int width, int height, double scale, GError **error)
                     width, height, modes);
         g_free(modes);
         g_free(wdev);
-        if (!was_active)
-            vdd_detach();
-        return NULL;
+        return FALSE;
     }
 
     int x, y, px, py, dx, dy;
@@ -824,9 +840,7 @@ Vdisp *vdisp_open(int width, int height, double scale, GError **error)
     if (r != DISP_CHANGE_SUCCESSFUL) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
                     "Ukuran monitor virtual tidak bisa diatur (kode %ld)", (long) r);
-        if (!was_active)
-            vdd_detach();
-        return NULL;
+        return FALSE;
     }
 
     /* Skala 1 berarti ukuran yang diminta itu juga luas desktopnya; "ikut"
@@ -843,12 +857,23 @@ Vdisp *vdisp_open(int width, int height, double scale, GError **error)
             break;
         g_usleep(100 * 1000);
     }
+    return TRUE;
+}
 
+Vdisp *vdisp_open(int width, int height, double scale, GError **error)
+{
+    char gdi[64];
+    gboolean biarkan = dipakai_proses_lain() && vdd_active_device(gdi, NULL, NULL, NULL);
+    if (!siapkan(width, height, scale, gdi, error)) {
+        if (!biarkan)
+            vdd_detach();
+        return NULL;
+    }
     Vdisp *v = g_new0(Vdisp, 1);
     g_strlcpy(v->device, gdi, sizeof v->device);
     v->width = width;
     v->height = height;
-    v->was_active = was_active;
+    v->biarkan = biarkan;
     return v;
 }
 
@@ -870,7 +895,7 @@ void vdisp_close(Vdisp *v)
         if (!layout_load(&dx, &dy) || dx != m.x - px || dy != m.y - py)
             layout_save(m.x - px, m.y - py);
     }
-    if (!v->was_active)
+    if (!v->biarkan)
         vdd_detach();
     g_free(v);
 }
