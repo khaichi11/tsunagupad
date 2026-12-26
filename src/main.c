@@ -658,7 +658,7 @@ static int cmd_share(char **argv)
         { "no-localsend", 0, 0, G_OPTION_ARG_NONE, &no_files, _("Jangan terima berkas dari aplikasi LocalSend"), NULL },
         { "review", 0, 0, G_OPTION_ARG_NONE, &review, REVIEW_KET, NULL },
         { "test-source", 0, 0, G_OPTION_ARG_NONE, &app.test_source, _("Pola uji, bukan layar asli"), NULL },
-        { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web iPad", "DIR" },
+        { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, _("Folder halaman web iPad"), "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, _("Buat kode akses baru"), NULL },
         { "pick-screen", 0, 0, G_OPTION_ARG_NONE, &app.pick_screen,
           _("Tanya lagi layar mana yang dibagikan (--backend portal)"), NULL },
@@ -1017,7 +1017,7 @@ static int cmd_receive(char **argv)
         { "izin-stdin", 0, 0, G_OPTION_ARG_NONE, &app.izin_stdin,
           _("Perangkat baru diizinkan lewat panel (baris \"izin SIDIK 1|0\" di stdin)"), NULL },
 #endif
-        { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, "Folder halaman web", "DIR" },
+        { "web-dir", 0, 0, G_OPTION_ARG_FILENAME, &web_dir, _("Folder halaman web"), "DIR" },
         { "reset-token", 0, 0, G_OPTION_ARG_NONE, &reset_token, _("Buat kode akses baru"), NULL },
         { NULL },
     };

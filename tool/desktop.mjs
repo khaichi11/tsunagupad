@@ -13,7 +13,7 @@ export const buat = (...p) => { const d = path.join(rumah, ...p); fs.mkdirSync(d
 /* pipewire: ikut dijalankan; perlu untuk berbagi layar sungguhan. */
 export async function bukaGnome({ ukuran = '1280x800', setelan = [], pipewire = false } = {}) {
   const env = {
-    ...process.env, HOME: rumah, XDG_CONFIG_HOME: rumah, XDG_DATA_HOME: buat('data'), XDG_CACHE_HOME: buat('cache'),
+    ...process.env, HOME: rumah, TMPDIR: rumah, XDG_CONFIG_HOME: rumah, XDG_DATA_HOME: buat('data'), XDG_CACHE_HOME: buat('cache'),
     XDG_STATE_HOME: buat('state'), XDG_RUNTIME_DIR: buat('jalan'), GSETTINGS_BACKEND: 'keyfile', XDG_SESSION_TYPE: 'wayland',
     XDG_CURRENT_DESKTOP: 'GNOME', PATH: `${rumah}/bin:${process.env.PATH}`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
   };
@@ -36,11 +36,20 @@ export async function bukaGnome({ ukuran = '1280x800', setelan = [], pipewire = 
     return p;
   };
   if (pipewire) {
+    /* Hanya untuk rekaman layar: kamera, suara, dan Bluetooth komputer ini jangan tersentuh.
+     * Berkas .conf untuk WirePlumber 0.5, .lua untuk 0.4. */
+    const wp = (nama, isi) => fs.writeFileSync(path.join(buat('wireplumber', path.dirname(nama)), path.basename(nama)), isi);
+    wp('wireplumber.conf.d/uji.conf', `wireplumber.profiles = { main = { ${['audio', 'bluetooth', 'video-capture'].map((x) => `hardware.${x} = disabled`).join(' ')} } }\n`);
+    wp('main.lua.d/60-uji.lua', ['alsa', 'v4l2', 'libcamera'].map((x) => `${x}_monitor.enabled = false\n`).join(''));
+    wp('bluetooth.lua.d/60-uji.lua', 'bluez_monitor.enabled = false\n');
     mulai('pipewire', [], 'pipewire');
     await tunggu(500);
     mulai('wireplumber', [], 'wireplumber');
     await tunggu(500);
   }
+  /* Layanan yang dinyalakan oleh bus ikut memakai desktop ini; lihat juga daemon.mjs. */
+  spawnSync('dbus-update-activation-environment', ['WAYLAND_DISPLAY=wayland-0', ...['GSETTINGS_BACKEND', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'LANG', 'LC_ALL',
+    'DBUS_SYSTEM_BUS_ADDRESS'].map((k) => `${k}=${env[k]}`)], { stdio: 'inherit' });
   mulai('gnome-shell', ['--headless', '--virtual-monitor', ukuran, '--no-x11', '--unsafe-mode'], 'shell');
 
   /* Menjalankan JavaScript di dalam gnome-shell. */

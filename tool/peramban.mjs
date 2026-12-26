@@ -110,7 +110,7 @@ export async function bukaPeramban(argumen = []) {
   const proses = spawn(cariPeramban(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`,
     '--no-first-run', '--no-default-browser-check', '--window-size=1280,800', '--mute-audio',
     ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), ...argumen, 'about:blank'],
-  { stdio: 'ignore', env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: 'disabled:' } });
+  { stdio: 'ignore', env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: 'disabled:', TMPDIR: profil } });
   const berkas = path.join(profil, 'DevToolsActivePort');
   for (let i = 0; i < 150 && !(fs.existsSync(berkas) && fs.readFileSync(berkas, 'utf8').includes('\n')); i++) await tunggu(200);
   const port = fs.readFileSync(berkas, 'utf8').split('\n')[0];

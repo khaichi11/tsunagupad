@@ -29,11 +29,21 @@ export const port = Number(process.env.TSUNAGUPAD_UJI_PORT) || await portBebas()
 export const portJendela = await portBebas();
 const setelan = path.join(rumah, 'tsunagupad');
 fs.mkdirSync(setelan, { recursive: true });
+/* Layanan yang dinyalakan oleh bus uji ini (portal, gvfs, kalender) mewarisi lingkungan bus,
+ * yaitu milik pengguna, dan portal dokumennya akan melepas folder /run/user/UID/doc yang sedang
+ * dipakai aplikasi snap dan Flatpak. Arahkan ke rumah uji, tanpa folder FUSE: berkas "doc"
+ * menghalangi portal dokumen memasangnya. */
+if (!windows) {
+  fs.mkdirSync(path.join(rumah, 'jalan'), { mode: 0o700 });
+  fs.writeFileSync(path.join(rumah, 'jalan', 'doc'), '');
+  spawnSync('dbus-update-activation-environment', ['DISPLAY=', 'WAYLAND_DISPLAY=', 'GVFS_DISABLE_FUSE=1', `HOME=${rumah}`, `XDG_CONFIG_HOME=${rumah}`,
+    `XDG_DATA_HOME=${rumah}/data`, `XDG_CACHE_HOME=${rumah}/cache`, `XDG_STATE_HOME=${rumah}/state`, `XDG_RUNTIME_DIR=${rumah}/jalan`], { stdio: 'inherit' });
+}
 fs.mkdirSync(path.join(rumah, 'unduhan'));
 fs.writeFileSync(path.join(rumah, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${rumah}/unduhan"\n`);
 
 export const lingkungan = {
-  ...process.env, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), XDG_DATA_HOME: path.join(rumah, 'data'), LOCALAPPDATA: rumah,
+  ...process.env, TMPDIR: rumah, XDG_CONFIG_HOME: rumah, XDG_CACHE_HOME: path.join(rumah, 'cache'), XDG_DATA_HOME: path.join(rumah, 'data'), LOCALAPPDATA: rumah,
   TSUNAGUPAD_BROWSER: cariPeramban(false) ?? 'tanpa-peramban',   // tidak semua uji membuka jendela
   TSUNAGUPAD_BROWSER_ARGS: `--headless=new --remote-debugging-port=${portJendela}${process.env.CI && !windows ? ' --no-sandbox' : ''}`,
   ...(windows ? {} : { G_DEBUG: process.env.G_DEBUG ?? 'fatal-criticals' }),   // salah pakai GLib langsung menghentikan programnya
