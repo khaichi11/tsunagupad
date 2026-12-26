@@ -125,5 +125,5 @@ gboolean caps_is_jetson(void)
 
 gboolean caps_has_uinput(void)
 {
-    return access("/dev/uinput", F_OK) == 0;
+    return access("/dev/uinput", W_OK) == 0;
 }

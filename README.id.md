@@ -707,8 +707,9 @@ Perlindungan yang sama berlaku di Ubuntu dan Windows.
   Laporan mouse dan keyboard hanya diterima perangkat yang sudah dipasangkan,
   lewat sambungan yang dienkripsi.
 - Kata sandi hotspot di Ubuntu disimpan di `/etc/tsunagupad/hotspot.conf`, hanya
-  bisa dibaca root dan pengguna yang memasang program. Di Windows itu adalah
-  pengaturan Mobile Hotspot milik Windows sendiri.
+  bisa dibaca root dan pengguna yang memasang program (lewat `.deb`: para
+  administrator komputernya). Di Windows itu adalah pengaturan Mobile Hotspot
+  milik Windows sendiri.
 - Hotspot Ubuntu menjalankan DHCP dan NAT pada `10.88.0.0/24`. Nilai IP
   forwarding dikembalikan seperti semula saat hotspot dimatikan.
 - Firewall: UFW di Ubuntu dan Windows Firewall di Windows menerima halaman
@@ -729,8 +730,8 @@ Ini proyek eksperimental yang dibuat untuk kesenangan sendiri, diberikan gratis
 dan tanpa jaminan apa pun. Pemakaian sepenuhnya menjadi tanggung jawab Anda.
 
 Pemasang mengubah pengaturan sistem: memasang paket, menambah layanan hotspot,
-membuka port firewall, melonggarkan izin `/dev/uinput` untuk grup `input`, dan
-menulis aturan polkit. Di Windows pemasang menambah aturan firewall, dan bila
+membuka port firewall, mengizinkan pengguna yang sedang login membuat tablet pena
+virtual (`/dev/uinput`), dan menulis aturan polkit. Di Windows pemasang menambah aturan firewall, dan bila
 dipilih juga driver layar virtual, sebuah layanan, dan entri PATH. Berbagi layar memberi kendali penuh atas desktop kepada
 siapa pun yang memegang kode akses, dan hotspot membuat jaringan Wi-Fi dari
 komputer Anda. Periksa dulu isi skripnya sebelum dijalankan, dan pastikan

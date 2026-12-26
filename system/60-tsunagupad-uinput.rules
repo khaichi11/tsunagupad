@@ -1,0 +1,3 @@
+# Tablet virtual untuk tekanan Apple Pencil: boleh dibuat pengguna yang sedang login di
+# komputer ini. Bukan lewat grup "input", sebab anggota grup itu bisa membaca semua ketikan.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

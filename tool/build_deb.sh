@@ -63,11 +63,7 @@ sed 's|@BINDIR@|/usr/bin|g' system/tsunagupad-share.service > "$root/usr/lib/sys
 chmod 644 "$root/usr/lib/systemd/user/tsunagupad-share.service"
 
 # Tablet virtual untuk Apple Pencil butuh /dev/uinput yang bisa ditulis.
-install -d "$root/lib/udev/rules.d"
-cat > "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules" <<'RULES'
-KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
-RULES
-chmod 644 "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules"
+install -Dm644 system/60-tsunagupad-uinput.rules "$root/lib/udev/rules.d/60-tsunagupad-uinput.rules"
 install -Dm644 system/70-tsunagupad-hp.rules "$root/lib/udev/rules.d/70-tsunagupad-hp.rules"
 
 install -Dm644 README.md "$root/usr/share/doc/$pkg/README.md"
@@ -123,8 +119,6 @@ if [ "$1" = configure ]; then
     udevadm control --reload-rules 2>/dev/null || true
     udevadm trigger --subsystem-match=misc --action=change 2>/dev/null || true
     udevadm trigger --subsystem-match=usb --action=change 2>/dev/null || true
-    [ -e /dev/uinput ] && { chgrp input /dev/uinput 2>/dev/null || true; \
-        chmod 0660 /dev/uinput 2>/dev/null || true; }
     systemctl daemon-reload 2>/dev/null || true
     systemctl try-restart polkit.service 2>/dev/null || true
     nmcli general reload conf 2>/dev/null || true
@@ -136,22 +130,18 @@ if [ "$1" = configure ]; then
         install -d -m 755 /etc/tsunagupad
         ssid="TsunaguPad-$(hostname | tr -dc 'A-Za-z0-9-' | cut -c1-16)"
         pass=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
-        printf 'SSID=%s\nPASSWORD=%s\n' "$ssid" "$pass" > "$conf"
+        (umask 077; printf 'SSID=%s\nPASSWORD=%s\n' "$ssid" "$pass" > "$conf")
         chmod 640 "$conf"
-        chgrp input "$conf" 2>/dev/null || true
         echo "Tsunagu-Pad hotspot: $ssid, kata sandi $pass (bisa diubah dari panel)"
     fi
-
-    for u in $(getent group sudo | cut -d: -f4 | tr ',' ' '); do
-        id -nG "$u" 2>/dev/null | grep -qw input || usermod -aG input "$u" || true
-    done
+    # Dibaca panel; yang boleh mengubahnya juga grup ini (60-tsunagupad.rules).
+    case $(stat -c %G "$conf") in root|input) chgrp sudo "$conf" 2>/dev/null || true ;; esac
 
     cat <<'MSG'
 
 Tsunagu-Pad terpasang.
 
-  1. Keluar lalu masuk lagi (logout) sekali, supaya panel GNOME dan izin
-     perangkat masukannya ikut termuat.
+  1. Keluar lalu masuk lagi (logout) sekali, supaya panel GNOME ikut termuat.
   2. Nyalakan ekstensinya:  gnome-extensions enable tsunagu-pad@local
   3. Atau jalankan langsung:  tsunagupad share --second 1280x800
 

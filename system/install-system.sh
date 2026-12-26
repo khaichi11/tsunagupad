@@ -39,17 +39,15 @@ else
 fi
 
 say "Mengizinkan tablet virtual untuk tekanan Apple Pencil (/dev/uinput)"
-echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' \
-    >/etc/udev/rules.d/60-tsunagupad-uinput.rules
+install -Dm644 system/60-tsunagupad-uinput.rules /etc/udev/rules.d/60-tsunagupad-uinput.rules
 echo uinput >/etc/modules-load.d/tsunagupad-uinput.conf
 modprobe uinput || true
 udevadm control --reload-rules || true
-if [[ -e /dev/uinput ]]; then
-    chgrp input /dev/uinput && chmod 0660 /dev/uinput
-fi
-if ! id -nG "$user" | tr ' ' '\n' | grep -qx input; then
-    usermod -aG input "$user"
-    warn "$user baru ditambahkan ke grup 'input'. Log out/login agar tekanan Apple Pencil aktif."
+udevadm trigger --subsystem-match=misc --sysname-match=uinput --action=change || true
+# Versi lama memasukkan pengguna ke grup ini. Tidak dikeluarkan sendiri: bisa dipakai program lain.
+if id -nG "$user" | tr ' ' '\n' | grep -qx input; then
+    warn "$user anggota grup 'input', yang bisa membaca semua ketikan. Tsunagu-Pad tidak memerlukannya lagi;"
+    warn "bila program lain juga tidak: sudo gpasswd -d $user input"
 fi
 
 say "Mengizinkan HP lewat kabel USB (tanpa USB debugging)"

@@ -673,8 +673,9 @@ The same protections apply on Ubuntu and on Windows.
   the control window is open (on Windows up to 15 seconds longer). Mouse and
   keyboard reports only reach a paired device, over an encrypted connection.
 - The hotspot password is stored in `/etc/tsunagupad/hotspot.conf` on Ubuntu,
-  readable only by root and the user who installed the program. On Windows it is
-  the Mobile Hotspot setting of Windows itself.
+  readable only by root and the user who installed the program (with the `.deb`:
+  the administrators of the computer). On Windows it is the Mobile Hotspot
+  setting of Windows itself.
 - The Ubuntu hotspot runs DHCP and NAT on `10.88.0.0/24`. IP forwarding is
   restored to its previous value when the hotspot stops.
 - Firewall: UFW on Ubuntu and Windows Firewall on Windows accept the page
@@ -695,8 +696,8 @@ This is an experimental hobby project, provided free of charge and without any
 warranty. Use it at your own risk.
 
 The installer changes system settings: it installs packages, adds a hotspot
-service, opens firewall ports, relaxes the permission on `/dev/uinput` for the
-`input` group, and writes a polkit rule. On Windows it adds firewall rules, and
+service, opens firewall ports, lets whoever is logged in at the computer create
+a virtual pen tablet (`/dev/uinput`), and writes a polkit rule. On Windows it adds firewall rules, and
 when selected a virtual display driver, a service, and a PATH entry. Screen sharing gives anyone holding the
 access key full control of your desktop, and the hotspot creates a Wi-Fi network
 from your machine. Review the scripts before running them, and make sure this

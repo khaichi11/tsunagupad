@@ -227,9 +227,18 @@ jobs:
         run: sudo tool/uji_login.sh dist/*.deb
       - name: Paket .deb bisa dipasang dan dijalankan
         run: |
+          grup=$(getent group input)
           sudo apt-get install -y ./dist/*.deb
           tsunagupad --version
           test -s /usr/share/tsunagupad/web/tsunagupad.apk
+          # Tablet pena: izin untuk pengguna yang sedang login, bukan lewat grup "input" (bisa membaca semua ketikan).
+          test "$(getent group input)" = "$grup"
+          udevadm verify /lib/udev/rules.d/{60-tsunagupad-uinput,70-tsunagupad-hp}.rules
+          if sudo modprobe uinput; then
+            udevadm settle
+            udevadm info -q property /dev/uinput | grep '^TAGS=.*:uaccess:'
+          fi
+          test "$(sudo stat -c %G:%a /etc/tsunagupad/hotspot.conf)" = sudo:640
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.nama }}
