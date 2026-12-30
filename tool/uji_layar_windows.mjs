@@ -53,7 +53,16 @@ const WARNA = `(() => { const c = new OffscreenCanvas(1, 1), g = c.getContext('2
 const CARI = { '#20c060': '([r, g, b]) => g > 140 && r < 110 && b < 150', '#2040e0': '([r, g, b]) => b > 150 && g < 120 && r < 110' };
 const DI_HALAMAN = (x, y) => `(() => { const k = video.getBoundingClientRect(), s = Math.min(k.width / video.videoWidth, k.height / video.videoHeight);
   return [k.left + (k.width - video.videoWidth * s) / 2 + ${x} * video.videoWidth * s, k.top + (k.height - video.videoHeight * s) / 2 + ${y} * video.videoHeight * s]; })()`;
-const klikSampai = () => (fs.existsSync(klik) ? fs.readFileSync(klik, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((b) => b.split(',').map(Number)) : []);
+/* Berkasnya bisa sedang ditulis jendela uji tepat saat dibaca; Windows menolaknya dengan EBUSY. */
+const bacaKlik = () => {
+  for (let i = 0; ; i++) {
+    try { return fs.readFileSync(klik, 'utf8'); } catch (e) {
+      if (e.code !== 'EBUSY' || i >= 40) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+};
+const klikSampai = () => (fs.existsSync(klik) ? bacaKlik().trim().split(/\r?\n/).filter(Boolean).map((b) => b.split(',').map(Number)) : []);
 
 const peramban = await bukaPeramban();
 async function layar(nama, pilih, ...opsi) {
