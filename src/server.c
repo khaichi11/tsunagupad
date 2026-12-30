@@ -105,7 +105,7 @@ static GHashTable *auth_records;   /* alamat -> AuthRecord */
 #define CONTEKAN_MAKS (1024 * 1024)
 
 /* Harus sama dengan VERSI di web/presentasi.js; halaman yang berbeda memuat ulang sendiri. */
-#define VERSI_WEB_PRESENTASI "presentasi-25"
+#define VERSI_WEB_PRESENTASI "presentasi-26"
 
 static char *contekan_path(const char *name)
 {
@@ -1003,6 +1003,59 @@ static void handle_tombol(Client *c, JsonObject *o)
     g_object_unref(b);
 }
 
+/* Letak layar yang dibagikan, dalam piksel layar global. */
+static void letak_layar(App *app, int *x, int *y, int *w, int *h)
+{
+    *x = app->rx;
+    *y = app->ry;
+    *w = app->rw;
+    *h = app->rh;
+#ifndef G_OS_WIN32
+    if (app->portal)
+        portal_geometry(app->portal, x, y, w, h);
+    if (app->virtmon)
+        virtmon_geometry(app->virtmon, x, y, w, h);
+#endif
+}
+
+/* Daftar jendela untuk mode presentasi: HP memilih jendela mana yang dibuka, mis. VSCode, lalu
+ * menggulirnya. Di Linux panel GNOME yang tahu jendelanya dan menjawab lewat metode DaftarJendela. */
+#define DAFTAR_JENDELA_MAKS 65536
+
+static void kirim_daftar_jendela(App *app, const char *json)
+{
+    if (json && strlen(json) < DAFTAR_JENDELA_MAKS && app->client && app->client->presentasi)
+        send_simple(app->client, "jendela", "daftar", json);
+}
+
+static void handle_jendela(Client *c, JsonObject *o, gboolean pilih)
+{
+    int sx, sy, sw, sh;
+    gint64 id = json_object_get_int_member_with_default(o, "id", -1);
+    gboolean bawa = json_object_get_boolean_member_with_default(o, "bawa", FALSE);
+    if (!c->presentasi || (pilih && (id < 0 || !c->app->input)))
+        return;
+    letak_layar(c->app, &sx, &sy, &sw, &sh);
+#ifdef G_OS_WIN32
+    if (pilih)
+        win_jendela_pilih(id, bawa, sx, sy, sw, sh);
+    else {
+        char *json = win_jendela_daftar(sx, sy, sw, sh);
+        kirim_daftar_jendela(c->app, json);
+        g_free(json);
+    }
+#else
+    char x[16], y[16], nomor[24];
+    g_snprintf(x, sizeof x, "%d", sx + sw / 2);
+    g_snprintf(y, sizeof y, "%d", sy + sh / 2);
+    g_snprintf(nomor, sizeof nomor, "%" G_GINT64_FORMAT, id);
+    if (pilih)
+        tsunagu_event("jendela_pilih", "id", nomor, "bawa", bawa ? "1" : "0", "x", x, "y", y, NULL);
+    else
+        tsunagu_event("jendela_daftar", "x", x, "y", y, NULL);
+#endif
+}
+
 /* Coretan dari HP: koordinat 0..1 pada layar yang dibagikan diubah ke piksel
  * layar global, lalu diteruskan ke panel GNOME (stdout) yang menggambarnya di
  * atas semua jendela. */
@@ -1017,13 +1070,8 @@ static void handle_gambar(Client *c, JsonObject *o)
     if (!ok)
         return;
 
-    int sx = app->rx, sy = app->ry, sw = app->rw, sh = app->rh;
-#ifndef G_OS_WIN32
-    if (app->portal)
-        portal_geometry(app->portal, &sx, &sy, &sw, &sh);
-    if (app->virtmon)
-        virtmon_geometry(app->virtmon, &sx, &sy, &sw, &sh);
-#endif
+    int sx, sy, sw, sh;
+    letak_layar(app, &sx, &sy, &sw, &sh);
     double nx = CLAMP(json_object_get_double_member_with_default(o, "x", 0), 0.0, 1.0);
     double ny = CLAMP(json_object_get_double_member_with_default(o, "y", 0), 0.0, 1.0);
     char x[32], y[32], tebal[16], warna[8] = "#ff3b30";
@@ -1336,6 +1384,10 @@ static void izin_panggil(GDBusConnection *conn, const char *sender, const char *
         ipad_mulai(izin_app->ipad);
     } else if (g_strcmp0(method, "Tinjau") == 0) {
         tinjau_buka();
+    } else if (g_strcmp0(method, "DaftarJendela") == 0) {
+        const char *json;
+        g_variant_get(params, "(&s)", &json);
+        kirim_daftar_jendela(izin_app, json);
     } else if (g_strcmp0(method, "KirimBerkas") == 0) {
         /* Satu yang gagal, mis. folder yang ikut terpilih, tidak menahan berkas lainnya. */
         const char **daftar;
@@ -1365,6 +1417,7 @@ static const char izin_xml[] =
     "<method name='Jendela'/>"
     "<method name='KendaliIpad'/>"
     "<method name='Tinjau'/>"
+    "<method name='DaftarJendela'><arg type='s' name='json' direction='in'/></method>"
     "<method name='KirimBerkas'><arg type='as' name='path' direction='in'/></method>"
     "<method name='JawabKiriman'><arg type='s' name='id' direction='in'/><arg type='b' name='terima' direction='in'/></method>"
     "<signal name='MintaIzin'><arg type='s' name='sidik'/><arg type='s' name='nama'/><arg type='s' name='alamat'/></signal>"
@@ -1683,6 +1736,8 @@ static void handle_message(Client *c, JsonObject *o)
         handle_gambar(c, o);
     } else if (g_str_equal(type, "tombol")) {
         handle_tombol(c, o);
+    } else if (g_str_equal(type, "jendela") || g_str_equal(type, "jendela_pilih")) {
+        handle_jendela(c, o, g_str_equal(type, "jendela_pilih"));
     } else if (g_str_equal(type, "contekan")) {
         save_contekan(o);
     } else if (g_str_equal(type, "contekan_versi")) {

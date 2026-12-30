@@ -419,6 +419,13 @@ halaman web begitu ditinggal).
 - **Pratinjau dan papan coret**: layar komputer tampil kecil di atas contekan (di iPad
   berdampingan). Mode Coret menggambar di atas presentasi (digambar panel GNOME di atas semua
   jendela); mode Sentuh menjadikan Pencil atau jari sebagai mouse. Dua jari untuk zoom dan geser.
+- **Papan luas**: tombol panah serong di bilah atas menyembunyikan contekan, sehingga papannya
+  memakai seluruh layar iPad. Pilihan ini diingat.
+- **Jendela dan gulir**: tombol Jendela menampilkan jendela yang terbuka di komputer, misalnya
+  notebook di VSCode. Yang dipilih diangkat ke depan, lalu papannya masuk ke mode Gulir: geser
+  jari untuk menggulir, ketuk untuk mengklik, atau pakai tombol naik dan turun. Lajunya Pelan,
+  Sedang, atau Cepat. Jendela di monitor lain bisa dibawa ke layar yang dibagikan. Next tetap
+  kembali ke presentasi.
 - **Kunci layar**: hanya Next dan mundur yang aktif; tahan ikon gembok untuk membuka.
 
 ### Izin perangkat baru

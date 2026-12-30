@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**New**
+
+- Presentation mode: a button hides the notes, so the drawing board uses the whole iPad screen.
+- Presentation mode: choose any open window on the computer, such as a notebook in VS Code, and
+  scroll it from the phone or iPad. Three speeds, and **Next** still goes back to the slides.
+
 **Fixed**
 
 - The Ubuntu panel is shorter and nothing in it overlaps: every choice opens as its own page,

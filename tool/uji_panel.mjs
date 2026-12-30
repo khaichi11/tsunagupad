@@ -7,15 +7,15 @@
  *   dbus-run-session -- node tool/uji_panel.mjs PROGRAM [LEBARxTINGGI]
  * SPDX-License-Identifier: MIT
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bersihkan, lingkungan, port, portJendela, rumah, web } from './daemon.mjs';
+import { bersihkan, izinkan, kode, lingkungan, port, portJendela, rumah, web } from './daemon.mjs';
 import { buat, bukaGnome } from './desktop.mjs';
-import { hpJaringan, kirimBerkas, perangkatBaru } from './hp_tiruan.mjs';
-import { halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
+import { hex, hpJaringan, kirimBerkas, perangkatBaru, rahasia, sidik } from './hp_tiruan.mjs';
+import { bukaPeramban, halamanTerbuka, harap, lulus, tunggu } from './peramban.mjs';
 
 const program = path.resolve(process.argv[2]);
 const UUID = 'tsunagu-pad@local';
@@ -374,6 +374,35 @@ try {
   const sambung = await terlihat();
   coret(['hapus', 0, 0]);
   const kosong = await terlihat();
+  /* ---------- memilih jendela dari mode presentasi ----------
+   * Dua jendela sungguhan; daftarnya sampai di halaman HP, dan yang dipilih diangkat ke depan. */
+  const jendela = ['Catatan.ipynb - Uji Kode', 'Slide - Uji Canva'].map((judul) => spawn('gjs', ['-c', `imports.gi.versions.Gtk = '4.0'; const { Gtk, GLib } = imports.gi; Gtk.init();
+    new Gtk.Window({ title: ${JSON.stringify(judul)}, default_width: 300, default_height: 200 }).present(); new GLib.MainLoop(null, false).run();`], { env, stdio: 'ignore' }));
+  const peramban = await bukaPeramban();
+  try {
+    izinkan(sidik, hex(rahasia));
+    const h = await peramban.halaman(`http://127.0.0.1:${port}/presentasi.html#k=${kode()}`,
+      `localStorage.setItem('tsunagupad.perangkat', '${Buffer.from(rahasia).toString('base64')}'); localStorage.setItem('tsunagupad.lang', 'id')`);
+    await h.sampai('siap');
+    const judul = `[...document.querySelectorAll('.baris-jendela small')].map((x) => x.textContent)`;
+    let terdaftar = false;
+    for (const batas = Date.now() + 15000; Date.now() < batas && !terdaftar; )
+      terdaftar = await h.nilai(`$('btn-jendela').click(); true`) && await h.sampai(`${judul}.some((x) => x.startsWith('Catatan.ipynb')) && ${judul}.some((x) => x.startsWith('Slide'))`, 1500);
+    harap('jendela laptop terdaftar di HP', terdaftar, await h.nilai(`$('jendela-isi').textContent`));
+    harap('yang ada di layar yang dibagikan tidak perlu dibawa', await h.nilai(`!document.querySelector('.bawa')`));
+    const urut = (awal) => js(`const w = global.display.get_tab_list(0, null).find((w) => w.get_title()?.startsWith('${awal}')); return w?.get_stable_sequence();`);
+    const pilih = async (awal) => {
+      js(`t._onLine(t._daemon, 'share', JSON.stringify({event: 'jendela_pilih', id: '${urut(awal)}', bawa: '1', x: '10', y: '10'})); return 1;`);
+      return sampai(`global.display.get_focus_window()?.get_title()?.startsWith('${awal}') === true`, 4000);
+    };
+    harap('jendela yang dipilih diangkat ke depan', await pilih('Catatan') && await pilih('Slide') && await pilih('Catatan'), js('return global.display.get_focus_window()?.get_title();'));
+    harap('tidak ada galat di halaman HP', h.catatan.length === 0, h.catatan);
+    await h.tutup();
+  } finally {
+    await peramban.tutup();
+    jendela.forEach((p) => p.kill());
+  }
+
   harap('bisa dibatalkan dan dihapus', batal === 'merah,merah,lain' && sambung === 'merah,merah,merah' && kosong === 'lain,lain,lain', [batal, sambung, kosong]);
 
   js('t._stopDaemon();');

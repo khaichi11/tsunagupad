@@ -70,6 +70,64 @@ try {
   await h.nilai('putuskan(); connect(); true');
   const [n, dicubit] = await satuJari(12);
   harap('satu sentuhan sesudah layar mati tetap satu jari', n === 1 && !dicubit, [n, dicubit]);
+
+  /* ---------- papan luas, gulir, dan pilih jendela ---------- */
+  const ukuranLayar = (width, height) => h.kirim('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await ukuranLayar(1180, 820);
+  await h.nilai(`if (!pratinjau) $('cek-pratinjau').click(); true`);
+  await h.sampai('siap');
+  const lebarPapan = () => h.nilai(`Math.round(PAPAN.getBoundingClientRect().width)`);
+  const berdampingan = await lebarPapan();
+  await h.nilai(`$('btn-luas').click(); true`);
+  harap('papan luas memakai seluruh lebar layar', berdampingan < 900 && await lebarPapan() === 1180 && await h.nilai(`$('kanan').offsetWidth === 0 && $('btn-gambar-maju').offsetWidth > 0`), [berdampingan, await lebarPapan(), await h.nilai('[innerWidth, innerHeight, document.documentElement.scrollHeight, [...document.body.children].map((e) => [e.id || e.tagName, Math.round(e.getBoundingClientRect().bottom)])]')]);
+  harap('dan diingat', await h.nilai(`localStorage.getItem(K_LUAS)`) === '1');
+  await h.nilai(`pesan('uji'); true`);
+  harap('pesan tetap terlihat tanpa contekan', await h.nilai(`$('pesan').getBoundingClientRect().height > 10`));
+  await h.nilai(`pesan(''); true`);
+  harap('semua alatnya muat', await h.nilai(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#alat button')].every((b) => !b.offsetWidth || b.getBoundingClientRect().right <= innerWidth)`));
+
+  /* Yang dikirim ke laptop dicatat; satu jari digeser naik 140 px lalu diketuk. */
+  await h.nilai(`globalThis.terkirim = []; const asliSeal = kanal.seal.bind(kanal); kanal.seal = (m) => { terkirim.push(m); return asliSeal(m); }; true`);
+  const jariKe = (jenis, y, id = 31) => h.nilai(`PAPAN.dispatchEvent(new PointerEvent('${jenis}', { pointerId: ${id}, pointerType: 'touch', isPrimary: true, clientX: 500, clientY: ${y} })); true`);
+  const geser = async () => {
+    await h.nilai('terkirim.length = 0; lupakanJari(); true');
+    await jariKe('pointerdown', 500);
+    for (const y of [489, 450, 400, 349]) await jariKe('pointermove', y);
+    await jariKe('pointerup', 349);
+    return h.nilai(`terkirim.filter((m) => m.type !== 'ping')`);
+  };
+  await h.nilai(`$('btn-mode-gulir').click(); true`);
+  let kiriman = await geser();
+  const jumlah = kiriman.reduce((n, m) => n + (m.dy ?? 0), 0);
+  harap('menggeser jari hanya menggulir, sedikit demi sedikit', kiriman.every((m) => m.type === 'scroll' && Math.abs(m.dy) < 1) && Math.abs(jumlah - 2) < 0.01, kiriman);
+  await h.nilai(`$('btn-laju').click(); $('btn-laju').click(); true`);
+  kiriman = await geser();
+  harap('laju Cepat menggulir lebih jauh', kiriman.reduce((n, m) => n + m.dy, 0) > 8 && await h.nilai('localStorage.getItem(K_LAJU)') === 'cepat', kiriman);
+  await h.nilai(`$('btn-laju').click(); terkirim.length = 0; klikTerakhir = 0; true`);
+  await jariKe('pointerdown', 300);
+  await jariKe('pointerup', 300);
+  harap('ketukan menjadi satu klik', JSON.stringify(await h.nilai(`terkirim.filter((m) => m.type !== 'ping').map((m) => m.e)`)) === '["move","down","up"]', await h.nilai('terkirim'));
+  await h.nilai(`terkirim.length = 0; $('btn-gulir-turun').dispatchEvent(new PointerEvent('pointerdown')); $('btn-gulir-turun').dispatchEvent(new PointerEvent('pointerup')); true`);
+  harap('tombol turun menggulir satu langkah', JSON.stringify(await h.nilai(`terkirim.filter((m) => m.type === 'scroll').map((m) => m.dy)`)) === '[1]', await h.nilai('terkirim'));
+
+  if (process.platform !== 'win32') {
+    d.kejadian.length = 0;
+    await h.nilai(`$('btn-jendela').click(); true`);
+    harap('panel diminta menyebutkan jendelanya', await d.sampai((k) => k.event === 'jendela_daftar' && k.x && k.y, 4000), d.kejadian);
+    d.panel('DaftarJendela', JSON.stringify([
+      { id: 7, judul: 'Bab <b>5</b>.ipynb', aplikasi: 'Visual Studio Code', aktif: false, sini: false }, { id: 9, judul: 'Slide - Canva', aplikasi: 'Firefox', aktif: true, sini: true }]));
+    harap('jendela tampil di HP', await h.sampai(`document.querySelectorAll('.baris-jendela').length === 2`, 4000) && await h.nilai(`document.querySelector('.baris-jendela small').textContent.startsWith('Bab <b>5</b>.ipynb')`),
+      await h.nilai(`$('jendela-isi').innerHTML`));
+    await h.nilai(`terkirim.length = 0; document.querySelector('.bawa').click(); true`);
+    harap('yang dipilih dikirim, lalu papannya siap menggulir', await h.nilai(`terkirim[0].type === 'jendela_pilih' && terkirim[0].id === 7 && terkirim[0].bawa === true && modePapan === 'gulir' && $('jendela').hidden`), await h.nilai('terkirim'));
+    harap('tanpa izin kendali, jendela tidak dipindah', !await d.sampai((k) => k.event === 'jendela_pilih', 600));
+  } else {
+    await h.nilai(`$('btn-jendela').click(); true`);
+    harap('jendela Windows terdaftar atau kosong, tetapi selalu dijawab', await h.sampai(`document.querySelector('.baris-jendela') || $('jendela-isi').textContent.includes('Tidak ada jendela')`, 2500), await h.nilai(`$('jendela-isi').textContent`));
+    await h.nilai(`$('btn-jendela-tutup').click(); true`);
+  }
+  await ukuranLayar(390, 844);
+  harap('di HP tegak contekannya tetap ada', await h.nilai(`$('kanan').offsetHeight > 200 && document.documentElement.scrollWidth <= innerWidth && $('btn-luas').offsetWidth === 0`));
   harap('tidak ada galat di halaman presentasi', h.catatan.length === 0, h.catatan);
   await h.tutup();
 

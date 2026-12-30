@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import Cairo from 'cairo';
 
@@ -617,6 +618,43 @@ function fokusJendela(target) {
     const jendela = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(cocok);
     if (jendela)
         Main.activateWindow(jendela);
+}
+
+/* Mode Presentasi: jendela yang bisa dipilih dari HP, yang terakhir dipakai lebih dulu. `sini`
+ * berarti jendelanya ada di layar yang dibagikan, yaitu layar yang memuat titik x, y. */
+const jendelaBiasa = () => global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null);
+function layarDi({x, y}) {
+    return Main.layoutManager.monitors.findIndex(m =>
+        x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
+}
+
+function daftarJendela(ev) {
+    const layar = layarDi(ev), fokus = global.display.get_focus_window();
+    return jendelaBiasa().slice(0, 40).map(w => ({
+        id: w.get_stable_sequence(),
+        judul: (w.get_title() ?? '').slice(0, 200),
+        aplikasi: Shell.WindowTracker.get_default().get_window_app(w)?.get_name() ?? w.get_wm_class() ?? '',
+        aktif: w === fokus,
+        sini: w.get_monitor() === layar,
+    }));
+}
+
+function pilihJendela(ev) {
+    const jendela = jendelaBiasa().find(w => w.get_stable_sequence() === Number(ev.id));
+    if (!jendela)
+        return;
+    const layar = layarDi(ev);
+    if (ev.bawa === '1' && layar >= 0 && jendela.get_monitor() !== layar)
+        jendela.move_to_monitor(layar);
+    /* Ikhtisar yang sedang terbuka mengembalikan fokus ke jendela lama begitu tertutup. */
+    if (Main.overview.visible) {
+        const tanda = Main.overview.connect('hidden', () => {
+            Main.overview.disconnect(tanda);
+            if (jendelaBiasa().includes(jendela))
+                Main.activateWindow(jendela);
+        });
+    }
+    Main.activateWindow(jendela);
 }
 
 /* Coretan dari HP (Mode Presentasi) yang digambar di atas semua jendela, termasuk
@@ -1801,6 +1839,12 @@ class TsunaguPadToggle extends QuickMenuToggle {
                 break;
             case 'fokus':
                 fokusJendela(ev.target);
+                return;
+            case 'jendela_daftar':
+                izinPanggil('DaftarJendela', new GLib.Variant('(s)', [JSON.stringify(daftarJendela(ev))]));
+                return;
+            case 'jendela_pilih':
+                pilihJendela(ev);
                 return;
             case 'gambar':
                 this._coretan ??= new Coretan();

@@ -136,6 +136,22 @@ const EN = {
   'Versi baru': 'New version',
   'Nama baru untuk versi ini:': 'New name for this version:',
   'Hapus versi "{}"? Versi lain tetap ada.': 'Delete version "{}"? Other versions stay.',
+  'Papan luas tanpa contekan': 'Large board without notes',
+  'Gulir': 'Scroll',
+  'Gulir ke atas': 'Scroll up',
+  'Gulir ke bawah': 'Scroll down',
+  'Laju gulir': 'Scroll speed',
+  'Pelan': 'Slow',
+  'Sedang': 'Medium',
+  'Cepat': 'Fast',
+  'Jendela': 'Windows',
+  'Pilih jendela': 'Choose a window',
+  'Jendela yang dipilih tampil di laptop, lalu bisa digulir dari sini. Next tetap kembali ke presentasi.': 'The window you choose comes to the front on the computer, and you can scroll it from here. Next still goes back to the presentation.',
+  'Mencari jendela di laptop…': 'Looking for windows on the computer…',
+  'Tidak ada jendela yang bisa dipilih.': 'There is no window to choose.',
+  'Laptop belum menjawab. Pastikan panel Tsunagu-Pad di laptop sudah versi terbaru.': 'The computer has not answered. Make sure its Tsunagu-Pad panel is up to date.',
+  'di layar lain': 'on another screen',
+  'Bawa ke sini': 'Bring here',
 };
 const INGGRIS = (store.get('tsunagupad.lang') || (/^id\b/i.test(navigator.language || '') ? 'id' : 'en')) !== 'id';
 const T = (teks, isi) => ((INGGRIS && EN[teks]) || teks).replace('{}', () => isi);
@@ -160,7 +176,7 @@ const K_PRATINJAU = 'tsunagupad.presentasi.pratinjau';
 const K_SASARAN = 'tsunagupad.presentasi.sasaran';
 /* Kata kunci jendela presentasi; kosong = jendela yang sedang aktif. */
 function sasaran() { return ($('sasaran').value || '').trim(); }
-const VERSI = 'presentasi-25';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
+const VERSI = 'presentasi-26';   // sama dengan VERSI_WEB_PRESENTASI di src/server.c
 const K_CARA = 'tsunagupad.presentasi.cara2';   // kunci baru: pilihan 'nomor' lama tidak terbawa (angka menyalakan timer di Canva)   // nomor | panah
 
 /* Beberapa versi contekan (mis. Singkat dan Lengkap). Semua versi disimpan; yang
@@ -633,6 +649,8 @@ function connect() {
       if (pc && msg.candidate) pc.addIceCandidate({ candidate: msg.candidate, sdpMLineIndex: msg.sdpMLineIndex }).catch(() => {});
     } else if (msg.type === 'tombol') {
       selesai(msg.seq, msg.hasil);
+    } else if (msg.type === 'jendela') {
+      terimaJendela(msg.daftar);
     } else if (msg.type === 'pong') {
       pongTerakhir = Date.now();
     } else if (msg.type === 'gambar_indeks') {
@@ -847,8 +865,13 @@ function tutupPeer() {
   $('layar').srcObject = null;
 }
 
+/* Papan luas: contekan disembunyikan sehingga papan memakai seluruh layar (iPad mendatar). */
+const K_LUAS = 'tsunagupad.presentasi.luas';
+let luas = store.get(K_LUAS) === '1';
 function tampilPratinjau() {
   $('kiri').hidden = !pratinjau;
+  document.body.classList.toggle('luas', luas && pratinjau);
+  $('btn-luas').classList.toggle('aktif', luas && pratinjau);
   requestAnimationFrame(aturKanvas);
   $('cek-pratinjau').checked = pratinjau;
 }
@@ -1089,7 +1112,8 @@ function titikDari(ev) {
  *    Berguna misalnya bila Canva keluar dari layar penuh dan tombolnya perlu diklik.
  * Dua jari selalu untuk zoom dan geser pratinjau (tidak dikirim ke laptop). */
 /* Mode papan: 'lihat' (bawaan: sentuhan tidak dikirim ke laptop, hanya zoom dan geser),
- * 'sentuh' (Pencil/jari jadi mouse), 'coret' (menggambar). Mode sentuh kembali sendiri
+ * 'sentuh' (Pencil/jari jadi mouse), 'gulir' (geser = menggulir jendela di bawahnya, ketuk =
+ * klik), 'coret' (menggambar). Mode sentuh kembali sendiri
  * ke lihat setelah tidak dipakai, supaya ketukan tak sengaja (telapak tangan, ingin
  * menggulir) tidak menjadi klik yang memajukan slide di Canva. */
 let modePapan = 'lihat';
@@ -1122,6 +1146,39 @@ function kirimMouse(e, ev) {
   send({ type: 'mouse', e, x, y, b: 1 });
 }
 
+/* Mode gulir. Satu langkah = satu klik roda mouse, sekitar tiga baris di VSCode; laju menentukan
+ * sejauh apa jari harus bergeser untuk satu langkah, supaya halamannya tidak melompat jauh. */
+const K_LAJU = 'tsunagupad.presentasi.laju';
+const LAJU = { pelan: ['Pelan', 70, 1], sedang: ['Sedang', 36, 2], cepat: ['Cepat', 16, 5] };   // nama, px per langkah, langkah per ketukan
+let laju = LAJU[store.get(K_LAJU)] ? store.get(K_LAJU) : 'pelan';
+let gulir = null;                  // { id, x0, y0, y, jalan, titik }
+let titikGulir = [0.5, 0.5];       // tempat terakhir disentuh; tombol naik dan turun menggulir di sana
+function kirimGulir(langkah) {
+  send({ type: 'scroll', dx: 0, dy: langkah, x: titikGulir[0], y: titikGulir[1] });
+}
+function tampilLaju() { $('btn-laju').textContent = T(LAJU[laju][0]); }
+$('btn-laju').onclick = () => {
+  const semua = Object.keys(LAJU);
+  laju = semua[(semua.indexOf(laju) + 1) % semua.length];
+  store.set(K_LAJU, laju);
+  tampilLaju();
+};
+tampilLaju();
+for (const [id, arah] of [['btn-gulir-naik', -1], ['btn-gulir-turun', 1]]) {
+  let ulang = 0;
+  const lepas = () => { clearInterval(ulang); ulang = 0; };
+  $(id).addEventListener('pointerdown', () => {
+    lepas();
+    kirimGulir(arah * LAJU[laju][2]);
+    ulang = setInterval(() => {                       // ditahan: terus menggulir
+      if (!siap || modePapan !== 'gulir') lepas(); else kirimGulir(arah * LAJU[laju][2]);
+    }, 280);
+  });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(n, lepas);
+  window.addEventListener('blur', lepas);
+  document.addEventListener('visibilitychange', lepas);
+}
+
 function terapkanZoom() {
   const r = PAPAN.getBoundingClientRect();
   zoom.s = Math.min(6, Math.max(1, zoom.s));
@@ -1152,7 +1209,7 @@ function batalkanSatuJari() {
     send({ type: 'mouse', e: 'up', b: 1 });
     sentuhAktif = null;
   }
-  calon = null;
+  calon = gulir = null;
 }
 
 function jarakTengah() {
@@ -1212,7 +1269,7 @@ PAPAN.addEventListener('pointerdown', (ev) => {
     }
     if (jari.size > 2 || cubit) return;
     /* Pencil sudah dipakai: satu jari di papan hanya untuk geser saat di-zoom. */
-    if (pakaiPensil && modePapan !== 'lihat') {
+    if (pakaiPensil && modePapan !== 'lihat' && modePapan !== 'gulir') {
       if (zoom.s > 1.01) geser = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, zx: zoom.x, zy: zoom.y };
       return;
     }
@@ -1222,6 +1279,10 @@ PAPAN.addEventListener('pointerdown', (ev) => {
     return;
   }
   if (modeCoret) { mulaiGores(ev); return; }
+  if (modePapan === 'gulir') {
+    if (!gulir) gulir = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, y: ev.clientY, jalan: false };
+    return;
+  }
   jagaSentuh();
   if (ev.pointerType === 'touch') {
     calon = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, ev };
@@ -1259,6 +1320,20 @@ PAPAN.addEventListener('pointermove', (ev) => {
     return;
   }
   if (modePapan === 'lihat') return;
+  if (modePapan === 'gulir') {
+    if (!gulir || gulir.id !== ev.pointerId) return;
+    ev.preventDefault();
+    if (!gulir.jalan) {
+      if (Math.hypot(ev.clientX - gulir.x0, ev.clientY - gulir.y0) <= 10) return;
+      gulir.jalan = true;
+      gulir.y = ev.clientY;
+      titikGulir = titikDari({ clientX: gulir.x0, clientY: gulir.y0 });
+      return;
+    }
+    if (ev.clientY !== gulir.y) kirimGulir((gulir.y - ev.clientY) / LAJU[laju][1]);
+    gulir.y = ev.clientY;
+    return;
+  }
   if (modeCoret) {
     if (!sedangGores || sedangGores.id !== ev.pointerId) return;
     ev.preventDefault();
@@ -1293,6 +1368,16 @@ PAPAN.addEventListener('pointermove', (ev) => {
   if (geser && geser.id === ev.pointerId) geser = null;
   if (abaikan.delete(ev.pointerId) || dariCubit) return;
   if (sedangGores && sedangGores.id === ev.pointerId) sedangGores = null;
+  if (gulir && gulir.id === ev.pointerId) {
+    if (!gulir.jalan && n === 'pointerup') {
+      titikGulir = titikDari(ev);
+      kirimMouse('move', ev);
+      kirimMouse('down', ev);
+      kirimMouse('up', ev);
+      kilat();
+    }
+    gulir = null;
+  }
   if (calon && calon.id === ev.pointerId) {
     if (n === 'pointerup') {
       kirimMouse('move', ev);
@@ -1312,17 +1397,84 @@ function aturMode(m) {
   modePapan = m;
   modeCoret = m === 'coret';
   sedangGores = null;
-  calon = null;
+  calon = gulir = null;
+  document.body.classList.toggle('mode-gulir', m === 'gulir');
+  document.body.classList.toggle('mode-coret', modeCoret);
   $('btn-gambar').classList.toggle('aktif', modeCoret);
-  for (const n of ['lihat', 'sentuh', 'coret']) $(`btn-mode-${n}`).classList.toggle('aktif', m === n);
+  for (const n of ['lihat', 'sentuh', 'gulir', 'coret']) $(`btn-mode-${n}`).classList.toggle('aktif', m === n);
   KANVAS.classList.toggle('coret', modeCoret);
-  KANVAS.classList.toggle('sentuh', m === 'sentuh');
+  KANVAS.classList.toggle('sentuh', m === 'sentuh' || m === 'gulir');
   jagaSentuh();
 }
 const aturModeCoret = (nyala) => aturMode(nyala ? 'coret' : 'lihat');
 $('btn-mode-lihat').onclick = () => aturMode('lihat');
 $('btn-mode-coret').onclick = () => aturMode('coret');
 $('btn-mode-sentuh').onclick = () => aturMode('sentuh');
+$('btn-mode-gulir').onclick = () => aturMode('gulir');
+
+/* ---------- pilih jendela ----------
+ * Selain presentasi, mis. notebook di VSCode: laptop mengabarkan jendela yang terbuka, yang
+ * dipilih diangkat ke depan, dan papannya langsung siap menggulir. */
+let tungguJendela = 0;
+const bukaJendela = () => {
+  $('jendela-isi').textContent = '';
+  $('jendela-isi').append(barisKosong(T('Mencari jendela di laptop…')));
+  $('jendela').hidden = false;
+  clearTimeout(tungguJendela);
+  tungguJendela = setTimeout(() => {
+    $('jendela-isi').textContent = '';
+    $('jendela-isi').append(barisKosong(T('Laptop belum menjawab. Pastikan panel Tsunagu-Pad di laptop sudah versi terbaru.')));
+  }, 3000);
+  send({ type: 'jendela' });
+};
+function barisKosong(teks) {
+  const p = document.createElement('p');
+  p.className = 'kecil baris-kosong';
+  p.textContent = teks;
+  return p;
+}
+/* Jendela presentasi dikenali dari kata kunci yang sama dengan tombol Next. */
+const jendelaSlide = (w) => sasaran().toLowerCase().split(',').map((k) => k.trim()).filter(Boolean)
+  .some((k) => w.judul.toLowerCase().includes(k) || w.aplikasi.toLowerCase().includes(k));
+function terimaJendela(isi) {
+  let daftar;
+  try { daftar = JSON.parse(isi); } catch { return; }
+  if (!Array.isArray(daftar) || $('jendela').hidden) return;
+  clearTimeout(tungguJendela);
+  const el = $('jendela-isi');
+  el.textContent = '';
+  for (const x of daftar) {
+    const w = { id: Number(x.id), judul: String(x.judul ?? ''), aplikasi: String(x.aplikasi ?? '') };
+    const pilih = (bawa) => {
+      send({ type: 'jendela_pilih', id: w.id, bawa });
+      $('jendela').hidden = true;
+      aturMode(jendelaSlide(w) ? 'lihat' : 'gulir');
+      titikGulir = [0.5, 0.5];
+      kilat();
+    };
+    const baris = document.createElement('div');
+    const b = document.createElement('button');
+    const nama = document.createElement('b'), judul = document.createElement('small');
+    baris.className = `baris-jendela${x.aktif ? ' aktif' : ''}`;
+    nama.textContent = w.aplikasi || w.judul || T('Tanpa judul');
+    judul.textContent = x.sini ? w.judul : `${w.judul} · ${T('di layar lain')}`;
+    b.append(nama, judul);
+    b.onclick = () => pilih(false);
+    baris.append(b);
+    if (!x.sini) {
+      const c = document.createElement('button');
+      c.className = 'bawa';
+      c.textContent = T('Bawa ke sini');
+      c.onclick = () => pilih(true);
+      baris.append(c);
+    }
+    el.append(baris);
+  }
+  if (!daftar.length) el.append(barisKosong(T('Tidak ada jendela yang bisa dipilih.')));
+}
+$('btn-jendela').onclick = bukaJendela;
+$('btn-jendela-tutup').onclick = () => { $('jendela').hidden = true; };
+$('jendela').onclick = (e) => { if (e.target === $('jendela')) $('jendela').hidden = true; };
 
 /* Laptop menghapus coretan HP yang putus. Begitu tersambung lagi dikirim ulang, supaya
  * layar laptop sama dengan yang tampil di sini; coretan yang sangat panjang dijarangkan. */
@@ -1364,13 +1516,28 @@ $('btn-tebal').onclick = () => {
   $('btn-tebal').classList.toggle('aktif', tebal !== 6);
 };
 const layarLebar = () => matchMedia('(min-width: 820px) and (orientation: landscape)').matches;
-$('btn-gambar').onclick = () => {
-  if (!pratinjau) {
-    pratinjau = true;
-    store.set(K_PRATINJAU, '1');
+function nyalakanPratinjau() {
+  if (pratinjau) return;
+  pratinjau = true;
+  store.set(K_PRATINJAU, '1');
+  tampilPratinjau();
+  connect();
+}
+$('btn-luas').onclick = () => {
+  if (layarLebar()) {
+    luas = !(luas && pratinjau);
+    store.set(K_LUAS, luas ? '1' : '0');
+    nyalakanPratinjau();
     tampilPratinjau();
-    connect();
+  } else {
+    /* HP dan iPad tegak: papan memenuhi layar, modenya tidak diganti. */
+    nyalakanPratinjau();
+    document.body.classList.toggle('menggambar');
+    requestAnimationFrame(aturKanvas);
   }
+};
+$('btn-gambar').onclick = () => {
+  nyalakanPratinjau();
   if (layarLebar()) {
     aturModeCoret(!modeCoret);
   } else {
@@ -1399,7 +1566,7 @@ TsunaguNyala.perlu('presentasi', true);
 function lupakanJari() {
   jari.clear();
   abaikan.clear();
-  cubit = geser = calon = sedangGores = sentuhAktif = null;
+  cubit = geser = calon = gulir = sedangGores = sentuhAktif = null;
   pensilTurun = false;
 }
 

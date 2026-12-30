@@ -11,7 +11,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--sans); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
-body { display: flex; flex-direction: column; height: 100dvh; }
+body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 button, .tombol { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; text-decoration: none; }
 .i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
@@ -52,7 +52,7 @@ button, .tombol { font: inherit; color: inherit; background: none; border: 0; pa
 .ubah-slide .i { width: 16px; height: 16px; }
 body.terkunci .ubah-slide { display: none; }
 
-#pesan { margin: 0 14px 8px; padding: 10px 12px; border-radius: 10px; background: rgba(239, 100, 97, .1); border: 1px solid rgba(239, 100, 97, .25); color: #f3b3b1; font-size: 13px; }
+#pesan { flex: none; margin: 8px 14px; padding: 10px 12px; border-radius: 10px; background: rgba(239, 100, 97, .1); border: 1px solid rgba(239, 100, 97, .25); color: #f3b3b1; font-size: 13px; }
 
 /* ---------- tombol bawah ---------- */
 #bawah { padding: 10px 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--garis); display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
@@ -82,6 +82,15 @@ body.terkunci .ubah-slide { display: none; }
 .segmen button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: var(--muted); }
 .segmen button .i { width: 17px; height: 17px; }
 .segmen button.aktif { background: var(--fg); color: #0b0b0c; }
+.tombol-alat { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 11px; background: var(--panel-2); font-size: 13px; color: var(--fg-2); }
+.tombol-alat .i { width: 17px; height: 17px; }
+.tombol-alat:active { filter: brightness(1.3); }
+.gulir-alat { display: none; align-items: center; gap: 6px; }
+.gulir-alat .ikon { width: 52px; height: 40px; background: var(--panel-2); }
+#btn-laju { min-width: 72px; justify-content: center; }
+body.mode-gulir .gulir-alat { display: flex; }
+/* Warna dan tebal hanya berguna saat mencoret; urungkan dan hapus tetap ada kecuali saat menggulir. */
+body:not(.mode-coret) .warna, body:not(.mode-coret) #btn-tebal, body.mode-gulir #btn-undo, body.mode-gulir #btn-hapus { display: none; }
 .warna { display: flex; gap: 4px; padding: 0 4px; }
 .warna button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
 .warna button::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--w); transition: transform .15s; }
@@ -93,6 +102,7 @@ body.terkunci .ubah-slide { display: none; }
 
 body.menggambar #kiri { position: fixed; inset: 0; z-index: 4; height: auto; padding-top: env(safe-area-inset-top); border: 0; }
 body.menggambar #alat { display: flex; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+body.menggambar #pesan { position: fixed; z-index: 5; left: 0; right: 0; top: env(safe-area-inset-top); background: #3a1d1d; }
 
 @media (min-width: 820px) and (orientation: landscape) {
   #tata { flex-direction: row; }
@@ -101,6 +111,11 @@ body.menggambar #alat { display: flex; padding-bottom: max(10px, env(safe-area-i
   #alat .hp-saja { display: none; }
   #kanan { flex: 1; min-width: 360px; }
   #contekan { padding: 28px 28px 48px; }
+  body.luas #kanan { display: none; }
+  body.luas #kiri { border-right: 0; }
+  body.luas #btn-gambar-mundur.hp-saja { display: grid; }
+  body.luas #btn-gambar-maju.hp-saja { display: flex; }
+  body.menggambar #pesan { position: static; }
 }
 @media (max-width: 420px) {
   #atas { padding-left: 8px; padding-right: 8px; }
@@ -110,7 +125,7 @@ body.menggambar #alat { display: flex; padding-bottom: max(10px, env(safe-area-i
 
 /* ---------- terkunci ---------- */
 body.terkunci #btn-kunci { color: var(--bg); background: var(--aksen); }
-body.terkunci button:not(#btn-kunci):not(#btn-maju):not(#btn-mundur) { pointer-events: none; opacity: .35; }
+body.terkunci button:not(#btn-kunci):not(#btn-maju):not(#btn-mundur):not(#btn-gambar-maju):not(#btn-gambar-mundur) { pointer-events: none; opacity: .35; }
 body.terkunci #papan { pointer-events: none; }
 
 /* ---------- lembar bawah (menu, daftar, editor) ---------- */
@@ -175,3 +190,17 @@ video, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-call
 .lihat-gambar-alat { display: flex; gap: 10px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
 .baris-menu .nilai { flex: none; color: var(--muted); font-size: 13px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daftar-isi .jumlah { margin-left: auto; font: 500 12px/1 var(--mono); color: var(--muted); }
+.baris-kosong { padding: 18px 14px; }
+.baris-jendela { display: flex; align-items: center; border-top: 1px solid var(--garis); }
+.baris-jendela:first-child { border-top: 0; }
+.baris-jendela.aktif { background: rgba(230, 192, 123, .1); }
+.daftar-isi .baris-jendela button { display: block; border: 0; flex: 1; min-width: 0; }
+.baris-jendela b, .baris-jendela small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.baris-jendela b { font-weight: 600; color: var(--fg); }
+.baris-jendela small { font-size: 13px; color: var(--muted); }
+.daftar-isi .baris-jendela .bawa { flex: none; margin-right: 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; background: var(--fg); color: #0b0b0c; }
+@media (max-width: 819px) { #btn-luas { display: none; } }
+@media (orientation: portrait) { #btn-luas.aktif { color: var(--fg-2); background: none; } }
+/* Bilah alatnya cukup satu baris: yang tidak dipilih hanya ikonnya. */
+@media (max-width: 1000px) { .segmen button:not(.aktif) span { display: none; } }
+@media (min-width: 1001px) { body:not(.luas) .segmen button:not(.aktif) span { display: none; } }

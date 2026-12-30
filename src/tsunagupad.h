@@ -249,4 +249,8 @@ gboolean caps_has_uinput(void);
 #ifdef G_OS_WIN32
 /* win/fokus.c: aktifkan jendela yang judulnya memuat salah satu kata kunci (pisah koma). */
 void win_fokus_jendela(const char *target);
+/* Jendela yang terbuka sebagai JSON [{id, judul, aplikasi, aktif, sini}] (g_free); sini = ada di layar x, y, w, h. */
+char *win_jendela_daftar(int x, int y, int w, int h);
+/* bawa = pindahkan dulu ke layar itu. */
+void win_jendela_pilih(gint64 id, gboolean bawa, int x, int y, int w, int h);
 #endif
